@@ -28,7 +28,9 @@ data class AuthSession(
     val token: String,
     val username: String,
     val role: UserRole,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val email: String = "",
+    val displayName: String = username
 )
 
 object OmnisAuthService {
@@ -159,7 +161,9 @@ object OmnisAuthService {
             val session = AuthSession(
                 token = result.token,
                 username = result.user.username,
-                role = assignedRole
+                role = assignedRole,
+                email = resolvedEmail,
+                displayName = result.user.username
             )
             _currentSession.value = session
             _currentUserRole.value = session.role
@@ -173,24 +177,9 @@ object OmnisAuthService {
         val appContext = context.applicationContext
         UserAuthService.instance.logout(appContext)
         authManager.logout(appContext)
-        GoogleAuthManager.clearLocalAccount()
-        serviceScope?.let { scope ->
-            GoogleAuthManager.signOut(appContext, scope)
-        }
         _currentSession.value = null
         _currentUserRole.value = UserRole.STANDARD_USER
         _isAuthenticated.value = false
-    }
-
-    suspend fun loginWithGoogle(context: Context, idToken: String, googleAccount: GoogleAccountInfo? = null): AuthResult {
-        val result = UserAuthService.instance.loginWithGoogle(idToken, googleAccount)
-        if (result is AuthResult.Success) {
-            _currentSession.value = result.session
-            _currentUserRole.value = result.session.role
-            _isAuthenticated.value = true
-            authManager.saveExternalSession(context, result.session)
-        }
-        return result
     }
 
     @androidx.annotation.VisibleForTesting

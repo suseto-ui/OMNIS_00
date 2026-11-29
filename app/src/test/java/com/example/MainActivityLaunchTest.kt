@@ -40,7 +40,6 @@ class MainActivityLaunchTest {
         composeRule.onNodeWithTag("auth_username_field").assertIsDisplayed()
         composeRule.onNodeWithTag("auth_password_field").assertIsDisplayed()
         composeRule.onNodeWithTag("auth_login_button").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("google_signin_button").performScrollTo().assertIsDisplayed()
     }
 
     @Test

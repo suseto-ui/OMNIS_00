@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.auth.OmnisAuthService
-import com.example.auth.GoogleAuthManager
 import com.example.auth.UserRole
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
@@ -296,7 +295,7 @@ fun OmnisLoginScreen(
                 OutlinedTextField(
                     value = username,
                     onValueChange = { username = it; errorMessage = null },
-                    label = { Text("Uživatelské jméno") },
+                    label = { Text(if (isRegisterMode) "Uživatelské jméno" else "Uživatelské jméno nebo e-mail") },
                     leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, tint = OmnisCyan) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
@@ -416,23 +415,30 @@ fun OmnisLoginScreen(
                 if (isRegisterMode) {
                     Button(
                         onClick = {
-                            if (username.isBlank() || password.length < 6 || password != confirmPassword) {
-                                errorMessage = "Ověřte prosím zadaná data (heslo min. 6 znaků)."
+                            val cleanUsername = username.trim()
+                            val cleanEmail = emailInput.trim()
+                            if (cleanUsername.length < 3) {
+                                errorMessage = "Uživatelské jméno musí mít alespoň 3 znaky."
                                 return@Button
                             }
-                            val targetEmail = if (emailInput.contains("@") && emailInput.contains(".")) {
-                                emailInput.trim()
-                            } else {
-                                "${username.trim()}@omnis.ai"
+                            if (!cleanEmail.contains("@") || !cleanEmail.contains(".")) {
+                                errorMessage = "Zadejte prosím platnou e-mailovou adresu."
+                                return@Button
+                            }
+                            if (password.length < 6 || password != confirmPassword) {
+                                errorMessage = "Ověřte prosím heslo (min. 6 znaků a shodné potvrzení)."
+                                return@Button
                             }
                             isLoading = true
+                            errorMessage = null
+                            successMessage = null
                             coroutineScope.launch {
-                                when (val res = OmnisAuthService.register(context, username.trim(), password, targetEmail)) {
+                                when (val res = OmnisAuthService.register(context, cleanUsername, password, cleanEmail)) {
                                     is com.example.auth.RegistrationResult.Success -> onLoginSuccess()
                                     is com.example.auth.RegistrationResult.Pending -> {
                                         pendingApprovalInfo = PendingApprovalInfo(
-                                            username = username.trim(),
-                                            email = targetEmail,
+                                            username = cleanUsername,
+                                            email = cleanEmail,
                                             message = res.message
                                         )
                                         password = ""
@@ -449,20 +455,33 @@ fun OmnisLoginScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = OmnisViolet),
                         enabled = !isLoading
                     ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
                         Text("ZAREGISTROVAT SE")
                     }
                 } else {
                     Button(
                         onClick = {
+                            val cleanIdentifier = username.trim()
+                            if (cleanIdentifier.isBlank() || password.isBlank()) {
+                                errorMessage = "Zadejte uživatelské jméno nebo e-mail a heslo."
+                                return@Button
+                            }
                             isLoading = true
                             errorMessage = null
                             successMessage = null
                             coroutineScope.launch {
-                                when (val res = OmnisAuthService.loginWithDb(context, username.trim(), password)) {
+                                when (val res = OmnisAuthService.loginWithDb(context, cleanIdentifier, password)) {
                                     is com.example.auth.AuthResult.Success -> onLoginSuccess()
                                     is com.example.auth.AuthResult.PendingApproval -> {
                                         pendingApprovalInfo = PendingApprovalInfo(
-                                            username = username.trim(),
+                                            username = cleanIdentifier,
                                             email = res.email.orEmpty(),
                                             message = res.message
                                         )
@@ -478,61 +497,16 @@ fun OmnisLoginScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan),
                         enabled = !isLoading
                     ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.Black
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
                         Text("PŘIHLÁSIT SE", color = Color.Black)
                     }
-                }
-
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = OmnisBorderDark)
-
-                // Google Login Button
-                OutlinedButton(
-                    onClick = {
-                        val activity = context.findActivity()
-                        if (activity == null) {
-                            errorMessage = "Chyba aktivního okna pro Google přihlášení."
-                            return@OutlinedButton
-                        }
-                        isLoading = true
-                        errorMessage = null
-                        successMessage = null
-
-                        GoogleAuthManager.signInWithGoogle(
-                            activity = activity,
-                            scope = coroutineScope,
-                            onSuccess = { googleAccount, googleIdToken ->
-                                coroutineScope.launch {
-                                    when (val backendResult = OmnisAuthService.loginWithGoogle(context, googleIdToken, googleAccount)) {
-                                        is com.example.auth.AuthResult.Success -> onLoginSuccess()
-                                        is com.example.auth.AuthResult.PendingApproval -> {
-                                            pendingApprovalInfo = PendingApprovalInfo(
-                                                username = googleAccount.displayName.orEmpty().ifBlank { googleAccount.email.orEmpty() },
-                                                email = googleAccount.email.orEmpty(),
-                                                message = backendResult.message
-                                            )
-                                        }
-                                        is com.example.auth.AuthResult.Failure -> {
-                                            errorMessage = backendResult.reason
-                                        }
-                                    }
-                                    isLoading = false
-                                }
-                            },
-                            onError = { err ->
-                                errorMessage = err
-                                isLoading = false
-                            },
-                            onCancel = {
-                                isLoading = false
-                            }
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("google_signin_button"),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.5f)),
-                    enabled = !isLoading
-                ) {
-                    Icon(Icons.Default.Security, contentDescription = null, tint = Color.White)
-                    Spacer(Modifier.width(8.dp))
-                    Text("PŘIHLÁŠIT SE PŘES GOOGLE", color = Color.White)
                 }
 
                 // Lokální offline režim (striktně neprivilegovaná role STANDARD_USER)
@@ -570,13 +544,4 @@ fun OmnisLoginScreen(
             }
         }
     }
-}
-
-private fun android.content.Context.findActivity(): android.app.Activity? {
-    var context = this
-    while (context is android.content.ContextWrapper) {
-        if (context is android.app.Activity) return context
-        context = context.baseContext
-    }
-    return null
 }
