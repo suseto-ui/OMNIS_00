@@ -180,15 +180,6 @@ object OmnisAuthService {
         _isAuthenticated.value = false
     }
 
-    suspend fun loginWithGoogle(
-        context: Context,
-        idToken: String = "",
-    ): AuthResult {
-        val fallbackId = googleAccount?.email?.takeIf { it.isNotBlank() }
-            ?: idToken.takeIf { it.isNotBlank() }
-            ?: return AuthResult.Failure("Google OAuth je vypnuto; pouzijte prihlaseni e-mailem nebo uzivatelskym jmenem.")
-        return loginWithDb(context = context, username = fallbackId, secret = idToken)
-    }
 
     @androidx.annotation.VisibleForTesting
     fun setRoleForTesting(role: UserRole) {
