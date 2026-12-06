@@ -71,3 +71,5 @@ sonar-scanner-*/
 local.properties
 _direct_auth_backup/
 _oauth_backup/
+.gradle/
+build/
