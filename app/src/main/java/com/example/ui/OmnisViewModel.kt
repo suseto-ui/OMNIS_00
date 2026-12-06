@@ -618,7 +618,6 @@ class OmnisViewModel @JvmOverloads constructor(
     }
 
     fun createNewThread() {
-<<<<<<< HEAD
         val localId = "thread_" + System.currentTimeMillis()
         val initialTitle = "Nové Vlákno"
         activeThreadId.value = localId
@@ -641,13 +640,6 @@ class OmnisViewModel @JvmOverloads constructor(
                 }
             }
         }
-=======
-        val newId = "thread_" + System.currentTimeMillis()
-        activeThreadId.value = newId
-        activeThreadTitle.value = "Nové Vlákno"
-        chatViewModel.activeThreadId.value = newId
-        chatViewModel.activeThreadTitle.value = "Nové Vlákno"
->>>>>>> origin/main
     }
 
     fun deleteThread(threadId: String) {

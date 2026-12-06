@@ -28,13 +28,7 @@ data class AuthSession(
     val token: String,
     val username: String,
     val role: UserRole,
-<<<<<<< HEAD
     val createdAt: Long = System.currentTimeMillis()
-=======
-    val createdAt: Long = System.currentTimeMillis(),
-    val email: String = "",
-    val displayName: String = username
->>>>>>> origin/main
 )
 
 object OmnisAuthService {
@@ -165,13 +159,7 @@ object OmnisAuthService {
             val session = AuthSession(
                 token = result.token,
                 username = result.user.username,
-<<<<<<< HEAD
                 role = assignedRole
-=======
-                role = assignedRole,
-                email = resolvedEmail,
-                displayName = result.user.username
->>>>>>> origin/main
             )
             _currentSession.value = session
             _currentUserRole.value = session.role
@@ -185,21 +173,16 @@ object OmnisAuthService {
         val appContext = context.applicationContext
         UserAuthService.instance.logout(appContext)
         authManager.logout(appContext)
-<<<<<<< HEAD
         serviceScope?.let { scope ->
         }
-=======
->>>>>>> origin/main
         _currentSession.value = null
         _currentUserRole.value = UserRole.STANDARD_USER
         _isAuthenticated.value = false
     }
 
-<<<<<<< HEAD
     suspend fun loginWithGoogle(
         context: Context,
         idToken: String = "",
-        googleAccount: GoogleAccountInfo? = null
     ): AuthResult {
         val fallbackId = googleAccount?.email?.takeIf { it.isNotBlank() }
             ?: idToken.takeIf { it.isNotBlank() }
@@ -207,8 +190,6 @@ object OmnisAuthService {
         return loginWithDb(context = context, username = fallbackId, secret = idToken)
     }
 
-=======
->>>>>>> origin/main
     @androidx.annotation.VisibleForTesting
     fun setRoleForTesting(role: UserRole) {
         if (!com.example.BuildConfig.DEBUG && !com.example.data.DatabaseConfig.isTesting) {
