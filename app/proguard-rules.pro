@@ -35,10 +35,15 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
+<<<<<<< HEAD
 # Keep UI navigation tabs & Credential Manager / Google Identity SDK
 -keep class com.example.ui.OmnisTab { *; }
 -keep class androidx.credentials.** { *; }
 -keep class com.google.android.libraries.identity.googleid.** { *; }
+=======
+# Keep UI navigation tabs
+-keep class com.example.ui.OmnisTab { *; }
+>>>>>>> origin/main
 
 # Keep Room entities/DAOs and SQLCipher JNI bindings
 -keep class net.sqlcipher.** { *; }
@@ -62,8 +67,12 @@
 -dontwarn retrofit2.**
 -dontwarn org.codehaus.mojo.animal_sniffer.**
 
+<<<<<<< HEAD
 # Firebase, App Check Play Integrity & WorkManager
 -keep class com.google.firebase.** { *; }
+=======
+# WorkManager
+>>>>>>> origin/main
 -keep class androidx.work.** { *; }
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn com.google.j2objc.annotations.**

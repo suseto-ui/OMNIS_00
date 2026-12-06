@@ -44,7 +44,11 @@ class AuthenticationManager(
     ): AuthResult {
         val sanitizedUser = sanitizeInput(username) ?: return AuthResult.Failure("Uživatelské jméno nesmí být prázdné.")
         if (!com.example.BuildConfig.DEBUG && !com.example.data.DatabaseConfig.isTesting && roleRequested == UserRole.ADMIN_OPERATOR) {
+<<<<<<< HEAD
             return AuthResult.Failure("Role ADMIN_OPERATOR vyžaduje produkční ověření backendem / Google Sign-In.")
+=======
+            return AuthResult.Failure("Role ADMIN_OPERATOR vyžaduje produkční ověření backendem.")
+>>>>>>> origin/main
         }
         val strategy = strategyRegistry.getStrategy(roleRequested)
 

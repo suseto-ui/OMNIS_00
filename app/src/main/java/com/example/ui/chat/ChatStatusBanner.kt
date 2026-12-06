@@ -18,7 +18,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+<<<<<<< HEAD
 import androidx.compose.ui.text.style.TextOverflow
+=======
+>>>>>>> origin/main
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -293,6 +296,7 @@ fun ChatStatusBanner(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
+<<<<<<< HEAD
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -302,6 +306,14 @@ fun ChatStatusBanner(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.weight(1f)
+=======
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.padding(vertical = 2.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+>>>>>>> origin/main
                 ) {
                     Box(
                         modifier = Modifier
@@ -315,15 +327,23 @@ fun ChatStatusBanner(
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
+<<<<<<< HEAD
                         letterSpacing = 0.3.sp,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
+=======
+                        letterSpacing = 0.5.sp
+>>>>>>> origin/main
                     )
                 }
                 if (isTechnicalMode) {
                     Row(
+<<<<<<< HEAD
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
+=======
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+>>>>>>> origin/main
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
@@ -337,10 +357,14 @@ fun ChatStatusBanner(
                                 fontSize = 8.5.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
+<<<<<<< HEAD
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+=======
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+>>>>>>> origin/main
                             )
                         }
 

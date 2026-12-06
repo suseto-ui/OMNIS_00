@@ -68,8 +68,11 @@ release-v*/
 .mypy_cache/
 sonar-scanner-*/
 .scannerwork/
+<<<<<<< HEAD
 local.properties
 _direct_auth_backup/
 _oauth_backup/
 .gradle/
 build/
+=======
+>>>>>>> origin/main

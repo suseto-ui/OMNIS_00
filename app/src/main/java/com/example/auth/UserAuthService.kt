@@ -76,11 +76,38 @@ class UserAuthService {
         }
     }
 
+<<<<<<< HEAD
+=======
+    private fun extractErrorMessage(rawBody: String, fallback: String): String {
+        if (rawBody.isBlank()) return fallback
+        return try {
+            val errObj = JSONObject(rawBody)
+            val detail = errObj.opt("detail")
+            when (detail) {
+                is String -> detail.ifBlank { fallback }
+                is JSONArray -> {
+                    val messages = mutableListOf<String>()
+                    for (i in 0 until detail.length()) {
+                        val item = detail.optJSONObject(i)
+                        val msg = item?.optString("msg", "")?.takeIf { it.isNotBlank() }
+                        if (msg != null) messages.add(msg)
+                    }
+                    messages.joinToString("; ").ifBlank { fallback }
+                }
+                else -> errObj.optString("message", "").ifBlank { fallback }
+            }
+        } catch (_: Exception) {
+            fallback
+        }
+    }
+
+>>>>>>> origin/main
     suspend fun register(
         username: String,
         email: String,
         password: String
     ): RegistrationResult = withContext(Dispatchers.IO) {
+<<<<<<< HEAD
         if (com.example.defense.DatabaseConfig.isTesting) {
             if (username.length < 3) return@withContext RegistrationResult.Failure("Uživatelské jméno je příliš krátké.")
             if (password.length < 6) return@withContext RegistrationResult.Failure("Heslo je příliš krátké.")
@@ -97,6 +124,26 @@ class UserAuthService {
             val json = JSONObject().apply {
                 put("username", username.trim())
                 put("email", cleanEmail)
+=======
+        val cleanUsername = username.trim()
+        val cleanEmail = email.trim()
+        if (com.example.defense.DatabaseConfig.isTesting) {
+            if (cleanUsername.length < 3) return@withContext RegistrationResult.Failure("Uživatelské jméno je příliš krátké.")
+            if (password.length < 6) return@withContext RegistrationResult.Failure("Heslo je příliš krátké.")
+            return@withContext RegistrationResult.Success(
+                user = UserEntity(username = cleanUsername, passwordHash = "mock_hash", passwordSalt = "mock_salt", role = "STANDARD_USER"),
+                token = "mock_token_$cleanUsername"
+            )
+        }
+        if (cleanUsername.length < 3) return@withContext RegistrationResult.Failure("Uživatelské jméno je příliš krátké.")
+        if (password.length < 6) return@withContext RegistrationResult.Failure("Heslo je příliš krátké.")
+
+        try {
+            val resolvedEmail = if (cleanEmail.contains("@") && cleanEmail.contains(".")) cleanEmail else "$cleanUsername@omnis.ai"
+            val json = JSONObject().apply {
+                put("username", cleanUsername)
+                put("email", resolvedEmail)
+>>>>>>> origin/main
                 put("password", password)
             }
             val body = json.toString().toRequestBody("application/json".toMediaType())
@@ -112,23 +159,38 @@ class UserAuthService {
                 val status = resJson.optString("status", "approved")
                 val token = resJson.optString("access_token", "")
                 val role = resJson.optString("role", "STANDARD_USER")
+<<<<<<< HEAD
+=======
+                val canonicalUsername = resJson.optString("username", cleanUsername).ifBlank { cleanUsername }
+>>>>>>> origin/main
                 val message = resJson.optString("message", "Registrace byla úspěšně odeslána a čeká na schválení administrátorem.")
 
                 if (status == "pending" || token.isEmpty()) {
                     RegistrationResult.Pending(message)
                 } else {
                     RegistrationResult.Success(
+<<<<<<< HEAD
                         user = UserEntity(username = username, passwordHash = "", passwordSalt = "", role = role),
+=======
+                        user = UserEntity(username = canonicalUsername, passwordHash = "", passwordSalt = "", role = role),
+>>>>>>> origin/main
                         token = token
                     )
                 }
             } else {
+<<<<<<< HEAD
                 val errorDetail = try {
                     val errObj = JSONObject(rawBody)
                     errObj.optString("detail", "Chyba při registraci (${response.code})")
                 } catch (_: Exception) {
                     "Chyba při registraci (${response.code}). Zkontrolujte zadané údaje."
                 }
+=======
+                val errorDetail = extractErrorMessage(
+                    rawBody,
+                    "Chyba při registraci (${response.code}). Zkontrolujte zadané údaje."
+                )
+>>>>>>> origin/main
                 RegistrationResult.Failure(errorDetail)
             }
         } catch (e: Exception) {
@@ -140,17 +202,31 @@ class UserAuthService {
         username: String,
         password: String
     ): AuthResult = withContext(Dispatchers.IO) {
+<<<<<<< HEAD
         if (com.example.defense.DatabaseConfig.isTesting) {
             return@withContext AuthResult.Success(
                 AuthSession(token = "mock_token_$username", username = username, role = UserRole.STANDARD_USER)
             )
         }
         if (username.isBlank() || password.isBlank()) {
+=======
+        val identifier = username.trim()
+        if (com.example.defense.DatabaseConfig.isTesting) {
+            return@withContext AuthResult.Success(
+                AuthSession(token = "mock_token_$identifier", username = identifier, role = UserRole.STANDARD_USER)
+            )
+        }
+        if (identifier.isBlank() || password.isBlank()) {
+>>>>>>> origin/main
             return@withContext AuthResult.Failure("Jméno a heslo nesmí být prázdné.")
         }
         try {
             val json = JSONObject().apply {
+<<<<<<< HEAD
                 put("username", username.trim())
+=======
+                put("username", identifier)
+>>>>>>> origin/main
                 put("password", password)
             }
             val body = json.toString().toRequestBody("application/json".toMediaType())
@@ -161,13 +237,18 @@ class UserAuthService {
 
             val response = client.newCall(request).execute()
             val rawBody = response.body?.string() ?: ""
+<<<<<<< HEAD
             
+=======
+
+>>>>>>> origin/main
             if (response.isSuccessful) {
                 val resJson = try { JSONObject(rawBody) } catch (_: Exception) { JSONObject() }
                 val token = resJson.optString("access_token")
                 if (token.isEmpty()) {
                     AuthResult.Failure("Neplatná odpověď serveru.")
                 } else {
+<<<<<<< HEAD
                     val canonicalUsername = resJson.optString("username", username.trim()).ifBlank { username.trim() }
                     val role = resJson.optString("role", "STANDARD_USER")
                     AuthResult.Success(
@@ -181,6 +262,38 @@ class UserAuthService {
                 } catch (_: Exception) {
                     "Neplatné přihlašovací údaje nebo chyba serveru (${response.code})."
                 }
+=======
+                    var canonicalUsername = resJson.optString("username", identifier).ifBlank { identifier }
+                    var roleStr = resJson.optString("role", "STANDARD_USER")
+                    var resolvedEmail = if (identifier.contains("@")) identifier else ""
+
+                    when (val profileRes = getProfile(token)) {
+                        is ProfileResult.Success -> {
+                            canonicalUsername = profileRes.profile.username.ifBlank { canonicalUsername }
+                            roleStr = profileRes.profile.role.ifBlank { roleStr }
+                            resolvedEmail = profileRes.profile.email.ifBlank { resolvedEmail }
+                        }
+                        is ProfileResult.Failure -> {
+                            // Pokud profil dočasně selže nekriticky, zachováme validní token z /api/auth/login
+                        }
+                    }
+
+                    AuthResult.Success(
+                        AuthSession(
+                            token = token,
+                            username = canonicalUsername,
+                            role = parseUserRole(roleStr),
+                            email = resolvedEmail,
+                            displayName = canonicalUsername
+                        )
+                    )
+                }
+            } else {
+                val errorDetail = extractErrorMessage(
+                    rawBody,
+                    "Neplatné přihlašovací údaje nebo chyba serveru (${response.code})."
+                )
+>>>>>>> origin/main
                 if (response.code == 403 && errorDetail.contains("schválení", ignoreCase = true)) {
                     AuthResult.PendingApproval(errorDetail)
                 } else {
@@ -192,6 +305,7 @@ class UserAuthService {
         }
     }
 
+<<<<<<< HEAD
     suspend fun loginWithGoogle(idToken: String, googleAccount: GoogleAccountInfo? = null): AuthResult = withContext(Dispatchers.IO) {
         try {
             val json = JSONObject().apply {
@@ -248,6 +362,8 @@ class UserAuthService {
         )
     }
 
+=======
+>>>>>>> origin/main
     suspend fun getProfile(token: String): ProfileResult = withContext(Dispatchers.IO) {
         try {
             val request = Request.Builder()
