@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
 /**
  * GeminiApiKeyDiagnosticCard:
  * Vizuální diagnostický a konfigurační monitor pro 3 rotující Gemini API klíče.
- * Umožňuje sledovat stav injekce ze Secrets panelu (Slot 1, 2, 3), Round-Robin rotaci,
+ * Umožňuje sledovat stav injekce z konfigurace aplikace (Slot 1, 2, 3), Round-Robin rotaci,
  * testovat ping a zadat/aktualizovat klíče přímo v mobilní aplikaci.
  */
 @Composable

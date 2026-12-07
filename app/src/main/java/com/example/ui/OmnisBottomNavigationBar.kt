@@ -1,6 +1,5 @@
 package com.example.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -8,7 +7,6 @@ import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -19,7 +17,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.auth.UserRole
-import com.example.ui.localization.AppLanguage
 import com.example.ui.localization.AppLocaleManager
 import com.example.ui.localization.OmnisStrings
 import com.example.ui.theme.*
@@ -40,45 +37,45 @@ fun OmnisBottomNavigationBar(
     modifier: Modifier = Modifier
 ) {
     val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
+    val isTechnical = userRole == UserRole.ADMIN_OPERATOR || userExperienceMode == UserExperienceMode.EXPERT
 
     val items = if (userRole == UserRole.ADMIN_OPERATOR) {
         listOf(
-            NavigationTabItem(OmnisTab.ADMIN, "Admin", Icons.Default.AdminPanelSettings, OmnisAmber),
-            NavigationTabItem(OmnisTab.CHAT, "Chat", Icons.AutoMirrored.Filled.Chat, OmnisCyan),
-            NavigationTabItem(OmnisTab.NEXUS, "Nexus", Icons.Default.Hub, OmnisCyan),
-            NavigationTabItem(OmnisTab.CORE_TELEMETRY, "Telemetry", Icons.Default.Speed, OmnisViolet),
-            NavigationTabItem(OmnisTab.SETTINGS, if (currentLang == AppLanguage.EN) "Settings" else "Nastavení", Icons.Default.Settings, OmnisCyan)
+            NavigationTabItem(OmnisTab.ADMIN, OmnisStrings.bottomBarAdmin(currentLang), Icons.Default.AdminPanelSettings, OmnisAmber),
+            NavigationTabItem(OmnisTab.CHAT, OmnisStrings.bottomBarChat(currentLang), Icons.AutoMirrored.Filled.Chat, OmnisCyan),
+            NavigationTabItem(OmnisTab.NEXUS, OmnisStrings.bottomBarNexus(currentLang), Icons.Default.Hub, OmnisCyan),
+            NavigationTabItem(OmnisTab.CORE_TELEMETRY, OmnisStrings.bottomBarTelemetry(true, currentLang), Icons.Default.Speed, OmnisViolet),
+            NavigationTabItem(OmnisTab.SETTINGS, OmnisStrings.bottomBarSettings(currentLang), Icons.Default.Settings, OmnisCyan)
         )
     } else {
-        // Běžný uživatel: Chat, Nexus, Cíle, Telemetry a Nastavení
         listOf(
             NavigationTabItem(
                 tab = OmnisTab.CHAT,
-                label = "Chat",
+                label = OmnisStrings.bottomBarChat(currentLang),
                 icon = Icons.AutoMirrored.Filled.Chat,
                 activeColor = OmnisCyan
             ),
             NavigationTabItem(
                 tab = OmnisTab.NEXUS,
-                label = "Nexus",
+                label = OmnisStrings.bottomBarNexus(currentLang),
                 icon = Icons.Default.Hub,
                 activeColor = OmnisCyan
             ),
             NavigationTabItem(
                 tab = OmnisTab.GOALS,
-                label = if (currentLang == AppLanguage.EN) "Goals" else "Cíle",
+                label = OmnisStrings.bottomBarGoals(currentLang),
                 icon = Icons.Default.Flag,
                 activeColor = OmnisEmerald
             ),
             NavigationTabItem(
                 tab = OmnisTab.CORE_TELEMETRY,
-                label = "Telemetry",
+                label = OmnisStrings.bottomBarTelemetry(isTechnical, currentLang),
                 icon = Icons.Default.Speed,
                 activeColor = OmnisViolet
             ),
             NavigationTabItem(
                 tab = OmnisTab.SETTINGS,
-                label = if (currentLang == AppLanguage.EN) "Settings" else "Nastavení",
+                label = OmnisStrings.bottomBarSettings(currentLang),
                 icon = Icons.Default.Settings,
                 activeColor = OmnisCyan
             )

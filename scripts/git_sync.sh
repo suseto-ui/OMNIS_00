@@ -42,7 +42,7 @@ git config --global credential.helper "cache --timeout=7200"
 
 # 4. Načtení GitHub PAT tokenu a repozitáře (bez zápisu PAT do .git/config)
 GITHUB_TOKEN="${GITHUB_TOKEN:-${1:-}}"
-GITHUB_REPO="${GITHUB_REPO:-${2:-https://github.com/suseto-ui/OMNIS.git}}"
+GITHUB_REPO="${GITHUB_REPO:-${2:-https://github.com/suseto-ui/OMNIS_00.git}}"
 
 
 ASKPASS_SCRIPT=""
@@ -90,24 +90,19 @@ git add .
 if git diff-index --quiet HEAD -- 2>/dev/null; then
     echo -e "${GREEN}✓ Žádné nové změny k commitu. Pracovní strom je čistý.${NC}"
 else
-    COMMIT_MSG="feat(omnis): full production release - backend sovereign postgres 17, google auth & android sync"
+    COMMIT_MSG="feat(omnis): full production release - sovereign postgres 17, direct backend auth & android sync"
     git commit -m "$COMMIT_MSG"
     echo -e "${GREEN}✓ Commit vytvořen: $COMMIT_MSG${NC}"
 fi
 
-# 7. Push na vzdálené repozitáře
+# 7. Push na vzdálený repozitář
 if git remote get-url origin >/dev/null 2>&1; then
     echo -e "${YELLOW}>> Odesílám větve na GitHub (origin/main)...${NC}"
     if git push -u origin main 2>&1; then
-        echo -e "${GREEN}✓ Úspěšně odesláno na GitHub do suseto-ui/OMNIS!${NC}"
+        echo -e "${GREEN}✓ Úspěšně odesláno na GitHub do suseto-ui/OMNIS_00!${NC}"
     else
         echo -e "${RED}Varování: Push na GitHub selhal. Zkontrolujte oprávnění.${NC}"
     fi
-fi
-
-if git remote get-url google >/dev/null 2>&1; then
-    echo -e "${YELLOW}>> Odesílám větve na Google Cloud (google/main)...${NC}"
-    git push -u google main || echo -e "${RED}Varování: Push na Google Cloud selhal.${NC}"
 fi
 
 echo -e "${GREEN}=== Hotovo. O.M.N.I.S. synchronizace dokončena. ===${NC}"

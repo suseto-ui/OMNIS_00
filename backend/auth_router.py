@@ -23,7 +23,6 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
 ROOT_ADMIN_EMAIL = "susetofu@gmail.com"
 GOOGLE_CLIENT_ID = (get_secret("GOOGLE_CLIENT_ID") or "").strip() or None
-FIREBASE_PROJECT_ID = os.getenv("FIREBASE_PROJECT_ID", "").strip()
 
 
 def _fs_dict_to_user(data: dict) -> User:
@@ -65,22 +64,12 @@ def _fs_save_user(user: User) -> None:
     )
 
 
-def _verify_google_or_firebase_token(raw_token: str) -> dict:
-    """Verify either a Google OAuth2 ID token (Android) or Firebase Auth ID token (Web)."""
+def _verify_google_oauth_token(raw_token: str) -> dict:
+    """Verify a Google OAuth2 ID token when GOOGLE_CLIENT_ID is configured."""
     transport_req = requests.Request()
     if GOOGLE_CLIENT_ID:
-        try:
-            return id_token.verify_oauth2_token(raw_token, transport_req, GOOGLE_CLIENT_ID)
-        except ValueError as oauth_err:
-            if FIREBASE_PROJECT_ID:
-                try:
-                    return id_token.verify_firebase_token(raw_token, transport_req, audience=FIREBASE_PROJECT_ID)
-                except ValueError:
-                    raise oauth_err
-            raise oauth_err
-    if FIREBASE_PROJECT_ID:
-        return id_token.verify_firebase_token(raw_token, transport_req, audience=FIREBASE_PROJECT_ID)
-    raise ValueError("GOOGLE_CLIENT_ID nebo FIREBASE_PROJECT_ID není nakonfigurováno.")
+        return id_token.verify_oauth2_token(raw_token, transport_req, GOOGLE_CLIENT_ID)
+    raise ValueError("GOOGLE_CLIENT_ID není nakonfigurováno.")
 
 
 def _is_root_admin_email(email: str | None) -> bool:
@@ -123,7 +112,7 @@ async def register(user_in: UserCreate, db: AsyncSession = Depends(get_db)):
     if _is_root_admin_email(clean_email):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Účet hlavního administrátora vyžaduje ověřené přihlášení přes Google Sign-In.",
+            detail="Účet hlavního administrátora nelze zaregistrovat přes veřejnou registraci.",
         )
 
     hashed_pw = get_password_hash(user_in.password)
@@ -237,7 +226,7 @@ async def login(user_in: UserLogin, db: AsyncSession = Depends(get_db)):
 @router.post("/google", response_model=Token)
 async def google_auth(req: GoogleAuthRequest, db: AsyncSession = Depends(get_db)):
     try:
-        idinfo = _verify_google_or_firebase_token(req.id_token)
+        idinfo = _verify_google_oauth_token(req.id_token)
 
         raw_email = idinfo.get("email")
         if not raw_email:

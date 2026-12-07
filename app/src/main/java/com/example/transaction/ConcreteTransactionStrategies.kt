@@ -16,7 +16,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.firstOrNull
 
 /**
- * Strategie: Automatická synchronizace databáze (PostgreSQL / Cloud SQL)
+ * Strategie: Automatická synchronizace databáze (PostgreSQL 17)
  */
 class PostgresAutoSyncTransactionStrategy : DataTransactionStrategy {
     override val actionId: String = "postgres_auto_sync"
@@ -24,7 +24,7 @@ class PostgresAutoSyncTransactionStrategy : DataTransactionStrategy {
 
     override suspend fun execute(context: TransactionContext): ActionExecutionResult {
         val unsynced = context.omnisDao?.getUnsyncedCount() ?: 0
-        val targetEngine = context.payload.parameters["engine"]?.toString() ?: "PostgreSQL Cloud SQL"
+        val targetEngine = context.payload.parameters["engine"]?.toString() ?: "PostgreSQL 17"
 
         context.logs.add("[${context.timeStamp}] SYNC-ENGINE: Nalezeno $unsynced nesynchronizovaných entit v lokální DB.")
         performSyncIfNeeded(unsynced, targetEngine, context)

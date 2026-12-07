@@ -24,10 +24,10 @@ except ImportError:
     verify_password = None
 
 try:
-    from backend.security.firebase_guard import AuthenticatedCaller, verify_firebase_and_appcheck
+    from backend.security.gateway_guard import AuthenticatedCaller, verify_omnis_auth
 except ImportError:
     AuthenticatedCaller = None
-    verify_firebase_and_appcheck = None
+    verify_omnis_auth = None
 
 try:
     from backend.security.kms_signer import KmsSignatureEnvelope, sign_audit_digest_with_kms
@@ -81,7 +81,7 @@ __all__ = [
     "pwd_context",
     "sanitize_prompt",
     "sign_audit_digest_with_kms",
-    "verify_firebase_and_appcheck",
+    "verify_omnis_auth",
     "verify_password",
     "store_get_doc",
     "store_set_doc",

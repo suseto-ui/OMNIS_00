@@ -632,7 +632,12 @@ fun SettingsView(
                     Icon(imageVector = Icons.Default.Build, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (isHealingRunning) "Opravuji..." else if (isEnglish) "Execute Full Self-Healing Diagnostic" else "Spustit kompletní samoopravu",
+                        text = when {
+                            isHealingRunning && isEnglish -> "Repairing..."
+                            isHealingRunning -> "Opravuji..."
+                            isEnglish -> "Execute Full Self-Healing Diagnostic"
+                            else -> "Spustit kompletní samoopravu"
+                        },
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.5.sp
                     )

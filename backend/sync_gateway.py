@@ -30,7 +30,7 @@ from backend.models import (
 from backend.security import (
     AuthenticatedCaller,
     decode_access_token,
-    verify_firebase_and_appcheck,
+    verify_omnis_auth,
 )
 
 logger = logging.getLogger("omnis.sync_gateway")
@@ -45,15 +45,13 @@ sync_router = APIRouter(tags=["Sync Gateway"])
 async def verify_gateway_auth(
     authorization: Optional[str] = Header(None),
     x_omnis_api_key: Optional[str] = Header(None, alias="X-OMNIS-API-KEY"),
-    x_firebase_appcheck: Optional[str] = Header(None, alias="X-Firebase-AppCheck"),
 ) -> AuthenticatedCaller:
     """
-    Deleguje verifikaci na Firebase Auth + App Check guard (verify_firebase_and_appcheck),
-    s podporou OMNIS_SYNC_API_KEY a interního OMNIS JWT pro zpětnou kompatibilitu.
+    Ověřuje volajícího přes OMNIS Gateway Guard (verify_omnis_auth)
+    pomocí OMNIS_SYNC_API_KEY nebo interního OMNIS JWT tokenu.
     """
-    return await verify_firebase_and_appcheck(
+    return await verify_omnis_auth(
         authorization=authorization,
-        x_firebase_appcheck=x_firebase_appcheck,
         x_omnis_api_key=x_omnis_api_key,
     )
 
@@ -295,7 +293,7 @@ async def sync_outbox_batch(
             body = {}
 
         if item.entity_type.strip().lower() == "omnis_message":
-            is_user_caller = caller.auth_method in ("jwt", "firebase_id_token")
+            is_user_caller = caller.auth_method == "jwt"
             if is_user_caller:
                 existing_res = await db.execute(
                     select(OmnisSyncMessage).where(OmnisSyncMessage.id == item.entity_id)
@@ -368,7 +366,7 @@ async def sync_messages_batch(
     items = payload.messages or payload.records or []
     synced = 0
 
-    is_user_caller = caller.auth_method in ("jwt", "firebase_id_token")
+    is_user_caller = caller.auth_method == "jwt"
     for item in items:
         try:
             if is_user_caller:
@@ -439,7 +437,7 @@ async def sync_memory_batch(
     items = payload.fragments or []
     synced = 0
 
-    is_user_caller = caller.auth_method in ("jwt", "firebase_id_token")
+    is_user_caller = caller.auth_method == "jwt"
     for item in items:
         try:
             if is_user_caller:

@@ -62,8 +62,8 @@ async def gemini_check(_admin: User = Depends(get_current_admin)) -> dict:
         return {
             "configured": False,
             "status": "MISSING_KEY",
-            "message": "V Secrets panelu AI Studio nebyl nalezen žádný platný GEMINI_API_KEY.",
-            "action": "Vložte GEMINI_API_KEY, GEMINI_API_KEY2 nebo GEMINI_API_KEY3 v Secrets panelu Google AI Studio."
+            "message": "V konfiguraci backendu (.env) nebyl nalezen žádný platný GEMINI_API_KEY.",
+            "action": "Vložte GEMINI_API_KEY, GEMINI_API_KEY2 nebo GEMINI_API_KEY3 do konfiguračního souboru .env."
         }
 
     api_key = active_entry.raw_key
@@ -144,8 +144,8 @@ async def gemini_check(_admin: User = Depends(get_current_admin)) -> dict:
                 "http_code": 402,
                 "google_status": api_status,
                 "google_message": api_message,
-                "explanation": f"Předplacený kredit pro {active_name} byl vyčerpán. Systém automaticky rotuje na další klíč v Secrets fondu.",
-                "action": "Doplňte kredit na https://ai.studio/projects nebo nechte systém využívat záložní klíče (GEMINI_API_KEY2, GEMINI_API_KEY3).",
+                "explanation": f"Předplacený kredit pro {active_name} byl vyčerpán. Systém automaticky rotuje na další klíč v serverovém fondu.",
+                "action": "Doplňte kredit u poskytovatele Gemini API nebo nechte systém využívat záložní klíče (GEMINI_API_KEY2, GEMINI_API_KEY3).",
                 "key_pool": pool_status
             }
         elif last_err.code == 429:
@@ -160,7 +160,7 @@ async def gemini_check(_admin: User = Depends(get_current_admin)) -> dict:
                 "http_code": 429,
                 "google_status": api_status,
                 "google_message": api_message,
-                "explanation": f"Byla překročena minutová kvóta pro {active_name}. Systém rotuje na další klíč v Secrets fondu.",
+                "explanation": f"Byla překročena minutová kvóta pro {active_name}. Systém rotuje na další klíč v serverovém fondu.",
                 "action": "Počkejte 30-60 sekund nebo pokračujte s dalším klíčem.",
                 "key_pool": pool_status
             }

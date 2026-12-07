@@ -17,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -25,6 +24,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.auth.UserProfileUpdate
 import com.example.ui.OmnisViewModel
+import com.example.ui.localization.AppLanguage
+import com.example.ui.localization.AppLocaleManager
 import com.example.ui.theme.*
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -36,7 +37,9 @@ fun ProfileScreen(
 ) {
     val profile by viewModel.userProfile.collectAsStateWithLifecycle()
     val isLoading by viewModel.isProfileLoading.collectAsStateWithLifecycle()
-    
+    val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
+    val isEnglish = currentLang == AppLanguage.EN
+
     var isEditMode by remember { mutableStateOf(false) }
     var bio by remember(profile) { mutableStateOf(profile?.bio ?: "") }
     var avatarUrl by remember(profile) { mutableStateOf(profile?.avatarUrl ?: "") }
@@ -64,7 +67,6 @@ fun ProfileScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Profile Header Card
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(20.dp),
@@ -75,7 +77,6 @@ fun ProfileScreen(
                         modifier = Modifier.padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // Avatar
                         Box(
                             modifier = Modifier
                                 .size(100.dp)
@@ -86,7 +87,7 @@ fun ProfileScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Person,
-                                contentDescription = null,
+                                contentDescription = if (isEnglish) "User avatar" else "Profilový obrázek",
                                 tint = Color.Black,
                                 modifier = Modifier.size(60.dp)
                             )
@@ -95,7 +96,7 @@ fun ProfileScreen(
                         Spacer(modifier = Modifier.height(16.dp))
 
                         Text(
-                            text = profile?.username ?: "Uživatel",
+                            text = profile?.username ?: if (isEnglish) "User" else "Uživatel",
                             color = Color.White,
                             fontSize = 22.sp,
                             fontWeight = FontWeight.Bold,
@@ -107,16 +108,16 @@ fun ProfileScreen(
                             fontSize = 14.sp,
                             fontFamily = FontFamily.Monospace
                         )
-                        
+
                         Spacer(modifier = Modifier.height(8.dp))
-                        
+
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = OmnisBgDark,
                             border = androidx.compose.foundation.BorderStroke(1.dp, OmnisEmerald.copy(alpha = 0.5f))
                         ) {
                             Text(
-                                text = "ROLE: ${profile?.role ?: "UNKNOWN"}",
+                                text = "${if (isEnglish) "ROLE" else "ROLE"}: ${profile?.role ?: if (isEnglish) "STANDARD" else "BĚŽNÝ UŽIVATEL"}",
                                 color = OmnisEmerald,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
@@ -127,7 +128,6 @@ fun ProfileScreen(
                     }
                 }
 
-                // Details Card
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
@@ -141,22 +141,29 @@ fun ProfileScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "OSOBNÍ ÚDAJE",
+                                text = if (isEnglish) "PERSONAL DETAILS" else "OSOBNÍ ÚDAJE",
                                 color = OmnisTextMuted,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace
                             )
-                            
-                            IconButton(onClick = { 
-                                if (isEditMode) {
-                                    viewModel.updateUserProfile(UserProfileUpdate(bio = bio, avatarUrl = avatarUrl))
-                                }
-                                isEditMode = !isEditMode 
-                            }) {
+
+                            IconButton(
+                                onClick = {
+                                    if (isEditMode) {
+                                        viewModel.updateUserProfile(UserProfileUpdate(bio = bio, avatarUrl = avatarUrl))
+                                    }
+                                    isEditMode = !isEditMode
+                                },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
                                 Icon(
                                     imageVector = if (isEditMode) Icons.Default.Save else Icons.Default.Edit,
-                                    contentDescription = "Editovat",
+                                    contentDescription = if (isEditMode) {
+                                        if (isEnglish) "Save profile" else "Uložit profil"
+                                    } else {
+                                        if (isEnglish) "Edit profile" else "Upravit profil"
+                                    },
                                     tint = OmnisCyan,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -167,7 +174,7 @@ fun ProfileScreen(
                             OutlinedTextField(
                                 value = bio,
                                 onValueChange = { bio = it },
-                                label = { Text("Biografie / Poznámky") },
+                                label = { Text(if (isEnglish) "Bio / Notes" else "O mně / Poznámky") },
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = OmnisCyan,
@@ -179,7 +186,7 @@ fun ProfileScreen(
                             OutlinedTextField(
                                 value = avatarUrl,
                                 onValueChange = { avatarUrl = it },
-                                label = { Text("URL profilové fotky") },
+                                label = { Text(if (isEnglish) "Avatar image URL" else "URL profilové fotky") },
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = OmnisCyan,
@@ -189,14 +196,23 @@ fun ProfileScreen(
                                 )
                             )
                         } else {
-                            ProfileInfoItem("Biografie", profile?.bio ?: "Nespecifikováno")
-                            ProfileInfoItem("Datum narození", profile?.birthDate?.let { SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(it) } ?: "Neuvedeno")
-                            ProfileInfoItem("Členem od", profile?.createdAt?.let { SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(it) } ?: "-")
+                            ProfileInfoItem(
+                                label = if (isEnglish) "Bio" else "O mně",
+                                value = profile?.bio ?: if (isEnglish) "Not specified" else "Neuvedeno"
+                            )
+                            ProfileInfoItem(
+                                label = if (isEnglish) "Date of birth" else "Datum narození",
+                                value = profile?.birthDate?.let { SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(it) }
+                                    ?: if (isEnglish) "Not set" else "Neuvedeno"
+                            )
+                            ProfileInfoItem(
+                                label = if (isEnglish) "Member since" else "Členem od",
+                                value = profile?.createdAt?.let { SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(it) } ?: "-"
+                            )
                         }
                     }
                 }
 
-                // Security & Actions
                 Button(
                     onClick = { viewModel.logout() },
                     modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -205,7 +221,11 @@ fun ProfileScreen(
                 ) {
                     Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null, tint = Color(0xFFFF5252))
                     Spacer(Modifier.width(8.dp))
-                    Text("ODHLÁSIT SE ZE SYSTÉMU", color = Color(0xFFFF5252), fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (isEnglish) "LOG OUT" else "ODHLÁSIT SE ZE SYSTÉMU",
+                        color = Color(0xFFFF5252),
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }

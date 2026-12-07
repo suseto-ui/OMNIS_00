@@ -281,7 +281,7 @@ private fun LegalHudModule(onInjectToChat: (String) -> Unit) {
                     )
                 }
                 Text(
-                    text = "Architektura O.M.N.I.S. zaručuje soulad s evropskými a českými předpisy v reálném čase. Každý generovaný výstup prochází kazuálním dohledem.",
+                    text = "Architektura O.M.N.I.S. zaručuje soulad s evropskými a českými předpisy v reálném čase. Každý generovaný výstup prochází kauzálním dohledem.",
                     color = OmnisTextLight,
                     fontSize = 11.sp,
                     lineHeight = 15.sp

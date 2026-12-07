@@ -40,6 +40,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.OmnisViewModel
 import com.example.ui.bottomsheet.OmnisModularBottomSheet
 import com.example.ui.components.RobustnessGuardModal
+import com.example.ui.localization.AppLanguage
+import com.example.ui.localization.AppLocaleManager
+import com.example.ui.localization.OmnisStrings
 import com.example.ui.theme.*
 
 @Composable
@@ -61,6 +64,8 @@ fun ChatView(
     val userExperienceMode by viewModel.userExperienceMode.collectAsStateWithLifecycle()
     val scrollToId by viewModel.scrollToId.collectAsStateWithLifecycle()
     val cognitiveError by viewModel.cognitiveError.collectAsState()
+    val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
+    val isEnglish = currentLang == AppLanguage.EN
 
     val context = LocalContext.current
     var showModularSheet by remember { mutableStateOf(false) }
@@ -90,7 +95,7 @@ fun ChatView(
                         if (idx >= 0) cursor.getString(idx) else null
                     } else null
                 }
-            }.getOrNull() ?: "dokument_${System.currentTimeMillis()}"
+            }.getOrNull() ?: if (isEnglish) "document_${System.currentTimeMillis()}" else "dokument_${System.currentTimeMillis()}"
             if (mimeType.startsWith("image/", ignoreCase = true)) {
                 viewModel.extractTextFromImage(uri)
             } else {
@@ -150,7 +155,6 @@ fun ChatView(
             .fillMaxSize()
             .background(OmnisBgDark)
     ) {
-        // Živý stav kaskády modelů / backend proxy / jističe přímo v chatu
         ChatStatusBanner(
             userRole = currentRole,
             userExperienceMode = userExperienceMode,
@@ -206,14 +210,14 @@ fun ChatView(
                                     }
                                     Column {
                                         Text(
-                                            text = "O.M.N.I.S. AKGE-8D",
+                                            text = OmnisStrings.chatEmptyGreetingTitle(currentLang),
                                             color = Color.White,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 12.sp,
                                             fontFamily = FontFamily.Monospace
                                         )
                                         Text(
-                                            text = "Aktivní jádro • Připraveno k analýze",
+                                            text = if (isEnglish) "Active core • Ready for analysis" else "Aktivní jádro • Připraveno k analýze",
                                             color = OmnisEmerald,
                                             fontSize = 10.sp,
                                             fontFamily = FontFamily.Monospace
@@ -227,7 +231,7 @@ fun ChatView(
                                     border = BorderStroke(0.5.dp, OmnisEmerald)
                                 ) {
                                     Text(
-                                        text = "READY",
+                                        text = if (isEnglish) "READY" else "PŘIPRAVENO",
                                         color = OmnisEmerald,
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.Bold,
@@ -244,12 +248,21 @@ fun ChatView(
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            val quickPrompts = listOf(
-                                "💡 Celková analýza" to "Zahájit celkovou analýzu stavu O.M.N.I.S. infrastruktury",
-                                "🎯 Aktivní cíle & 8D" to "Jaké jsou mé aktivní cíle a stav 8D matice?",
-                                "⚖️ Analýza rizik" to "Srovnávací vyhodnocení ekonomických a bezpečnostních rizik",
-                                "🛡️ Bezpečnostní test" to "Test autonomních jističů a bezpečnostních bariér"
-                            )
+                            val quickPrompts = if (isEnglish) {
+                                listOf(
+                                    "💡 Full Overview" to "Start an overall analysis of my workspace and system status",
+                                    "🎯 My Goals & 8D" to "What are my active goals and current 8D overview?",
+                                    "⚖️ Risk Check" to "Compare key financial, legal, and security risks for my plan",
+                                    "🛡️ Safety Check" to "Verify active privacy safeguards and system reliability"
+                                )
+                            } else {
+                                listOf(
+                                    "💡 Celkový přehled" to "Zahájit celkovou analýzu mého prostoru a stavu systému",
+                                    "🎯 Moje cíle & 8D" to "Jaké jsou mé aktivní cíle a aktuální 8D přehled?",
+                                    "⚖️ Odhad rizik" to "Porovnej ekonomická, právní a bezpečnostní rizika mého plánu",
+                                    "🛡️ Kontrola bezpečí" to "Ověř stav ochrany soukromí a spolehlivosti systému"
+                                )
+                            }
 
                             quickPrompts.forEach { (label, prompt) ->
                                 Surface(
@@ -311,12 +324,13 @@ fun ChatView(
                     ) {
                         Icon(
                             imageVector = if (attachment.isPdf) Icons.Default.PictureAsPdf else Icons.Default.AttachFile,
-                            contentDescription = "Přiložený sdílený soubor",
+                            contentDescription = if (isEnglish) "Attached file" else "Přiložený soubor",
                             tint = if (attachment.isPdf) OmnisAmber else OmnisCyan,
                             modifier = Modifier.size(16.dp)
                         )
                         val labelText = if (stagedAttachments.size > 1) {
-                            "${attachment.displayName} (+${stagedAttachments.size - 1} další)"
+                            val suffix = if (isEnglish) "+${stagedAttachments.size - 1} more" else "+${stagedAttachments.size - 1} další"
+                            "${attachment.displayName} ($suffix)"
                         } else {
                             attachment.displayName
                         }
@@ -337,7 +351,7 @@ fun ChatView(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Odebrat přílohu",
+                            contentDescription = if (isEnglish) "Remove attachment" else "Odebrat přílohu",
                             tint = OmnisTextMuted,
                             modifier = Modifier.size(16.dp)
                         )
@@ -385,13 +399,19 @@ fun ChatView(
             onMicClick = {
                 val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "cs-CZ")
-                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Nadiktujte dotaz pro O.M.N.I.S.")
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (isEnglish) "en-US" else "cs-CZ")
+                    putExtra(
+                        RecognizerIntent.EXTRA_PROMPT,
+                        if (isEnglish) "Dictate your question for O.M.N.I.S." else "Nadiktujte dotaz pro O.M.N.I.S."
+                    )
                 }
                 runCatching {
                     speechInputLauncher.launch(speechIntent)
                 }.onFailure {
-                    onSpeak("Hlasové diktování není na tomto zařízení dostupné.")
+                    onSpeak(
+                        if (isEnglish) "Voice dictation is not available on this device."
+                        else "Hlasové diktování není na tomto zařízení dostupné."
+                    )
                 }
             },
             isLoading = isLoading,

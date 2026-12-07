@@ -60,6 +60,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.localization.AppLanguage
+import com.example.ui.localization.AppLocaleManager
 import com.example.ui.theme.OmnisAmber
 import com.example.ui.theme.OmnisBgDark
 import com.example.ui.theme.OmnisBorderDark
@@ -86,8 +89,7 @@ private data class PreviewTopic(
 
 /**
  * Přehledná obrazovka zobrazená ihned po odeslání žádosti o registraci nebo při
- * pokusu o přihlášení k neschválenému účtu. Uživatel si zde může projít účel systému,
- * doporučené postupy práce a lehký náhled toho, co ho čeká po schválení administrátorem.
+ * pokusu o přihlášení k neschválenému účtu.
  */
 @Composable
 fun PendingApprovalScreen(
@@ -98,8 +100,15 @@ fun PendingApprovalScreen(
         onBackToLogin()
     }
 
+    val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
+    val isEnglish = currentLang == AppLanguage.EN
+
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabTitles = listOf("Účel aplikace", "Správné praktiky", "Co vás čeká")
+    val tabTitles = if (isEnglish) {
+        listOf("App Purpose", "Best Practices", "What's Included")
+    } else {
+        listOf("Účel aplikace", "Správné praktiky", "Co vás čeká")
+    }
 
     Box(
         modifier = Modifier
@@ -125,7 +134,6 @@ fun PendingApprovalScreen(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Status Card
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = OmnisPanelDark,
@@ -150,14 +158,14 @@ fun PendingApprovalScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.HourglassTop,
-                                    contentDescription = "Čeká na schválení",
+                                    contentDescription = if (isEnglish) "Pending approval" else "Čeká na schválení",
                                     tint = OmnisAmber,
                                     modifier = Modifier.size(24.dp)
                                 )
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "ŽÁDOST ČEKÁ NA SCHVÁLENÍ",
+                                    text = if (isEnglish) "REQUEST PENDING APPROVAL" else "ŽÁDOST ČEKÁ NA SCHVÁLENÍ",
                                     color = OmnisAmber,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.ExtraBold,
@@ -165,7 +173,11 @@ fun PendingApprovalScreen(
                                     letterSpacing = 0.6.sp
                                 )
                                 Text(
-                                    text = "Přístup je před vytvořením aktivní relace ověřován správcem",
+                                    text = if (isEnglish) {
+                                        "Your access is being verified by an administrator"
+                                    } else {
+                                        "Přístup je před vytvořením aktivní relace ověřován správcem"
+                                    },
                                     color = Color.White,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold
@@ -195,7 +207,7 @@ fun PendingApprovalScreen(
                                         info.email.takeIf { it.isNotBlank() }
                                     ).joinToString(" • ")
                                     Text(
-                                        text = "Účet v žádosti: $accountDesc",
+                                        text = if (isEnglish) "Account requested: $accountDesc" else "Účet v žádosti: $accountDesc",
                                         color = OmnisCyan,
                                         fontSize = 11.sp,
                                         fontFamily = FontFamily.Monospace
@@ -206,7 +218,6 @@ fun PendingApprovalScreen(
                     }
                 }
 
-                // Browsable Preview Tabs
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = OmnisPanelDark,
@@ -253,23 +264,21 @@ fun PendingApprovalScreen(
                     }
                 }
 
-                // Dynamic Preview Content
                 AnimatedContent(
                     targetState = selectedTab,
                     transitionSpec = { fadeIn() togetherWith fadeOut() },
                     label = "pending_preview_content"
                 ) { tabIndex ->
                     when (tabIndex) {
-                        0 -> PurposePreviewSection()
-                        1 -> BestPracticesPreviewSection()
-                        else -> UpcomingFeaturesPreviewSection()
+                        0 -> PurposePreviewSection(isEnglish)
+                        1 -> BestPracticesPreviewSection(isEnglish)
+                        else -> UpcomingFeaturesPreviewSection(isEnglish)
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Footer Action Bar
             Button(
                 onClick = onBackToLogin,
                 colors = ButtonDefaults.buttonColors(
@@ -290,7 +299,7 @@ fun PendingApprovalScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "ZPĚT NA PŘIHLÁŠENÍ / OVĚŘIT STAV",
+                    text = if (isEnglish) "BACK TO LOGIN / CHECK STATUS" else "ZPĚT NA PŘIHLÁŠENÍ / OVĚŘIT STAV",
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace
@@ -301,85 +310,154 @@ fun PendingApprovalScreen(
 }
 
 @Composable
-private fun PurposePreviewSection() {
-    val items = listOf(
-        PreviewTopic(
-            title = "Proč O.M.N.I.S. existuje",
-            subtitle = "Pomáhá dělat promyšlená rozhodnutí u složitých témat, kde se prolínají technologie, ekonomika, právo, bezpečnost i lidský dopad.",
-            icon = Icons.Default.Explore,
-            accent = OmnisCyan
-        ),
-        PreviewTopic(
-            title = "Souvislosti na jednom místě",
-            subtitle = "Místo roztříštěných poznámek vidíte okamžitý 8-směrný pohled na dopady vašeho nápadu nebo problému bez zbytečné informační výplně.",
-            icon = Icons.Default.Radar,
-            accent = OmnisViolet
-        ),
-        PreviewTopic(
-            title = "Soukromí a kontrolovaný přístup",
-            subtitle = "Každý účet prochází ručním schválením, aby pracovní prostředí i konverzační vlákna zůstaly bezpečné a přehledné.",
-            icon = Icons.Default.Shield,
-            accent = OmnisEmerald
+private fun PurposePreviewSection(isEnglish: Boolean) {
+    val items = if (isEnglish) {
+        listOf(
+            PreviewTopic(
+                title = "Why O.M.N.I.S. exists",
+                subtitle = "Helps you make well-considered decisions on complex topics across technology, finance, law, safety, and human impact.",
+                icon = Icons.Default.Explore,
+                accent = OmnisCyan
+            ),
+            PreviewTopic(
+                title = "Connections in one place",
+                subtitle = "Instead of scattered notes, see an instant 8-perspective view of your idea or problem without fluff.",
+                icon = Icons.Default.Radar,
+                accent = OmnisViolet
+            ),
+            PreviewTopic(
+                title = "Privacy & controlled access",
+                subtitle = "Every account goes through manual approval so your workspace and threads stay safe and private.",
+                icon = Icons.Default.Shield,
+                accent = OmnisEmerald
+            )
         )
-    )
+    } else {
+        listOf(
+            PreviewTopic(
+                title = "Proč O.M.N.I.S. existuje",
+                subtitle = "Pomáhá dělat promyšlená rozhodnutí u složitých témat, kde se prolínají technologie, ekonomika, právo, bezpečnost i lidský dopad.",
+                icon = Icons.Default.Explore,
+                accent = OmnisCyan
+            ),
+            PreviewTopic(
+                title = "Souvislosti na jednom místě",
+                subtitle = "Místo roztříštěných poznámek vidíte okamžitý 8-směrný pohled na dopady vašeho nápadu nebo problému bez zbytečné informační výplně.",
+                icon = Icons.Default.Radar,
+                accent = OmnisViolet
+            ),
+            PreviewTopic(
+                title = "Soukromí a kontrolovaný přístup",
+                subtitle = "Každý účet prochází ručním schválením, aby pracovní prostředí i konverzační vlákna zůstaly bezpečné a přehledné.",
+                icon = Icons.Default.Shield,
+                accent = OmnisEmerald
+            )
+        )
+    }
     PreviewTopicCardList(
-        header = "ZÁKLADNÍ ORIENTACE",
+        header = if (isEnglish) "CORE ORIENTATION" else "ZÁKLADNÍ ORIENTACE",
         topics = items
     )
 }
 
 @Composable
-private fun BestPracticesPreviewSection() {
-    val items = listOf(
-        PreviewTopic(
-            title = "1. Formulujte kontext a cíl",
-            subtitle = "Nejlepší výsledky získáte, když do dotazu stručně uvedete cíl, rozpočet nebo omezení, se kterými pracujete.",
-            icon = Icons.Default.Lightbulb,
-            accent = OmnisAmber
-        ),
-        PreviewTopic(
-            title = "2. Rozdělujte témata do vláken",
-            subtitle = "Pro každý projekt nebo téma si založte vlastní vlákno v levém menu — systém si pak přesně drží kontext dané oblasti.",
-            icon = Icons.Default.Psychology,
-            accent = OmnisCyan
-        ),
-        PreviewTopic(
-            title = "3. Využívejte návazné otázky",
-            subtitle = "Po každé odpovědi dostanete doporučené další kroky a doplňující dotazy, kterými lze analýzu rychle zpřesnit.",
-            icon = Icons.Default.AutoAwesome,
-            accent = OmnisEmerald
+private fun BestPracticesPreviewSection(isEnglish: Boolean) {
+    val items = if (isEnglish) {
+        listOf(
+            PreviewTopic(
+                title = "1. Share your context & goal",
+                subtitle = "You get the sharpest results when your prompt briefly includes your goal, budget, or key constraints.",
+                icon = Icons.Default.Lightbulb,
+                accent = OmnisAmber
+            ),
+            PreviewTopic(
+                title = "2. Separate topics into threads",
+                subtitle = "Create a dedicated thread for each project in the side drawer so O.M.N.I.S. keeps clean context.",
+                icon = Icons.Default.Psychology,
+                accent = OmnisCyan
+            ),
+            PreviewTopic(
+                title = "3. Use follow-up steps",
+                subtitle = "After every answer, tap suggested next steps to refine and verify your plan faster.",
+                icon = Icons.Default.AutoAwesome,
+                accent = OmnisEmerald
+            )
         )
-    )
+    } else {
+        listOf(
+            PreviewTopic(
+                title = "1. Formulujte kontext a cíl",
+                subtitle = "Nejlepší výsledky získáte, když do dotazu stručně uvedete cíl, rozpočet nebo omezení, se kterými pracujete.",
+                icon = Icons.Default.Lightbulb,
+                accent = OmnisAmber
+            ),
+            PreviewTopic(
+                title = "2. Rozdělujte témata do vláken",
+                subtitle = "Pro každý projekt nebo téma si založte vlastní vlákno v levém menu — systém si pak přesně drží kontext dané oblasti.",
+                icon = Icons.Default.Psychology,
+                accent = OmnisCyan
+            ),
+            PreviewTopic(
+                title = "3. Využívejte návazné otázky",
+                subtitle = "Po každé odpovědi dostanete doporučené další kroky a doplňující dotazy, kterými lze analýzu rychle zpřesnit.",
+                icon = Icons.Default.AutoAwesome,
+                accent = OmnisEmerald
+            )
+        )
+    }
     PreviewTopicCardList(
-        header = "JAK Z APLIKACE VYTĚŽIT MAXIMUM",
+        header = if (isEnglish) "HOW TO GET THE MOST OUT OF IT" else "JAK Z APLIKACE VYTĚŽIT MAXIMUM",
         topics = items
     )
 }
 
 @Composable
-private fun UpcomingFeaturesPreviewSection() {
-    val items = listOf(
-        PreviewTopic(
-            title = "Kognitivní Chat & Analýza",
-            subtitle = "Hlavní pracovní plocha pro dotazy, nahrávání podkladů a přehledné strukturované syntézy.",
-            icon = Icons.Default.AutoAwesome,
-            accent = OmnisCyan
-        ),
-        PreviewTopic(
-            title = "Scénáře, Cíle & Paměť",
-            subtitle = "Možnost porovnat varianty vývoje, ukládat klíčové poznatky do paměti a vracet se k nim v dalších projektech.",
-            icon = Icons.Default.Timeline,
-            accent = OmnisViolet
-        ),
-        PreviewTopic(
-            title = "Spolehlivost i bez signálu",
-            subtitle = "Vaše lokální historie zůstává šifrovaná v zařízení a po obnovení spojení se bezpečně synchronizuje.",
-            icon = Icons.Default.LockClock,
-            accent = OmnisEmerald
+private fun UpcomingFeaturesPreviewSection(isEnglish: Boolean) {
+    val items = if (isEnglish) {
+        listOf(
+            PreviewTopic(
+                title = "Smart Chat & Analysis",
+                subtitle = "Main workspace for questions, document uploads, and clear structured summaries.",
+                icon = Icons.Default.AutoAwesome,
+                accent = OmnisCyan
+            ),
+            PreviewTopic(
+                title = "Scenarios, Goals & Memory",
+                subtitle = "Compare different options, save key insights to memory, and reuse them across projects.",
+                icon = Icons.Default.Timeline,
+                accent = OmnisViolet
+            ),
+            PreviewTopic(
+                title = "Reliable even offline",
+                subtitle = "Your local history stays encrypted on your device and syncs automatically when back online.",
+                icon = Icons.Default.LockClock,
+                accent = OmnisEmerald
+            )
         )
-    )
+    } else {
+        listOf(
+            PreviewTopic(
+                title = "Chytrý Chat & Analýza",
+                subtitle = "Hlavní pracovní plocha pro dotazy, nahrávání podkladů a přehledné strukturované souhrny.",
+                icon = Icons.Default.AutoAwesome,
+                accent = OmnisCyan
+            ),
+            PreviewTopic(
+                title = "Scénáře, Cíle & Paměť",
+                subtitle = "Možnost porovnat varianty vývoje, ukládat klíčové poznatky do paměti a vracet se k nim v dalších projektech.",
+                icon = Icons.Default.Timeline,
+                accent = OmnisViolet
+            ),
+            PreviewTopic(
+                title = "Spolehlivost i bez signálu",
+                subtitle = "Vaše lokální historie zůstává šifrovaná v zařízení a po obnovení spojení se bezpečně synchronizuje.",
+                icon = Icons.Default.LockClock,
+                accent = OmnisEmerald
+            )
+        )
+    }
     PreviewTopicCardList(
-        header = "PŘEDBĚŽNÝ NÁHLED PO AKTIVACI",
+        header = if (isEnglish) "PREVIEW AFTER ACTIVATION" else "PŘEDBĚŽNÝ NÁHLED PO AKTIVACI",
         topics = items
     )
 }

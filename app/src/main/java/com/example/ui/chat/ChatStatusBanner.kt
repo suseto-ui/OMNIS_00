@@ -23,12 +23,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.api.OmnisGeminiClient
+import com.example.ui.localization.AppLanguage
+import com.example.ui.localization.AppLocaleManager
 import com.example.ui.theme.OmnisStyleSheet
+import java.util.Locale
 
 /**
- * Stavová lišta kognitivní brány Gemini a modelu.
- * Zobrazuje aktuálně běžící model v kaskádě (např. gemini-2.5-flash)
- * a log přepnutí při vyčerpání limitu či chybě.
+ * Stavová lišta kognitivní brány O.M.N.I.S.
+ * Zobrazuje aktuálně běžící model v kaskádě, log přepnutí a lokalizovaný stav (CS/EN).
  */
 @Composable
 fun ChatStatusBanner(
@@ -36,6 +38,9 @@ fun ChatStatusBanner(
     userExperienceMode: com.example.ui.UserExperienceMode = com.example.ui.UserExperienceMode.STANDARD,
     modifier: Modifier = Modifier
 ) {
+    val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
+    val isEnglish = currentLang == AppLanguage.EN
+
     val activeModel by OmnisGeminiClient.activeModel.collectAsStateWithLifecycle()
     val activePersona by OmnisGeminiClient.activePersona.collectAsStateWithLifecycle()
     val systemEntropy by OmnisGeminiClient.systemEntropy.collectAsStateWithLifecycle()
@@ -63,7 +68,7 @@ fun ChatStatusBanner(
                         tint = OmnisStyleSheet.Colors.CyanAccent
                     )
                     Text(
-                        text = "Stav kaskády modelů Gemini",
+                        text = if (isEnglish) "LLM Cascade Status" else "Stav kaskády modelů",
                         style = OmnisStyleSheet.Typography.headerSection
                     )
                 }
@@ -71,7 +76,10 @@ fun ChatStatusBanner(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Aktivní model: $activeModel | Breaker: ${breakerTelemetry.state.name}",
+                        text = if (isEnglish)
+                            "Active model: $activeModel | Breaker: ${breakerTelemetry.state.name}"
+                        else
+                            "Aktivní model: $activeModel | Jistič: ${breakerTelemetry.state.name}",
                         color = OmnisStyleSheet.Colors.SuccessEmerald,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
@@ -79,7 +87,7 @@ fun ChatStatusBanner(
                     )
                     HorizontalDivider(color = OmnisStyleSheet.Colors.BorderMuted)
                     Text(
-                        text = "Historie přepnutí kaskády:",
+                        text = if (isEnglish) "Cascade switch history:" else "Historie přepnutí kaskády:",
                         color = OmnisStyleSheet.Colors.TextPrimary,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 11.sp,
@@ -87,7 +95,10 @@ fun ChatStatusBanner(
                     )
                     if (modelLogs.isEmpty()) {
                         Text(
-                            text = "Dosud nedošlo k žádnému vynucenému fallbacku.",
+                            text = if (isEnglish)
+                                "No forced model fallback recorded yet."
+                            else
+                                "Dosud nedošlo k žádnému vynucenému přepnutí modelu.",
                             color = OmnisStyleSheet.Colors.TextMuted,
                             fontSize = 11.sp
                         )
@@ -108,7 +119,7 @@ fun ChatStatusBanner(
                     onClick = { showCascadeDialog = false },
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Zavřít", color = OmnisStyleSheet.Colors.CyanAccent)
+                    Text(if (isEnglish) "Close" else "Zavřít", color = OmnisStyleSheet.Colors.CyanAccent)
                 }
             },
             containerColor = OmnisStyleSheet.Colors.DialogBackground
@@ -117,7 +128,6 @@ fun ChatStatusBanner(
 
     if (isDegradedActive) {
         if (!isTechnicalMode) {
-            // Čistý, přívětivý indikátor pro běžného uživatele bez technických detailů a kódů
             Surface(
                 modifier = modifier
                     .fillMaxWidth()
@@ -137,10 +147,15 @@ fun ChatStatusBanner(
                             .background(OmnisStyleSheet.Colors.WarningAmber)
                     )
                     Text(
-                        text = "Kognitivní systém O.M.N.I.S. (Záložní režim aktivní)",
+                        text = if (isEnglish)
+                            "O.M.N.I.S. Assistant (Offline fallback active)"
+                        else
+                            "Asistent O.M.N.I.S. (Aktivní záložní režim)",
                         color = OmnisStyleSheet.Colors.SuccessEmerald.copy(alpha = 0.9f),
                         fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -152,11 +167,11 @@ fun ChatStatusBanner(
                     if (breakerTelemetry.cooldownRemainingSeconds > 0L) {
                         append(" | Cooldown ${breakerTelemetry.cooldownRemainingSeconds}s")
                     }
-                    append(" | Selhání: ${breakerTelemetry.consecutiveFailures}")
+                    append(if (isEnglish) " | Failures: ${breakerTelemetry.consecutiveFailures}" else " | Selhání: ${breakerTelemetry.consecutiveFailures}")
                     if (!lastOnlineError.isNullOrBlank()) append("\n")
                 }
                 if (!lastOnlineError.isNullOrBlank()) {
-                    append(formatErrorMessage(lastOnlineError ?: ""))
+                    append(formatErrorMessage(lastOnlineError ?: "", isEnglish))
                 } else if (!breakerTelemetry.lastErrorReason.isNullOrBlank()) {
                     append("\n${breakerTelemetry.lastErrorReason}")
                 }
@@ -183,12 +198,15 @@ fun ChatStatusBanner(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Warning,
-                                contentDescription = "Stav záložního režimu",
+                                contentDescription = if (isEnglish) "Fallback mode status" else "Stav záložního režimu",
                                 tint = OmnisStyleSheet.Colors.WarningAmber,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "Deterministický záložní režim aktivní (${breakerTelemetry.state.name})",
+                                text = if (isEnglish)
+                                    "Deterministic fallback active (${breakerTelemetry.state.name})"
+                                else
+                                    "Deterministický záložní režim aktivní (${breakerTelemetry.state.name})",
                                 color = OmnisStyleSheet.Colors.WarningAmber,
                                 style = OmnisStyleSheet.Typography.badgeText
                             )
@@ -218,7 +236,11 @@ fun ChatStatusBanner(
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                             ) {
                                 Text(
-                                    text = if (showHelpDetail) "Skrýt SOP" else "Diagnostika",
+                                    text = if (showHelpDetail) {
+                                        if (isEnglish) "Hide SOP" else "Skrýt SOP"
+                                    } else {
+                                        if (isEnglish) "Diagnostics" else "Diagnostika"
+                                    },
                                     color = OmnisStyleSheet.Colors.CyanAccent,
                                     fontSize = 11.sp,
                                     fontFamily = FontFamily.Monospace
@@ -241,7 +263,10 @@ fun ChatStatusBanner(
                             HorizontalDivider(color = OmnisStyleSheet.Colors.BorderMuted)
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "💡 SOP - POSTUP AKTIVACE ONLINE GEMINI REŽIMU:",
+                                text = if (isEnglish)
+                                    "SOP — RESTORING ONLINE CASCADE:"
+                                else
+                                    "SOP — OBNOVA ONLINE KASKÁDY:",
                                 color = Color.White,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
@@ -249,11 +274,16 @@ fun ChatStatusBanner(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "1. Získejte svůj bezplatný klíč na https://aistudio.google.com/ \n" +
-                                        "2. Otevřete panel 'Secrets' v rozhraní AI Studio.\n" +
-                                        "3. Přidejte klíč s přesným názvem: GEMINI_API_KEY\n" +
-                                        "4. Vložte hodnotu klíče (začíná na AIzaSy...).\n" +
-                                        "5. Aplikace automaticky aktivuje online kaskádu modelů.",
+                                text = if (isEnglish)
+                                    "1. Check internet connectivity and your OMNIS backend URL.\n" +
+                                    "2. Verify GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY on the server (.env) or in Settings.\n" +
+                                    "3. Keys must not contain whitespace or placeholder text.\n" +
+                                    "4. Use Reset to close the circuit breaker once providers recover."
+                                else
+                                    "1. Zkontrolujte připojení k internetu a dostupnost OMNIS backendu.\n" +
+                                    "2. Ověřte platnost klíčů GEMINI_API_KEY, GROQ_API_KEY nebo OPENROUTER_API_KEY na serveru (.env) či v Nastavení.\n" +
+                                    "3. Klíče nesmí obsahovat mezery ani výchozí zástupný text.\n" +
+                                    "4. Po obnově klíčů použijte Reset jističe.",
                                 color = OmnisStyleSheet.Colors.TextMuted,
                                 fontSize = 9.5.sp,
                                 fontFamily = FontFamily.Monospace,
@@ -263,7 +293,7 @@ fun ChatStatusBanner(
                             HorizontalDivider(color = OmnisStyleSheet.Colors.BorderMuted)
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "DETAIL CHYBY & JISTIČE:",
+                                text = if (isEnglish) "ERROR & BREAKER DETAIL:" else "DETAIL CHYBY & JISTIČE:",
                                 color = OmnisStyleSheet.Colors.WarningAmber,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
@@ -283,7 +313,6 @@ fun ChatStatusBanner(
             }
         }
     } else {
-        // Čistý indikátor online stavu s aktuálním aktivním modelem
         Surface(
             modifier = modifier
                 .fillMaxWidth()
@@ -310,7 +339,11 @@ fun ChatStatusBanner(
                             .background(OmnisStyleSheet.Colors.SuccessEmerald)
                     )
                     Text(
-                        text = if (isTechnicalMode) "KOGNITIVNÍ BRÁNA ONLINE ($activeModel)" else "Kognitivní systém O.M.N.I.S. (Online)",
+                        text = if (isTechnicalMode) {
+                            if (isEnglish) "COGNITIVE GATEWAY ONLINE ($activeModel)" else "KOGNITIVNÍ BRÁNA ONLINE ($activeModel)"
+                        } else {
+                            if (isEnglish) "O.M.N.I.S. Assistant (Online)" else "Asistent O.M.N.I.S. (Online)"
+                        },
                         color = OmnisStyleSheet.Colors.SuccessEmerald.copy(alpha = 0.9f),
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
@@ -332,7 +365,7 @@ fun ChatStatusBanner(
                             border = androidx.compose.foundation.BorderStroke(0.5.dp, OmnisStyleSheet.Colors.CyanAccent.copy(alpha = 0.4f))
                         ) {
                             Text(
-                                text = "${activePersona ?: "O.M.N.I.S."} | S=${String.format("%.2f", systemEntropy)}",
+                                text = "${activePersona ?: "O.M.N.I.S."} | S=${String.format(Locale.US, "%.2f", systemEntropy)}",
                                 color = OmnisStyleSheet.Colors.CyanAccent,
                                 fontSize = 8.5.sp,
                                 fontFamily = FontFamily.Monospace,
@@ -346,7 +379,7 @@ fun ChatStatusBanner(
 
                         Icon(
                             imageVector = Icons.Default.Info,
-                            contentDescription = "Detaily kaskády",
+                            contentDescription = if (isEnglish) "Cascade details" else "Detaily kaskády",
                             tint = OmnisStyleSheet.Colors.TextMuted,
                             modifier = Modifier.size(13.dp)
                         )
@@ -357,26 +390,41 @@ fun ChatStatusBanner(
     }
 }
 
-
-private fun formatErrorMessage(rawError: String): String {
+private fun formatErrorMessage(rawError: String, isEnglish: Boolean): String {
     return when {
         rawError.contains("402") || rawError.contains("prepayment credits are depleted") || rawError.contains("billing") -> {
-            "CHYBA: Nedostatek kreditů v AI Studiu (HTTP 402).\n" +
-            "U vašeho účtu Google AI Studio došlo k vyčerpání předplaceného kreditu nebo limitu.\n" +
-            "Aplikace běží bezpečně v lokálním offline režimu."
+            if (isEnglish) {
+                "ERROR: API prepayment credits depleted (HTTP 402).\n" +
+                "Provider quota or prepaid balance is exhausted.\n" +
+                "The app continues safely in deterministic offline mode."
+            } else {
+                "CHYBA: Vyčerpaný kredit poskytovatele API (HTTP 402).\n" +
+                "Na připojeném API účtu byl vyčerpán předplacený kredit nebo limit.\n" +
+                "Aplikace běží bezpečně v lokálním offline režimu."
+            }
         }
         rawError.contains("429") || rawError.contains("quota") || rawError.contains("rate limit") -> {
-            "CHYBA: Překročen limit požadavků (HTTP 429).\n" +
-            "Dočasně byl překročen limit API požadavků.\n" +
-            "Aplikace běží bezpečně v lokálním offline režimu."
+            if (isEnglish) {
+                "ERROR: Request rate limit exceeded (HTTP 429).\n" +
+                "API quota was temporarily reached.\n" +
+                "The app continues safely in deterministic offline mode."
+            } else {
+                "CHYBA: Překročen limit požadavků (HTTP 429).\n" +
+                "Dočasně byl překročen limit API požadavků.\n" +
+                "Aplikace běží bezpečně v lokálním offline režimu."
+            }
         }
         rawError.contains("400") || rawError.contains("invalid key") || rawError.contains("API key not valid") -> {
-            "CHYBA: Neplatný API klíč (HTTP 400/403).\n" +
-            "Zkontrolujte prosím správnost klíče GEMINI_API_KEY v panelu 'Secrets'.\n" +
-            "Aplikace běží bezpečně v lokálním offline režimu."
+            if (isEnglish) {
+                "ERROR: Invalid API key (HTTP 400/403).\n" +
+                "Please verify the LLM provider API key in server configuration or Settings.\n" +
+                "The app continues safely in deterministic offline mode."
+            } else {
+                "CHYBA: Neplatný API klíč (HTTP 400/403).\n" +
+                "Zkontrolujte prosím správnost API klíče v konfiguraci serveru nebo v Nastavení.\n" +
+                "Aplikace běží bezpečně v lokálním offline režimu."
+            }
         }
-        else -> {
-            rawError
-        }
+        else -> rawError
     }
 }

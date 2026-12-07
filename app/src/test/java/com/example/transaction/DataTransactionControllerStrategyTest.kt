@@ -15,7 +15,7 @@ class DataTransactionControllerStrategyTest {
         val payload = ActionPayload(
             intent = "system_maintenance",
             actionId = "postgres_auto_sync",
-            parameters = mapOf("engine" to "PostgreSQL Cloud SQL")
+            parameters = mapOf("engine" to "PostgreSQL 17")
         )
 
         val result = controller.processTransaction(

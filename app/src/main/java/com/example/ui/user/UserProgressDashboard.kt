@@ -1,8 +1,8 @@
 package com.example.ui.user
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
 import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,10 +12,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MilitaryTech
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,7 +26,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ui.localization.AppLanguage
+import com.example.ui.localization.AppLocaleManager
 import com.example.ui.theme.*
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -36,8 +37,11 @@ import java.util.Locale
 
 @Composable
 fun UserProgressDashboard(viewModel: UserProgressViewModel = viewModel()) {
-    val badges by viewModel.badges.collectAsState()
-    val reputationScore by viewModel.dialecticalReputationScore.collectAsState()
+    val badges by viewModel.badges.collectAsStateWithLifecycle()
+    val reputationScore by viewModel.dialecticalReputationScore.collectAsStateWithLifecycle()
+    val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
+    val isEnglish = currentLang == AppLanguage.EN
+
     var selectedBadge by remember { mutableStateOf<UserBadge?>(null) }
 
     Column(
@@ -46,7 +50,6 @@ fun UserProgressDashboard(viewModel: UserProgressViewModel = viewModel()) {
             .background(OmnisBgDark)
             .padding(16.dp)
     ) {
-        // Kybernetická hlavička reputace
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
@@ -61,7 +64,7 @@ fun UserProgressDashboard(viewModel: UserProgressViewModel = viewModel()) {
                 ) {
                     Column {
                         Text(
-                            text = "KOGNITIVNÍ REPUTACE & INVARIANTY",
+                            text = if (isEnglish) "ACTIVITY & RELIABILITY SCORE" else "PŘEHLED AKTIVITY A SPOLEHLIVOSTI",
                             color = OmnisCyan,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Black,
@@ -69,7 +72,7 @@ fun UserProgressDashboard(viewModel: UserProgressViewModel = viewModel()) {
                             letterSpacing = 1.sp
                         )
                         Text(
-                            text = "O.M.N.I.S. AKGE-8D Operátor",
+                            text = if (isEnglish) "O.M.N.I.S. Member Profile" else "Profil člena O.M.N.I.S.",
                             color = Color.White,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
@@ -91,7 +94,7 @@ fun UserProgressDashboard(viewModel: UserProgressViewModel = viewModel()) {
                     ) {
                         Icon(
                             imageVector = Icons.Default.MilitaryTech,
-                            contentDescription = null,
+                            contentDescription = if (isEnglish) "Progress medal" else "Odznak pokroku",
                             tint = OmnisCyan,
                             modifier = Modifier.size(28.dp)
                         )
@@ -100,14 +103,13 @@ fun UserProgressDashboard(viewModel: UserProgressViewModel = viewModel()) {
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Skóre a progress bar
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.Bottom
                 ) {
                     Text(
-                        text = "Úroveň Determinismu: TIER II",
+                        text = if (isEnglish) "Verification Level: TIER II" else "Úroveň ověření: TIER II",
                         color = OmnisTextMuted,
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace
@@ -136,7 +138,11 @@ fun UserProgressDashboard(viewModel: UserProgressViewModel = viewModel()) {
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "KQP: Kognitivní Kvalitativní Protokol (Proof of Necessity Validated)",
+                    text = if (isEnglish) {
+                        "KQP: Knowledge Quality Score (earned through structured questions & reviews)"
+                    } else {
+                        "KQP: Skóre kvality dotazů a ověřených analýz"
+                    },
                     color = OmnisTextMuted.copy(alpha = 0.7f),
                     fontSize = 9.5.sp,
                     fontFamily = FontFamily.Monospace
@@ -146,14 +152,17 @@ fun UserProgressDashboard(viewModel: UserProgressViewModel = viewModel()) {
 
         Spacer(modifier = Modifier.height(18.dp))
 
-        // Nadpis sekce odznaků
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "KRYPTOGRAFICKÉ ODZNAKY (${badges.count { it.earned }}/${badges.size})",
+                text = if (isEnglish) {
+                    "VERIFIED BADGES (${badges.count { it.earned }}/${badges.size})"
+                } else {
+                    "OVĚŘENÉ ODZNAKY (${badges.count { it.earned }}/${badges.size})"
+                },
                 color = Color.White,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
@@ -166,7 +175,7 @@ fun UserProgressDashboard(viewModel: UserProgressViewModel = viewModel()) {
                 border = androidx.compose.foundation.BorderStroke(0.5.dp, OmnisBorderDark)
             ) {
                 Text(
-                    text = "ZK-AUDIT PASS",
+                    text = if (isEnglish) "AUDIT PASS" else "OVĚŘENO",
                     color = OmnisEmerald,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
@@ -178,7 +187,6 @@ fun UserProgressDashboard(viewModel: UserProgressViewModel = viewModel()) {
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Seznam odznaků
         LazyColumn(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.weight(1f)
@@ -235,14 +243,14 @@ fun UserProgressDashboard(viewModel: UserProgressViewModel = viewModel()) {
                                     if (badge.earned) {
                                         Icon(
                                             imageVector = Icons.Default.Verified,
-                                            contentDescription = "Ověřeno",
+                                            contentDescription = if (isEnglish) "Verified" else "Ověřeno",
                                             tint = OmnisCyan,
                                             modifier = Modifier.size(14.dp)
                                         )
                                     } else {
                                         Icon(
                                             imageVector = Icons.Default.Lock,
-                                            contentDescription = "Zamčeno",
+                                            contentDescription = if (isEnglish) "Locked" else "Zamčeno",
                                             tint = OmnisTextMuted,
                                             modifier = Modifier.size(13.dp)
                                         )
@@ -267,7 +275,6 @@ fun UserProgressDashboard(viewModel: UserProgressViewModel = viewModel()) {
                             }
                         }
 
-                        // Rozbalovací detail s kryptografickým důkazem
                         AnimatedVisibility(
                             visible = selectedBadge?.id == badge.id,
                             enter = fadeIn() + expandVertically()
@@ -280,7 +287,7 @@ fun UserProgressDashboard(viewModel: UserProgressViewModel = viewModel()) {
                                     .padding(8.dp)
                             ) {
                                 Text(
-                                    text = "CRYPTOGRAPHIC PROOF & METRICS:",
+                                    text = if (isEnglish) "VERIFICATION RECORD & METRICS:" else "ZÁZNAM OVĚŘENÍ A METRIKY:",
                                     color = OmnisCyan,
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
@@ -296,14 +303,22 @@ fun UserProgressDashboard(viewModel: UserProgressViewModel = viewModel()) {
                                 if (badge.earnedTimestamp != null) {
                                     val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
                                     Text(
-                                        text = "Čas verifikace: ${sdf.format(Date(badge.earnedTimestamp))}",
+                                        text = if (isEnglish) {
+                                            "Verified at: ${sdf.format(Date(badge.earnedTimestamp))}"
+                                        } else {
+                                            "Čas ověření: ${sdf.format(Date(badge.earnedTimestamp))}"
+                                        },
                                         color = OmnisTextMuted,
                                         fontSize = 9.sp,
                                         fontFamily = FontFamily.Monospace
                                     )
                                 } else {
                                     Text(
-                                        text = "Status: Čeká na splnění podmínky v dialektickém dialogu",
+                                        text = if (isEnglish) {
+                                            "Status: Complete the milestone in chat to unlock"
+                                        } else {
+                                            "Stav: Čeká na splnění podmínky v konverzaci"
+                                        },
                                         color = OmnisAmber,
                                         fontSize = 9.sp,
                                         fontFamily = FontFamily.Monospace

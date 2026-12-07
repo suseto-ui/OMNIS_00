@@ -3,7 +3,7 @@ O.M.N.I.S. APEX v4.5.0-GA - Unified Asynchronous Multi-Provider LLM Cascade & Ci
 Tiers:
   1. Local Edge (Ollama / Gemma 4 guided by tools/gemma4/agent.yaml)
   2. GroqCloud API (Free tier, ultra-fast Llama 3 / Gemma)
-  3. Google AI Studio (Gemini REST API free tier)
+  3. Google Gemini API (REST free tier)
   4. OpenRouter API (OpenRouter free model router)
 """
 
@@ -415,7 +415,7 @@ class LLMCascadeRouter:
             else:
                 skipped_open_breakers.append("groq")
 
-        # Tier 3: Google AI Studio Gemini Free Tier
+        # Tier 3: Google Gemini API Free Tier
         if self.gemini_key and active_mode in ("gemma4_local", "gemini", "all"):
             breaker = self.breakers["gemini"]
             if breaker.allow_request():

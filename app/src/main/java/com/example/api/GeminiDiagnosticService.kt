@@ -152,7 +152,7 @@ object GeminiDiagnosticService {
                     "V proměnné BuildConfig.GEMINI_API_KEY je prázdná hodnota.",
                 quotaState = "Není k dispozici (offline záložní režim)",
                 discoveredModels = emptyList(),
-                recommendation = "Přejděte do AI Studio -> Secrets -> vložte GEMINI_API_KEY (Slot 1), GEMINI_API_KEY_2 (Slot 2) a GEMINI_API_KEY_3 (Slot 3).",
+                recommendation = "Zadejte klíče GEMINI_API_KEY (Slot 1), GEMINI_API_KEY_2 (Slot 2) a GEMINI_API_KEY_3 (Slot 3) v konfiguraci (.env) nebo ručně v nastavení.",
                 rawResponseSnippet = null,
                 keySlot = 1,
                 totalActiveKeysInPool = allEntries.size
@@ -433,10 +433,10 @@ object GeminiDiagnosticService {
                     httpCode = 402,
                     latencyMs = latencyMs,
                     statusTitle = "VYČERPÁN PŘEDPLACENÝ KREDIT (HTTP 402)",
-                    statusDescription = "Klíč je syntakticky platný a injektován, ale účet v Google AI Studio vyčerpal předplacené kredity.",
+                    statusDescription = "Klíč je syntakticky platný a injektován, ale připojený účet vyčerpal předplacené kredity.",
                     quotaState = "0 kreditů (Vyčerpáno / Pozastaveno)",
                     discoveredModels = emptyList(),
-                    recommendation = "Přejděte na https://aistudio.google.com/ -> doplňte kredit nebo přidejte náhradní klíč (Slot 2/3).",
+                    recommendation = "Doplňte kredit u poskytovatele API nebo přidejte náhradní klíč (Slot 2/3).",
                     rawResponseSnippet = extractErrorMessage(bodyStr)
                 )
             }
@@ -470,7 +470,7 @@ object GeminiDiagnosticService {
                     statusDescription = "Google odmítl klíč jako neplatný nebo pro něj není aktivováno Generative Language API.",
                     quotaState = "Neautorizováno",
                     discoveredModels = emptyList(),
-                    recommendation = "Zkontrolujte vložení klíče v Secrets panelu AI Studia.",
+                    recommendation = "Zkontrolujte správnost klíče v konfiguraci (.env) nebo v nastavení aplikace.",
                     rawResponseSnippet = extractErrorMessage(bodyStr)
                 )
             }
@@ -487,7 +487,7 @@ object GeminiDiagnosticService {
                     statusDescription = "Server vrátil neočekávaný kód: HTTP $code.",
                     quotaState = "Neznámý stav",
                     discoveredModels = emptyList(),
-                    recommendation = "Zkontrolujte stav služeb Google Cloud Status.",
+                    recommendation = "Zkontrolujte dostupnost Gemini API nebo síťové připojení.",
                     rawResponseSnippet = extractErrorMessage(bodyStr)
                 )
             }
@@ -523,7 +523,7 @@ object GeminiDiagnosticService {
                 else "Hodnota pro $slotName nalezena."
             ),
             KeyChecklistItem(
-                title = "Google AI Studio Prefix ('AIzaSy')",
+                title = "Standardní prefix Gemini API ('AIzaSy')",
                 isPassed = isPresent && !isPlaceholder && hasValidPrefix,
                 detail = if (hasValidPrefix) "Klíč začíná standardním identifikátorem 'AIzaSy'."
                 else "Klíč nemá standardní prefix 'AIzaSy'."
@@ -550,7 +550,7 @@ object GeminiDiagnosticService {
         val (title, msg) = when (level) {
             WarningLevel.CRITICAL -> Pair(
                 "⚠️ $slotName NENÍ INJEKTOVÁN",
-                "V tomto slotu není platný klíč. Zadejte jej v Secrets panelu AI Studia nebo v nastavení níže."
+                "V tomto slotu není platný klíč. Zadejte jej v konfiguraci (.env) nebo v nastavení níže."
             )
             WarningLevel.WARNING -> Pair(
                 "⚠️ NESTANDARDNÍ FORMÁT PRO $slotName",
@@ -558,7 +558,7 @@ object GeminiDiagnosticService {
             )
             WarningLevel.OK -> Pair(
                 "✅ $slotName ÚSPĚŠNĚ INJEKTOVÁN",
-                "Klíč byl korektně vložen a splňuje standardy Google AI Studio."
+                "Klíč byl korektně vložen a splňuje standardní formát Gemini API."
             )
         }
 

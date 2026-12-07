@@ -619,7 +619,7 @@ class OmnisViewModel @JvmOverloads constructor(
 
     fun createNewThread() {
         val localId = "thread_" + System.currentTimeMillis()
-        val initialTitle = "Nové Vlákno"
+        val initialTitle = com.example.ui.localization.OmnisStrings.topBarNewThread()
         activeThreadId.value = localId
         activeThreadTitle.value = initialTitle
         chatViewModel.activeThreadId.value = localId
@@ -690,7 +690,7 @@ class OmnisViewModel @JvmOverloads constructor(
         com.example.memory.RagMemoryCache.clear()
     }
 
-    // Telemetry & Cloud SQL
+    // Telemetry & PostgreSQL 17 Sync
     val telemetry = MutableStateFlow<List<OmnisTelemetry>>(
         listOf(
             OmnisTelemetry(type = "INFO", component = "OmnisViewModel", message = "System operational"),

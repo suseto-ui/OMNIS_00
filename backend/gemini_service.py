@@ -213,7 +213,7 @@ class GeminiKeyPool:
 
         logger.warning(
             f"⚡ [O.M.N.I.S. KEY-FAILOVER DETEKOVÁN] Klíč {entry.name} ({entry.masked}) byl označen jako {entry.status}: "
-            f"{entry.error_reason}. Rotuji na další klíč v Secrets fondu."
+            f"{entry.error_reason}. Rotuji na další klíč v serverovém fondu."
         )
 
         # Okamžitá rotace na další klíč
@@ -226,7 +226,7 @@ class GeminiKeyPool:
                 logger.info(f"🔄 [FAILOVER ÚSPĚŠNÝ] Aktivován náhradní klíč: {cand.name} ({cand.masked})")
                 return cand
 
-        logger.error("🚨 [ALL KEYS EXHAUSTED] Všechny dostupné klíče v Secrets fondu (1, 2, 3...) jsou vyčerpané!")
+        logger.error("🚨 [ALL KEYS EXHAUSTED] Všechny dostupné klíče v serverovém fondu (1, 2, 3...) jsou vyčerpané!")
         return None
 
     def mark_success(self, entry: GeminiKeyEntry) -> None:
@@ -638,7 +638,7 @@ class GeminiCognitiveService:
                         if any(k in exc_str for k in ["429", "402", "quota", "exhausted", "depleted", "prepayment"]):
                             logger.warning(
                                 f"Klíč {active_entry.name} vyčerpal kvótu/kredit: {exc}. "
-                                f"Rotuji na další klíč v Secrets fondu!"
+                                f"Rotuji na další klíč v serverovém fondu!"
                             )
                             failover_keys_used.append(active_entry.name)
                             self.key_pool.mark_exhausted(active_entry, str(exc))
@@ -707,21 +707,21 @@ class GeminiCognitiveService:
         pool_status_md = "\n".join(pool_summary_lines) if pool_summary_lines else "- Žádné klíče nebyly detekovány."
 
         if "402" in err_lower or "depleted" in err_lower or "prepayment" in err_lower:
-            status_title = "Předplacený kredit v Google AI Studio byl vyčerpán (402 RESOURCE_EXHAUSTED)"
+            status_title = "Předplacený kredit Gemini API byl vyčerpán (402 RESOURCE_EXHAUSTED)"
             diagnostic_explanation = (
-                "⚠️ **Google AI Studio: Předplacený kredit byl vyčerpán (402 RESOURCE_EXHAUSTED)**\n\n"
-                "Všechny dostupné klíče v Secrets fondu vyčerpaly svůj limit nebo předplacený kredit:\n\n"
-                f"### 🔑 Stav klíčů v Secrets fondu:\n{pool_status_md}\n\n"
+                "⚠️ **Gemini API: Předplacený kredit byl vyčerpán (402 RESOURCE_EXHAUSTED)**\n\n"
+                "Všechny dostupné klíče v serverovém fondu vyčerpaly svůj limit nebo předplacený kredit:\n\n"
+                f"### 🔑 Stav klíčů v serverovém fondu:\n{pool_status_md}\n\n"
                 "### 🛠️ Jak okamžitě obnovit funkčnost:\n"
-                "1. **Doplnit kredit / Zkontrolovat Billing:** Přejděte na [Google AI Studio Projects](https://ai.studio/projects), vyberte svůj projekt a v sekci **Billing** doplňte předplacený kredit.\n"
-                "2. **Nový klíč z bezplatného projektu:** Vytvořte nový API klíč v novém bezplatném projektu a přidejte jej do **Secrets panelu** jako `GEMINI_API_KEY`, `GEMINI_API_KEY2` nebo `GEMINI_API_KEY3`."
+                "1. **Zkontrolovat kvótu a fakturaci:** V konzoli poskytovatele API zkontrolujte stav účtu a kredit.\n"
+                "2. **Záložní klíč v konfiguraci `.env`:** Přidejte platný API klíč v konfiguraci `.env` jako `GEMINI_API_KEY`, `GEMINI_API_KEY2` nebo `GEMINI_API_KEY3`."
             )
-            cognitive_reason = "Všechny klíče v fondu vyčerpány (402 Prepayment credits depleted)."
+            cognitive_reason = "Všechny klíče ve fondu vyčerpány (402 Prepayment credits depleted)."
         elif "429" in err_lower or "quota" in err_lower or "exhausted" in err_lower:
             status_title = "Překročena rychlostní kvóta požadavků (429 Rate Limit)"
             diagnostic_explanation = (
                 "⚠️ **Google Gemini API: Překročena rychlostní kvóta požadavků (429 Rate Limit / Quota Exceeded)**\n\n"
-                f"### 🔑 Stav klíčů v Secrets fondu:\n{pool_status_md}\n\n"
+                f"### 🔑 Stav klíčů v serverovém fondu:\n{pool_status_md}\n\n"
                 "Byl dočasně vyčerpán limit požadavků za minutu (RPM/TPM). Počkejte prosím 30-60 sekund před dalším dotazem."
             )
             cognitive_reason = "Dočasné překročení rychlostní kvóty (429 Rate Limit)."
@@ -729,15 +729,15 @@ class GeminiCognitiveService:
             status_title = "Chybějící konfigurace GEMINI_API_KEY"
             diagnostic_explanation = (
                 "⚠️ **Upozornění:** Model Gemini není v tomto prostředí aktivní (chybí `GEMINI_API_KEY`).\n\n"
-                "Vložte svůj API klíč do **Secrets panelu** v Google AI Studio jako proměnnou `GEMINI_API_KEY` (případně `GEMINI_API_KEY2`, `GEMINI_API_KEY3`)."
+                "Vložte svůj API klíč do konfigurace `.env` jako proměnnou `GEMINI_API_KEY` (případně `GEMINI_API_KEY2`, `GEMINI_API_KEY3`)."
             )
-            cognitive_reason = "Absence klíčů v Secrets panelu."
+            cognitive_reason = "Absence klíčů v konfiguraci .env."
         else:
             status_title = "Dočasná nedostupnost kognitivního jádra"
             diagnostic_explanation = (
                 f"⚠️ **Chyba spojení s modelem Gemini:**\n"
                 f"> {error_detail or 'Nespecifikovaná systémová chyba.'}\n\n"
-                f"### 🔑 Stav klíčů v Secrets fondu:\n{pool_status_md}\n\n"
+                f"### 🔑 Stav klíčů v serverovém fondu:\n{pool_status_md}\n\n"
                 "Data jsou bezpečně zachována v lokální paměti."
             )
             cognitive_reason = f"Chyba modelu: {error_detail or 'Neznámá chyba'}"
@@ -755,8 +755,8 @@ class GeminiCognitiveService:
         )
 
         follow_ups = [
-            "Jak doplnit předplacený kredit na https://ai.studio/projects?",
-            "Jak nastavit nový API klíč v Secrets panelu?",
+            "Jak zkontrolovat stav kvóty Gemini API?",
+            "Jak nastavit záložní API klíč v konfiguraci .env?",
             "Ověřit stav připojení k databázi PostgreSQL 17?"
         ]
 
@@ -789,7 +789,7 @@ class GeminiCognitiveService:
                     "vector": "Absence aktivního spojení s modelem",
                     "severity": "LOW",
                     "probability": "LOW",
-                    "mitigation": "Vložení GEMINI_API_KEY do Secrets panelu AI Studio",
+                    "mitigation": "Vložení GEMINI_API_KEY do konfigurace .env backendu",
                     "cascade_timeline": "T+1_immediate",
                     "entropy_impact": 0.01,
                 }

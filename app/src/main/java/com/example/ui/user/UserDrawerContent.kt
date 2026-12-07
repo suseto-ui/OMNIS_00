@@ -22,9 +22,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.auth.UserRole
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.ThreadSummary
 import com.example.ui.OmnisTab
+import com.example.ui.localization.AppLanguage
+import com.example.ui.localization.AppLocaleManager
 import com.example.ui.localization.OmnisStrings
 import com.example.ui.theme.*
 import java.text.SimpleDateFormat
@@ -33,7 +35,7 @@ import java.util.Locale
 
 /**
  * Striktně uživatelský navigační panel (Drawer).
- * Obsahuje automaticky načtená vlákna přihlášeného uživatele a konverzační moduly.
+ * Obsahuje automaticky načtená vlákna přihlášeného uživatele a lokalizované položky menu (CS/EN).
  */
 @Composable
 fun UserDrawerContent(
@@ -49,6 +51,9 @@ fun UserDrawerContent(
     onLogoutClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
+    val isEnglish = currentLang == AppLanguage.EN
+
     var threadToRename by remember { mutableStateOf<ThreadSummary?>(null) }
     var renameInputText by remember { mutableStateOf("") }
 
@@ -57,7 +62,7 @@ fun UserDrawerContent(
             onDismissRequest = { threadToRename = null },
             title = {
                 Text(
-                    text = "Přejmenovat vlákno",
+                    text = OmnisStrings.drawerRenameTitle(currentLang),
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
@@ -66,7 +71,7 @@ fun UserDrawerContent(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Zadejte nový název vlákna:",
+                        text = OmnisStrings.drawerRenamePrompt(currentLang),
                         color = OmnisTextLight,
                         fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace
@@ -97,12 +102,12 @@ fun UserDrawerContent(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan, contentColor = Color.Black)
                 ) {
-                    Text("Uložit", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    Text(OmnisStrings.drawerSave(currentLang), fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { threadToRename = null }) {
-                    Text("Zrušit", color = OmnisTextMuted, fontFamily = FontFamily.Monospace)
+                    Text(OmnisStrings.drawerCancel(currentLang), color = OmnisTextMuted, fontFamily = FontFamily.Monospace)
                 }
             },
             containerColor = OmnisPanelDark
@@ -159,7 +164,11 @@ fun UserDrawerContent(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (session != null) "OMNIS BY SUSETO • PROFIL" else "OMNIS BY SUSETO • PORTÁL",
+                        text = if (session != null) {
+                            if (isEnglish) "OMNIS BY SUSETO • PROFILE" else "OMNIS BY SUSETO • PROFIL"
+                        } else {
+                            if (isEnglish) "OMNIS BY SUSETO • PORTAL" else "OMNIS BY SUSETO • PORTÁL"
+                        },
                         color = OmnisCyan,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
@@ -184,8 +193,8 @@ fun UserDrawerContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                UserSectionHeader("VLÁKNA KONVERZACE (${availableThreads.size})")
-                
+                UserSectionHeader(OmnisStrings.drawerThreadsHeader(availableThreads.size, currentLang))
+
                 Button(
                     onClick = {
                         onCreateNewThread()
@@ -200,16 +209,24 @@ fun UserDrawerContent(
                     modifier = Modifier.heightIn(min = 36.dp).minimumInteractiveComponentSize(),
                     border = androidx.compose.foundation.BorderStroke(0.5.dp, OmnisCyan.copy(alpha = 0.6f))
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = "Nové vlákno", modifier = Modifier.size(14.dp))
+                    Icon(
+                        Icons.Default.Add,
+                        contentDescription = OmnisStrings.topBarNewThread(currentLang),
+                        modifier = Modifier.size(14.dp)
+                    )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("NOVÉ", fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    Text(
+                        OmnisStrings.drawerNewThreadBtn(currentLang),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
                 }
             }
 
-            // Seznam vláken
             if (availableThreads.isEmpty()) {
                 Text(
-                    text = "Žádná předchozí vlákna",
+                    text = OmnisStrings.drawerNoThreads(currentLang),
                     color = OmnisTextMuted,
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
@@ -229,7 +246,7 @@ fun UserDrawerContent(
                         color = if (isActive) OmnisCyan.copy(alpha = 0.15f) else OmnisPanelDark.copy(alpha = 0.6f),
                         shape = RoundedCornerShape(8.dp),
                         border = if (isActive) androidx.compose.foundation.BorderStroke(1.dp, OmnisCyan)
-                                 else androidx.compose.foundation.BorderStroke(0.5.dp, OmnisBorderDark)
+                        else androidx.compose.foundation.BorderStroke(0.5.dp, OmnisBorderDark)
                     ) {
                         Row(
                             modifier = Modifier
@@ -272,7 +289,7 @@ fun UserDrawerContent(
                                             maxLines = 1
                                         )
                                         Text(
-                                            text = "• ${thread.messageCount} zpr.",
+                                            text = if (isEnglish) "• ${thread.messageCount} msgs" else "• ${thread.messageCount} zpr.",
                                             color = if (isActive) OmnisCyan.copy(alpha = 0.8f) else OmnisTextMuted,
                                             fontSize = 9.sp,
                                             fontFamily = FontFamily.Monospace,
@@ -297,7 +314,7 @@ fun UserDrawerContent(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Edit,
-                                        contentDescription = "Přejmenovat vlákno",
+                                        contentDescription = OmnisStrings.drawerRenameTitle(currentLang),
                                         tint = OmnisTextMuted.copy(alpha = 0.6f),
                                         modifier = Modifier.size(14.dp)
                                     )
@@ -310,7 +327,7 @@ fun UserDrawerContent(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Close,
-                                            contentDescription = "Smazat vlákno",
+                                            contentDescription = if (isEnglish) "Delete thread" else "Smazat vlákno",
                                             tint = OmnisTextMuted.copy(alpha = 0.6f),
                                             modifier = Modifier.size(14.dp)
                                         )
@@ -324,11 +341,11 @@ fun UserDrawerContent(
 
             HorizontalDivider(color = OmnisBorderDark.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 8.dp))
 
-            // 1. Sekce: KONVERZACE & KOGNICE
-            UserSectionHeader("💬 KONVERZACE & SÍTĚ")
+            // 1. Sekce: KONVERZACE & PAMĚŤ
+            UserSectionHeader("💬 ${OmnisStrings.drawerSectionConversation(currentLang)}")
 
             UserDrawerItem(
-                title = "Kognitivní Chat",
+                title = OmnisStrings.tabTitle(OmnisTab.CHAT, currentLang),
                 icon = Icons.AutoMirrored.Filled.Chat,
                 selected = activeTab == OmnisTab.CHAT,
                 tint = OmnisCyan,
@@ -336,7 +353,7 @@ fun UserDrawerContent(
             )
 
             UserDrawerItem(
-                title = "Neural Nexus",
+                title = OmnisStrings.tabTitle(OmnisTab.NEXUS, currentLang),
                 icon = Icons.Default.Hub,
                 selected = activeTab == OmnisTab.NEXUS,
                 tint = OmnisCyan,
@@ -344,7 +361,7 @@ fun UserDrawerContent(
             )
 
             UserDrawerItem(
-                title = "Historická Paměť",
+                title = OmnisStrings.tabTitle(OmnisTab.MEMORY, currentLang),
                 icon = Icons.Default.Psychology,
                 selected = activeTab == OmnisTab.MEMORY,
                 tint = OmnisCyan,
@@ -354,10 +371,10 @@ fun UserDrawerContent(
             HorizontalDivider(color = OmnisBorderDark.copy(alpha = 0.4f), modifier = Modifier.padding(vertical = 6.dp))
 
             // 2. Sekce: CÍLE & VÝSTUPY
-            UserSectionHeader("🎯 CÍLE & ARTEFAKTY")
+            UserSectionHeader("🎯 ${OmnisStrings.drawerSectionPlanning(currentLang)}")
 
             UserDrawerItem(
-                title = "Operační Kokpit",
+                title = OmnisStrings.tabTitle(OmnisTab.DASHBOARD, currentLang),
                 icon = Icons.Default.Speed,
                 selected = activeTab == OmnisTab.DASHBOARD,
                 tint = OmnisEmerald,
@@ -365,7 +382,7 @@ fun UserDrawerContent(
             )
 
             UserDrawerItem(
-                title = "Autonomní Cíle & Úkoly",
+                title = OmnisStrings.tabTitle(OmnisTab.GOALS, currentLang),
                 icon = Icons.Default.Flag,
                 selected = activeTab == OmnisTab.GOALS,
                 tint = OmnisEmerald,
@@ -373,7 +390,7 @@ fun UserDrawerContent(
             )
 
             UserDrawerItem(
-                title = OmnisStrings.tabTitle(OmnisTab.SCENARIOS),
+                title = OmnisStrings.tabTitle(OmnisTab.SCENARIOS, currentLang),
                 icon = Icons.Default.Timeline,
                 selected = activeTab == OmnisTab.SCENARIOS,
                 tint = OmnisEmerald,
@@ -381,7 +398,7 @@ fun UserDrawerContent(
             )
 
             UserDrawerItem(
-                title = "Artefakty & Výstupy",
+                title = OmnisStrings.tabTitle(OmnisTab.ARTIFACTS, currentLang),
                 icon = Icons.Default.Inventory2,
                 selected = activeTab == OmnisTab.ARTIFACTS,
                 tint = OmnisViolet,
@@ -389,7 +406,7 @@ fun UserDrawerContent(
             )
 
             UserDrawerItem(
-                title = "Dialektická Reputace",
+                title = OmnisStrings.tabTitle(OmnisTab.REPUTATION, currentLang),
                 icon = Icons.Default.EmojiEvents,
                 selected = activeTab == OmnisTab.REPUTATION,
                 tint = OmnisEmerald,
@@ -398,11 +415,11 @@ fun UserDrawerContent(
 
             HorizontalDivider(color = OmnisBorderDark.copy(alpha = 0.4f), modifier = Modifier.padding(vertical = 6.dp))
 
-            // 3. Sekce: DIAGNOSTIKA & SPRÁVA
-            UserSectionHeader("⚙️ DIAGNOSTIKA & SPRÁVA")
+            // 3. Sekce: STAV & NASTAVENÍ
+            UserSectionHeader("⚙️ ${OmnisStrings.drawerSectionDiagnostics(currentLang)}")
 
             UserDrawerItem(
-                title = OmnisStrings.tabTitle(OmnisTab.CORE_TELEMETRY),
+                title = OmnisStrings.tabTitle(OmnisTab.CORE_TELEMETRY, currentLang),
                 icon = Icons.Default.Analytics,
                 selected = activeTab == OmnisTab.CORE_TELEMETRY,
                 tint = OmnisViolet,
@@ -410,7 +427,7 @@ fun UserDrawerContent(
             )
 
             UserDrawerItem(
-                title = "Metodika & Průvodce",
+                title = OmnisStrings.tabTitle(OmnisTab.GUIDE, currentLang),
                 icon = Icons.AutoMirrored.Filled.MenuBook,
                 selected = activeTab == OmnisTab.GUIDE,
                 tint = OmnisAmber,
@@ -418,7 +435,7 @@ fun UserDrawerContent(
             )
 
             UserDrawerItem(
-                title = "Nastavení Aplikace",
+                title = OmnisStrings.tabTitle(OmnisTab.SETTINGS, currentLang),
                 icon = Icons.Default.Settings,
                 selected = activeTab == OmnisTab.SETTINGS,
                 tint = OmnisCyan,
@@ -456,7 +473,7 @@ fun UserDrawerContent(
                                 .background(OmnisEmerald)
                         ) { }
                         Text(
-                            text = "Uživatelská relace",
+                            text = OmnisStrings.drawerActiveSession(currentLang),
                             color = OmnisCyan,
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp,
@@ -470,7 +487,7 @@ fun UserDrawerContent(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                            contentDescription = "Odhlásit se",
+                            contentDescription = OmnisStrings.drawerLogout(currentLang),
                             tint = Color.Red,
                             modifier = Modifier.size(18.dp)
                         )
@@ -545,4 +562,3 @@ private fun UserDrawerItem(
         }
     }
 }
-

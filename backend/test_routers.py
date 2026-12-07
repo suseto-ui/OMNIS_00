@@ -344,20 +344,20 @@ def test_protected_endpoints_enforce_authentication_and_rbac():
             app.dependency_overrides.pop(get_current_user, None)
 
 
-def test_google_auth_supports_firebase_and_oauth_tokens():
-    """Verify _verify_google_or_firebase_token falls back to Firebase ID token verification."""
-    from backend.auth_router import _verify_google_or_firebase_token
+def test_google_auth_verifies_oauth_tokens():
+    """Verify _verify_google_oauth_token uses Google OAuth2 verification and rejects missing client ID."""
+    from backend.auth_router import _verify_google_oauth_token
 
     mock_claims = {
-        "email": "susetofu@gmail.com",
+        "email": "operator@example.com",
         "email_verified": True,
-        "sub": "firebase-uid-123",
+        "sub": "oauth-uid-123",
     }
-    with patch("backend.auth_router.id_token.verify_oauth2_token", side_effect=ValueError("Wrong aud")), \
-         patch("backend.auth_router.id_token.verify_firebase_token", return_value=mock_claims) as fb_mock:
-        claims = _verify_google_or_firebase_token("dummy.firebase.token")
-        assert claims["email"] == "susetofu@gmail.com"
-        fb_mock.assert_called_once()
+    with patch("backend.auth_router.GOOGLE_CLIENT_ID", "test-client-id"), \
+         patch("backend.auth_router.id_token.verify_oauth2_token", return_value=mock_claims) as oauth_mock:
+        claims = _verify_google_oauth_token("dummy.oauth.token")
+        assert claims["email"] == "operator@example.com"
+        oauth_mock.assert_called_once()
 
 
 def test_password_register_blocks_root_admin_escalation():

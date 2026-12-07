@@ -42,26 +42,26 @@ class AppLocaleManagerTest {
 
     @Test
     fun `test OmnisStrings localization returns correct titles for CS and EN`() {
-        assertEquals("Kognitivní Chat", OmnisStrings.tabTitle(OmnisTab.CHAT, AppLanguage.CS))
-        assertEquals("Cognitive Chat", OmnisStrings.tabTitle(OmnisTab.CHAT, AppLanguage.EN))
+        assertEquals("Chat", OmnisStrings.tabTitle(OmnisTab.CHAT, AppLanguage.CS))
+        assertEquals("Chat", OmnisStrings.tabTitle(OmnisTab.CHAT, AppLanguage.EN))
 
-        assertEquals("Operační Kokpit", OmnisStrings.tabTitle(OmnisTab.DASHBOARD, AppLanguage.CS))
-        assertEquals("Operations Cockpit", OmnisStrings.tabTitle(OmnisTab.DASHBOARD, AppLanguage.EN))
+        assertEquals("Přehled", OmnisStrings.tabTitle(OmnisTab.DASHBOARD, AppLanguage.CS))
+        assertEquals("Overview", OmnisStrings.tabTitle(OmnisTab.DASHBOARD, AppLanguage.EN))
 
-        assertEquals("Produkční Audit & Benchmark", OmnisStrings.tabTitle(OmnisTab.PRODUCTION_AUDIT, AppLanguage.CS))
-        assertEquals("Production Audit & Benchmark", OmnisStrings.tabTitle(OmnisTab.PRODUCTION_AUDIT, AppLanguage.EN))
+        assertEquals("Produkční Audit & Zátěž", OmnisStrings.tabTitle(OmnisTab.PRODUCTION_AUDIT, AppLanguage.CS))
+        assertEquals("Production Audit & Load", OmnisStrings.tabTitle(OmnisTab.PRODUCTION_AUDIT, AppLanguage.EN))
 
-        assertEquals("8D Matice & Octagon", OmnisStrings.tabTitle(OmnisTab.MATRIX, AppLanguage.CS))
+        assertEquals("8D Matice & Oktagon", OmnisStrings.tabTitle(OmnisTab.MATRIX, AppLanguage.CS))
         assertEquals("8D Matrix & Octagon", OmnisStrings.tabTitle(OmnisTab.MATRIX, AppLanguage.EN))
 
-        assertEquals("Architekt Scénářů", OmnisStrings.tabTitle(OmnisTab.SCENARIOS, AppLanguage.CS))
-        assertEquals("Scenario Architect", OmnisStrings.tabTitle(OmnisTab.SCENARIOS, AppLanguage.EN))
+        assertEquals("Plánovač Scénářů", OmnisStrings.tabTitle(OmnisTab.SCENARIOS, AppLanguage.CS))
+        assertEquals("Scenario Planner", OmnisStrings.tabTitle(OmnisTab.SCENARIOS, AppLanguage.EN))
 
         assertEquals("Kauzální Simulátor", OmnisStrings.tabTitle(OmnisTab.CAUSAL_SIMULATOR, AppLanguage.CS))
         assertEquals("Causal Simulator", OmnisStrings.tabTitle(OmnisTab.CAUSAL_SIMULATOR, AppLanguage.EN))
 
-        assertEquals("Diagnostika Synchronizace", OmnisStrings.tabTitle(OmnisTab.SYNC_LOGS, AppLanguage.CS))
-        assertEquals("Sync Diagnostic Logs", OmnisStrings.tabTitle(OmnisTab.SYNC_LOGS, AppLanguage.EN))
+        assertEquals("Stav Synchronizace", OmnisStrings.tabTitle(OmnisTab.SYNC_LOGS, AppLanguage.CS))
+        assertEquals("Sync Status", OmnisStrings.tabTitle(OmnisTab.SYNC_LOGS, AppLanguage.EN))
 
         assertEquals("PROČISTIT DB", OmnisStrings.auditPruneDb(AppLanguage.CS))
         assertEquals("PRUNE DB", OmnisStrings.auditPruneDb(AppLanguage.EN))

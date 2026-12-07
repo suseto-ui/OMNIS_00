@@ -1,8 +1,8 @@
 package com.example.ui.user
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,7 +12,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
@@ -61,7 +60,7 @@ fun UserTopAppBar(
     modifier: Modifier = Modifier
 ) {
     val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
-    var showExportMenu by remember { mutableStateOf(false) }
+    val isEnglish = currentLang == AppLanguage.EN
 
     TopAppBar(
         modifier = modifier,
@@ -73,7 +72,7 @@ fun UserTopAppBar(
             IconButton(onClick = onMenuClick) {
                 Icon(
                     imageVector = Icons.Default.Menu,
-                    contentDescription = "Otevřít nabídku",
+                    contentDescription = if (isEnglish) "Open menu" else "Otevřít nabídku",
                     tint = Color.White
                 )
             }
@@ -98,7 +97,7 @@ fun UserTopAppBar(
                     modifier = Modifier.border(0.5.dp, OmnisCyan, RoundedCornerShape(4.dp))
                 ) {
                     Text(
-                        text = getUserTabTitle(activeTab),
+                        text = getUserTabTitle(activeTab, currentLang),
                         color = OmnisCyan,
                         fontSize = 8.sp,
                         fontWeight = FontWeight.Bold,
@@ -153,7 +152,7 @@ fun UserTopAppBar(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.padding(end = 4.dp)
             ) {
-                // Přepínač režimu: Standard vs Expert (Zjednodušený vs Expert)
+                // Přepínač režimu: Standard vs Expert
                 Surface(
                     onClick = onToggleUserMode,
                     shape = RoundedCornerShape(14.dp),
@@ -170,7 +169,7 @@ fun UserTopAppBar(
                     ) {
                         Text(
                             text = if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) {
-                                if (currentLang == AppLanguage.EN) "🌱 Beg." else "🌱 Zač."
+                                if (isEnglish) "🌱 Beg." else "🌱 Zač."
                             } else "⚡ Exp.",
                             color = if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) OmnisEmerald else OmnisViolet,
                             fontSize = 10.sp,
@@ -182,7 +181,7 @@ fun UserTopAppBar(
                     }
                 }
 
-                // Přepínač Token Saver / Eco Mode (Batched 1-Call 88% Token Saving)
+                // Přepínač úsporného režimu (Eco Mode)
                 Surface(
                     onClick = onToggleEcoMode,
                     shape = RoundedCornerShape(14.dp),
@@ -221,14 +220,13 @@ fun UserTopAppBar(
                     ) {
                         Icon(
                             imageVector = Icons.Default.AddComment,
-                            contentDescription = "Nové vlákno konverzace",
+                            contentDescription = OmnisStrings.topBarNewThread(currentLang),
                             tint = OmnisCyan,
                             modifier = Modifier.size(16.dp)
                         )
                     }
                 }
 
-                // Overflow Options Dropdown
                 var showOverflowMenu by remember { mutableStateOf(false) }
                 Box {
                     Box(
@@ -240,7 +238,7 @@ fun UserTopAppBar(
                     ) {
                         Icon(
                             imageVector = Icons.Default.MoreVert,
-                            contentDescription = "Více možností",
+                            contentDescription = if (isEnglish) "More options" else "Více možností",
                             tint = Color.White,
                             modifier = Modifier.size(16.dp)
                         )
@@ -264,7 +262,7 @@ fun UserTopAppBar(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
-                                        text = if (currentLang == AppLanguage.EN) "Settings" else "Nastavení",
+                                        text = OmnisStrings.bottomBarSettings(currentLang),
                                         color = Color.White,
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 12.sp
@@ -315,7 +313,7 @@ fun UserTopAppBar(
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Text(
-                                            text = if (currentLang == AppLanguage.EN) "Export to Markdown (.md)" else "Exportovat do Markdownu (.md)",
+                                            text = OmnisStrings.topBarExportMarkdown(currentLang),
                                             color = Color.White,
                                             fontFamily = FontFamily.Monospace,
                                             fontSize = 12.sp
@@ -343,7 +341,7 @@ fun UserTopAppBar(
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Text(
-                                            text = if (currentLang == AppLanguage.EN) "Clear History" else "Vymazat historii",
+                                            text = OmnisStrings.topBarDeleteHistory(currentLang),
                                             color = Color.White,
                                             fontFamily = FontFamily.Monospace,
                                             fontSize = 12.sp
@@ -370,7 +368,7 @@ fun UserTopAppBar(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
-                                        text = if (currentLang == AppLanguage.EN) "Interactive Help" else "Interaktivní nápověda",
+                                        text = OmnisStrings.topBarHelp(currentLang),
                                         color = Color.White,
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 12.sp
@@ -396,7 +394,7 @@ fun UserTopAppBar(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
-                                        text = if (currentLang == AppLanguage.EN) "Logout / Sign In" else "Odhlásit se",
+                                        text = OmnisStrings.drawerLogout(currentLang),
                                         color = Color(0xFFFF5252),
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 12.sp,
@@ -416,13 +414,12 @@ fun UserTopAppBar(
     )
 }
 
-private fun getUserTabTitle(tab: OmnisTab): String {
+private fun getUserTabTitle(tab: OmnisTab, lang: AppLanguage): String {
     return when (tab) {
         OmnisTab.CHAT -> "Chat"
         OmnisTab.NEXUS -> "Nexus"
-        OmnisTab.GOALS -> "Cíle"
-        OmnisTab.ARTIFACTS -> "Artefakty"
-        else -> com.example.ui.localization.OmnisStrings.tabTitle(tab)
+        OmnisTab.GOALS -> if (lang == AppLanguage.EN) "Goals" else "Cíle"
+        OmnisTab.ARTIFACTS -> if (lang == AppLanguage.EN) "Outputs" else "Výstupy"
+        else -> OmnisStrings.tabTitle(tab, lang)
     }
 }
-

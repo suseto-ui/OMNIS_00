@@ -1134,7 +1134,7 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
             valSoc = 0.82f,
             composite = response.confidenceScore.coerceIn(0.1f, 1.0f),
             defenseTier = tier,
-            defenseNotes = "Zpracováno přes Sovereign Backend Proxy bez Firebase SDK.",
+            defenseNotes = "Zpracováno přes zabezpečenou bránu O.M.N.I.S.",
             confidenceScore = response.confidenceScore,
             reliabilityStatus = if (response.confidenceScore >= 0.75f) "HIGH" else "MEDIUM",
             activePersona = response.activePersona,
@@ -1144,7 +1144,7 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
     }
 
     /**
-     * Univerzální textová kaskáda bez Firebase SDK:
+     * Univerzální textová kaskáda O.M.N.I.S.:
      * 1. Sovereign Backend Proxy (/api/v3/omnis/process)
      * 2. Client Gemini KeyPool REST s rotací klíčů a modelů
      */

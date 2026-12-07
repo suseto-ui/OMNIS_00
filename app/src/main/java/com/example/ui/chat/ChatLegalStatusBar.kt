@@ -13,28 +13,27 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.GppGood
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.monitoring.TensorMonitorService
+import com.example.ui.localization.AppLanguage
+import com.example.ui.localization.AppLocaleManager
 import com.example.ui.theme.*
 
 /**
- * Minimalistický prolínající se prvek právního stavu a NIS2/EU AI Act souladu.
- * Trvale a diskrétně umístěn v okně chatu přímo nad textovým polem vstupu.
+ * Minimalistický prvek právního stavu a NIS2/EU AI Act souladu.
+ * Umístěn v okně chatu přímo nad textovým polem vstupu.
  */
 @Composable
 fun ChatLegalStatusBar(
@@ -44,6 +43,8 @@ fun ChatLegalStatusBar(
     var isExpanded by remember { mutableStateOf(false) }
     val tension = TensorMonitorService.cognitiveTension
     val isTensionNormal = tension >= 0.3f
+    val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
+    val isEnglish = currentLang == AppLanguage.EN
 
     Surface(
         color = OmnisPanelDark.copy(alpha = 0.55f),
@@ -86,7 +87,7 @@ fun ChatLegalStatusBar(
                             .background(if (isTensionNormal) OmnisEmerald else OmnisAmber)
                     )
                     Text(
-                        text = "🇪🇺 NIS2 & EU AI ACT COMPLIANT",
+                        text = "🇪🇺 NIS2 & EU AI ACT",
                         color = OmnisEmerald,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
@@ -99,7 +100,7 @@ fun ChatLegalStatusBar(
                         fontSize = 9.sp
                     )
                     Text(
-                        text = "PII Sanitizace aktivní",
+                        text = if (isEnglish) "Privacy Guard Active" else "Ochrana soukromí aktivní",
                         color = OmnisTextMuted,
                         fontSize = 9.sp,
                         fontFamily = FontFamily.Monospace,
@@ -118,7 +119,7 @@ fun ChatLegalStatusBar(
                         border = BorderStroke(0.5.dp, OmnisCyan.copy(alpha = 0.4f))
                     ) {
                         Text(
-                            text = "TENZE: ${String.format(java.util.Locale.US, "%.2f", tension)}",
+                            text = "${if (isEnglish) "TENSION" else "TENZE"}: ${String.format(java.util.Locale.US, "%.2f", tension)}",
                             color = if (isTensionNormal) OmnisCyan else OmnisAmber,
                             fontSize = 8.sp,
                             fontWeight = FontWeight.Bold,
@@ -135,7 +136,7 @@ fun ChatLegalStatusBar(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                            contentDescription = "Otevřít kognitivní a právní panel",
+                            contentDescription = if (isEnglish) "Open compliance panel" else "Otevřít právní a nástrojový panel",
                             tint = OmnisCyan,
                             modifier = Modifier.size(13.dp)
                         )
@@ -143,7 +144,7 @@ fun ChatLegalStatusBar(
 
                     Icon(
                         imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = "Rozbalit detail souladu",
+                        contentDescription = if (isEnglish) "Toggle compliance details" else "Rozbalit detail souladu",
                         tint = OmnisTextMuted,
                         modifier = Modifier.size(14.dp)
                     )
@@ -156,7 +157,11 @@ fun ChatLegalStatusBar(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "Systém O.M.N.I.S. automaticky maskuje citlivé osobní údaje (čl. 10 AI Act) a aplikuje kazuální dohled nad generovaným textem dle směrnice NIS2.",
+                        text = if (isEnglish) {
+                            "O.M.N.I.S. automatically masks sensitive personal data (AI Act Art. 10) and applies causal safety oversight under NIS2."
+                        } else {
+                            "Systém O.M.N.I.S. automaticky maskuje citlivé osobní údaje (čl. 10 AI Act) a aplikuje kauzální dohled nad generovaným textem dle směrnice NIS2."
+                        },
                         color = OmnisTextLight,
                         fontSize = 9.sp,
                         lineHeight = 13.sp,
@@ -172,7 +177,7 @@ fun ChatLegalStatusBar(
                             modifier = Modifier.height(26.dp)
                         ) {
                             Text(
-                                text = "Podrobný audit shody",
+                                text = if (isEnglish) "Open detailed compliance audit" else "Podrobný audit shody",
                                 color = OmnisCyan,
                                 fontSize = 9.sp,
                                 fontFamily = FontFamily.Monospace,

@@ -39,12 +39,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.gateway.SemanticQuerySynthesizer
+import com.example.ui.localization.AppLanguage
+import com.example.ui.localization.AppLocaleManager
+import com.example.ui.localization.OmnisStrings
 import com.example.ui.theme.OmnisStyleSheet
 
 /**
  * Vstupní lišta chatu O.M.N.I.S. s inteligentním Pre-flight filtrem
- * a automatickým sémantickým zpřesňovačem vágních dotazů.
+ * a automatickým zpřesňovačem neúplných dotazů.
  */
 @Composable
 fun ChatInputBar(
@@ -63,8 +67,9 @@ fun ChatInputBar(
 ) {
     val canSend = (inputQuery.isNotBlank() || hasStagedAttachment) && !isLoading && !isOcrLoading
     val haptic = LocalHapticFeedback.current
+    val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
+    val isEnglish = currentLang == AppLanguage.EN
 
-    // Pre-flight analýza vágnosti vstupu v reálném čase
     val preflightAnalysis = remember(inputQuery) {
         SemanticQuerySynthesizer.analyzeInputPreflight(inputQuery)
     }
@@ -74,7 +79,6 @@ fun ChatInputBar(
             .fillMaxWidth()
             .padding(horizontal = 10.dp, vertical = 2.dp)
     ) {
-        // Pre-flight Guidance Strip (Zobrazí se při detekci vágnosti či neúplného dotazu)
         AnimatedVisibility(
             visible = preflightAnalysis.isVague && preflightAnalysis.suggestions.isNotEmpty(),
             enter = fadeIn() + expandVertically(),
@@ -101,7 +105,7 @@ fun ChatInputBar(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "NÁPOVĚDA PRO ZPŘESNĚNÍ VSTUPU:",
+                            text = if (isEnglish) "TIPS TO CLARIFY YOUR QUESTION:" else "NÁPOVĚDA PRO ZPŘESNĚNÍ DOTAZU:",
                             color = OmnisStyleSheet.Colors.CyanAccent,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
@@ -121,7 +125,6 @@ fun ChatInputBar(
 
                     Spacer(modifier = Modifier.height(5.dp))
 
-                    // 2-3 Interaktivní tlačítka / čipy pro okamžitou sémantickou fúzi
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -136,7 +139,6 @@ fun ChatInputBar(
                                 modifier = Modifier
                                     .clickable {
                                         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                        // Inteligentně přepíše dotaz do ucelené a věcné podoby
                                         val refined = SemanticQuerySynthesizer.synthesizeRefinedQuery(inputQuery, suggestion)
                                         onQueryChange(refined)
                                     }
@@ -167,7 +169,6 @@ fun ChatInputBar(
             }
         }
 
-        // Hlavní vstupní lišta
         Surface(
             color = OmnisStyleSheet.Colors.PanelBackground,
             shape = OmnisStyleSheet.Shapes.input,
@@ -188,7 +189,7 @@ fun ChatInputBar(
                 ) {
                     Icon(
                         Icons.Default.Add,
-                        contentDescription = "Přiložit soubor",
+                        contentDescription = OmnisStrings.chatAttachDoc(currentLang),
                         tint = OmnisStyleSheet.Colors.CyanAccent,
                         modifier = Modifier.size(20.dp)
                     )
@@ -202,7 +203,7 @@ fun ChatInputBar(
                 ) {
                     Icon(
                         Icons.Default.CameraAlt,
-                        contentDescription = "Vyfotit/Obrázek",
+                        contentDescription = OmnisStrings.chatAttachImage(currentLang),
                         tint = OmnisStyleSheet.Colors.CyanAccent,
                         modifier = Modifier.size(20.dp)
                     )
@@ -218,7 +219,7 @@ fun ChatInputBar(
                     ) {
                         Icon(
                             Icons.Default.Shield,
-                            contentDescription = "Kognitivní moduly a audit",
+                            contentDescription = if (isEnglish) "Smart modules & audit" else "Nástroje a právní přehled",
                             tint = OmnisStyleSheet.Colors.CyanAccent,
                             modifier = Modifier.size(20.dp)
                         )
@@ -258,8 +259,13 @@ fun ChatInputBar(
                             .testTag("chat_input_field"),
                         decorationBox = { innerTextField ->
                             if (inputQuery.isEmpty()) {
+                                val placeholderText = if (isListening) {
+                                    if (isEnglish) "Listening to your voice..." else "Poslouchám váš hlas..."
+                                } else {
+                                    OmnisStrings.chatInputPlaceholder(isTechnical = false, lang = currentLang)
+                                }
                                 Text(
-                                    text = if (isListening) "Poslouchám váš hlas..." else "Zadejte cíl nebo dotaz...",
+                                    text = placeholderText,
                                     color = if (isListening) OmnisStyleSheet.Colors.CyanAccent else OmnisStyleSheet.Colors.TextMuted,
                                     fontSize = 13.sp
                                 )
@@ -279,7 +285,11 @@ fun ChatInputBar(
                 ) {
                     Icon(
                         Icons.Default.Mic,
-                        contentDescription = if (isListening) "Zastavit nahrávání" else "Hlasový vstup",
+                        contentDescription = if (isListening) {
+                            if (isEnglish) "Stop recording" else "Zastavit nahrávání"
+                        } else {
+                            OmnisStrings.chatVoiceInput(currentLang)
+                        },
                         tint = if (isListening) Color(0xFFFF2A6D) else OmnisStyleSheet.Colors.CyanAccent,
                         modifier = Modifier.size(20.dp)
                     )
@@ -305,7 +315,7 @@ fun ChatInputBar(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = "Odeslat dotaz",
+                        contentDescription = if (isEnglish) "Send question" else "Odeslat dotaz",
                         tint = if (canSend)
                             Color.Black
                         else

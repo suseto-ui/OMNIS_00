@@ -8,12 +8,12 @@ Tento manuál obsahuje všechny kroky vyžadující lidskou interakci (registrac
 
 | Vrstva systému | Původní placená služba | Nová bezplatná alternativa ($0/měsíc) | Stav v kódu & odkaz |
 | :--- | :--- | :--- | :--- |
-| **Cloud Server & DB** | Google Cloud SQL + Cloud Run | **Oracle Cloud Always Free ARM Ampere A1** (2 OCPU, 12 GB RAM, 100–200 GB disk) + **PostgreSQL 17 (`pgvector` + `Apache AGE` + `pgcrypto`)** | **100% připraveno** (`docker-compose.yml` služba `db`, sjednocený `backend/main.py`) · [oracle.com/europe/cloud/free](https://www.oracle.com/europe/cloud/free/) |
-| **Realtime Sync** | Firebase Firestore | **ElectricSQL 1.8.1** (self-hosted nad PostgreSQL WAL) + **Room v19 SQLCipher AES-256** | **100% připraveno** (`omnis_electric` + `omnis_sync_outbox`) · [electric-sql.com](https://electric-sql.com/) |
-| **Doména & HTTPS** | Cloud Load Balancer / Managed SSL | **DuckDNS** (zdarma subdoména) + **Caddy 2** (automatický Let's Encrypt TLS přes HTTP-01/TLS-ALPN-01) | **100% připraveno** (`Caddyfile` s výchozím `omnis.duckdns.org` přepsatelným přes `DOMAIN_NAME`) · [duckdns.org](https://www.duckdns.org/) |
-| **Serverová LLM Kaskáda** | Placené Gemini / Vertex AI | **Ollama (`gemma4:e4b`)** -> **GroqCloud Free Tier** -> **Google AI Studio Free Tier** -> **OpenRouter `:free`** | **100% připraveno** (`backend/app/llm_cascade.py`) · [aistudio.google.com](https://aistudio.google.com/) / [console.groq.com](https://console.groq.com/) / [openrouter.ai](https://openrouter.ai/) |
-| **Android Client Auth & URL** | Cloud Run URL & Firebase Auth | **Sovereign server přes `-POMNIS_BACKEND_URL`** + volitelně Google Sign-In (`CredentialManager`) nebo OMNIS JWT (`/api/auth/login`) | **100% připraveno** (`app/build.gradle.kts` výchozí adresa míří na `https://omnis-apex-core.duckdns.org`, Room Outbox -> PostgreSQL 17 Gateway) |
-| **CI/CD & Analýza** | Google Cloud Build + SonarQube Paid | **GitHub Actions** (`production-ci-cd.yml`, `omnis-ci.yml`, `omnis-zero-cost-ci.yml`) + **SonarQube Cloud Free** | **100% připraveno** · [sonarcloud.io](https://sonarcloud.io/) |
+| **Cloud Server & DB** | Původní cloudová spravovaná DB | **Oracle Cloud Always Free ARM Ampere A1** (2 OCPU, 12 GB RAM, 100–200 GB disk) + **PostgreSQL 17 (`pgvector` + `Apache AGE` + `pgcrypto`)** | **100% připraveno** (`docker-compose.yml` služba `db`, sjednocený `backend/main.py`) · [oracle.com/europe/cloud/free](https://www.oracle.com/europe/cloud/free/) |
+| **Realtime Sync** | Původní proprietární NoSQL sync | **ElectricSQL 1.8.1** (self-hosted nad PostgreSQL WAL) + **Room v19 SQLCipher AES-256** | **100% připraveno** (`omnis_electric` + `omnis_sync_outbox`) · [electric-sql.com](https://electric-sql.com/) |
+| **Doména & HTTPS** | Spravovaný Load Balancer | **DuckDNS** (zdarma subdoména) + **Caddy 2** (automatický Let's Encrypt TLS přes HTTP-01/TLS-ALPN-01) | **100% připraveno** (`Caddyfile` s výchozím `omnis.duckdns.org` přepsatelným přes `DOMAIN_NAME`) · [duckdns.org](https://www.duckdns.org/) |
+| **Serverová LLM Kaskáda** | Placené cloudové LLM API | **Ollama (`gemma4:e4b`)** -> **GroqCloud Free Tier** -> **Gemini API Free Tier** -> **OpenRouter `:free`** | **100% připraveno** (`backend/app/llm_cascade.py`) · [aistudio.google.com/apikey](https://aistudio.google.com/apikey) / [console.groq.com](https://console.groq.com/) / [openrouter.ai](https://openrouter.ai/) |
+| **Android Client Auth & URL** | Cloudové mobilní auth SDK | **Přímé přihlášení proti OMNIS backendu** (`POST /api/auth/login` a `POST /api/auth/register`) + **Sovereign server přes `-POMNIS_BACKEND_URL`** | **100% připraveno** (`app/build.gradle.kts`, `UserAuthService.kt`, Room Outbox -> PostgreSQL 17 Gateway) |
+| **CI/CD & Analýza** | Cloud Build + placená analýza | **GitHub Actions** (`production-ci-cd.yml`, `omnis-ci.yml`, `omnis-zero-cost-ci.yml`) + **SonarQube Cloud Free** | **100% připraveno** · [sonarcloud.io](https://sonarcloud.io/) |
 
 ---
 
@@ -76,7 +76,7 @@ Android zakazuje nešifrovaný HTTP provoz. Doména DuckDNS umožní kontejneru 
 
 1. Otevřete [https://www.duckdns.org/](https://www.duckdns.org/) a přihlaste se přes GitHub nebo Google účet.
 2. Zkopírujte svůj **token** z horní části stránky (`DUCKDNS_TOKEN`).
-3. Do pole **sub domain** zadejte unikátní název (např. `omnis-apex-core`) a klikněte **add domain** -> vznikne `omnis-apex-core.duckdns.org`.
+3. Do pole **sub domain** zadejte unikátní název (např. `omnis-apex-core`) a klikněte **add domain** -> vznikne `omnisbysuseto.duckdns.org`.
 4. Do pole **current ip** vložte **Public IPv4 adresu** svého OCI serveru z Kroku 2 a klikněte **update ip**.
 
 ---
@@ -87,7 +87,7 @@ Zaregistrujte si bezplatné API klíče pro automatický multi-provider failover
 
 1. **GroqCloud (Tier 2 — ultra-rychlá inference zdarma):**
    - [https://console.groq.com/keys](https://console.groq.com/keys) -> **Create API Key** -> uložte jako `GROQ_API_KEY`.
-2. **Google AI Studio (Tier 3 — volitelný Gemini Free Tier):**
+2. **Gemini API (Tier 3 — volitelný Gemini Free Tier):**
    - [https://aistudio.google.com/apikey](https://aistudio.google.com/apikey) -> **Create API key** -> uložte jako `GEMINI_API_KEY`.
 3. **OpenRouter (Tier 4 — záložní router `:free` modelů):**
    - [https://openrouter.ai/settings/keys](https://openrouter.ai/settings/keys) -> **Create Key** -> uložte jako `OPENROUTER_API_KEY`.
@@ -134,7 +134,7 @@ sudo netfilter-persistent save
 # 4. Klonovani repozitare do /opt/omnis
 sudo mkdir -p /opt/omnis
 sudo chown -R "$USER":"$USER" /opt/omnis
-git clone https://github.com/suseto-ui/OMNIS.git /opt/omnis
+git clone https://github.com/suseto-ui/OMNIS_00.git /opt/omnis
 ```
 
 *(Pokud používáte vlastní fork repozitáře, upravte URL v `git clone`.)* Odhlaste se (`exit`) a znovu se přihlaste přes SSH, aby se aktivovalo členství ve skupině `docker`.
@@ -162,7 +162,7 @@ ENV=production
 USE_OSS_POSTGRES_SYNC=true
 REQUIRE_APP_CHECK=false
 
-DOMAIN_NAME=omnis-apex-core.duckdns.org
+DOMAIN_NAME=omnisbysuseto.duckdns.org
 DUCKDNS_TOKEN=<VAS_DUCKDNS_TOKEN>
 
 # PostgreSQL 17 (služba 'db' v docker-compose.yml, DB 'omnis_db', least-privilege role)
@@ -239,12 +239,12 @@ docker compose exec backend python3 /app/scripts/ingest_open_data.py
 Ověřte HTTPS endpointy přes vaši doménu:
 
 ```bash
-curl -fsSL https://omnis-apex-core.duckdns.org/health
-curl -fsSL https://omnis-apex-core.duckdns.org/healthz
-curl -fsSL https://omnis-apex-core.duckdns.org/api/v1/health
+curl -fsSL https://omnisbysuseto.duckdns.org/health
+curl -fsSL https://omnisbysuseto.duckdns.org/healthz
+curl -fsSL https://omnisbysuseto.duckdns.org/api/v1/health
 
 source /opt/omnis/.env
-OMNIS_BACKEND_URL="https://omnis-apex-core.duckdns.org" \
+OMNIS_BACKEND_URL="https://omnisbysuseto.duckdns.org" \
 OMNIS_SYNC_API_KEY="${OMNIS_SYNC_API_KEY}" \
 ./scripts/verify_cutover.sh
 ```
@@ -260,7 +260,7 @@ V repozitáři na GitHubu otevřete **Settings -> Secrets and variables -> Actio
 | `OCI_VM_HOST` | Veřejná IPv4 adresa vašeho OCI serveru (např. `130.61.xxx.xxx`) | `omnis-zero-cost-ci.yml` SSH deploy |
 | `OCI_VM_USER` | `ubuntu` | `omnis-zero-cost-ci.yml` SSH deploy |
 | `OCI_SSH_PRIVATE_KEY` | Kompletní obsah privátního klíče `~/.ssh/omnis_oci_ed25519` | `omnis-zero-cost-ci.yml` SSH deploy |
-| `OMNIS_BACKEND_URL` | `https://omnis-apex-core.duckdns.org` | Build Android Release AAB/APK ve všech CI workflows |
+| `OMNIS_BACKEND_URL` | `https://omnisbysuseto.duckdns.org` | Build Android Release AAB/APK ve všech CI workflows |
 | `OMNIS_KEYSTORE_BASE64` *(volitelně)* | Base64 zakódovaný `.jks` keystore (`base64 -w0 release.jks`) | `production-ci-cd.yml` kryptografický podpis Release APK/AAB (`SIGNING_STATUS=SIGNED`; bez něj `UNSIGNED_R8_ONLY`) |
 | `OMNIS_KEYSTORE_PASSWORD` *(volitelně)* | Heslo ke keystore souboru | `production-ci-cd.yml` Release signing |
 | `OMNIS_KEY_ALIAS` *(volitelně)* | Alias klíče v keystore | `production-ci-cd.yml` Release signing |
@@ -283,13 +283,12 @@ Spusťte testy a sestavení APK/AAB nasměrované na váš nový server:
 
 ```bash
 gradle :app:testDebugUnitTest --no-daemon
-gradle :app:assembleDebug -POMNIS_BACKEND_URL=https://omnis-apex-core.duckdns.org --no-daemon
-gradle :app:bundleRelease -POMNIS_BACKEND_URL=https://omnis-apex-core.duckdns.org --no-daemon
+gradle :app:assembleDebug -POMNIS_BACKEND_URL=https://omnisbysuseto.duckdns.org --no-daemon
+gradle :app:bundleRelease -POMNIS_BACKEND_URL=https://omnisbysuseto.duckdns.org --no-daemon
 ```
 
-Hotový APK balíček najdete v `app/build/outputs/apk/debug/app-debug.apk`. Heslová registrace (`POST /api/auth/register`) pro hlavní administrátorský e-mail `susetofu@gmail.com` je z bezpečnostních důvodů blokována (HTTP 403); automatická elevace na roli `ADMIN_OPERATOR` probíhá výhradně po ověřeném přihlášení přes Google Sign-In (`POST /api/auth/google` s `email_verified: true`).
+Hotový APK balíček najdete v `app/build/outputs/apk/debug/app-debug.apk`. Veřejná registrace (`POST /api/auth/register`) pro hlavní administrátorský e-mail `susetofu@gmail.com` je z bezpečnostních důvodů blokována (HTTP 403); běžní uživatelé se registrují a přihlašují přímo proti backendu přes `POST /api/auth/register` a `POST /api/auth/login`.
 
-### Poznámka k úplnému opuštění Firebase na straně Androidu
-- Serverový stack (`PostgreSQL 17 + ElectricSQL + FastAPI + Caddy`) již běží **100 % mimo Google Cloud**.
-- Na straně Android aplikace zatím zůstává `app/google-services.json` pro Google Sign-In (`GoogleAuthManager.kt`) a klientskou AI (`FirebaseAiService.kt`), zatímco synchronizace zpráv a telemetrie míří přes `OmnisSyncRepository` a `OmnisBatchSyncWorker` na `BuildConfig.OMNIS_BACKEND_URL`.
-- Pokud byste chtěli odstranit i Google Sign-In na Androidu, používejte přímo OMNIS přihlášení (`POST /api/auth/register` a `POST /api/auth/login` v `UserAuthService.kt`).
+### Stav suverénní architektury bez cloudových auth SDK
+- Serverový stack (`PostgreSQL 17 + ElectricSQL + FastAPI + Caddy`) i Android klient běží **100 % nezávisle na Firebase a externích mobilních auth SDK**.
+- Veškerá autentizace probíhá přímo přes OMNIS backend (`UserAuthService.kt`, `/api/auth/login`, `/api/auth/register`, `/api/user/profile`) pomocí OMNIS JWT a synchronizace zpráv i telemetrie míří přes `OmnisSyncRepository` a `OmnisBatchSyncWorker` na `BuildConfig.OMNIS_BACKEND_URL`.

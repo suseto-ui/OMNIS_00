@@ -242,7 +242,7 @@ fun AdminObservabilityCard() {
             Spacer(modifier = Modifier.height(16.dp))
 
             Text(
-                text = "Ceny jsou počítány v reálném čase podle oficiálních tarifů Google AI Studio pro aktivní Flash model. Cílová latence < 1500ms.",
+                text = "Ceny jsou počítány v reálném čase podle aktuálních tarifů Gemini API pro aktivní Flash model. Cílová latence < 1500ms.",
                 color = OmnisTextMuted,
                 fontSize = 10.sp
             )

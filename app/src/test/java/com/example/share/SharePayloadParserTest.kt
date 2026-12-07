@@ -66,8 +66,8 @@ class SharePayloadParserTest {
 
     @Test
     fun `core telemetry tab title resolves cleanly in CS and EN`() {
-        assertEquals("Core / Telemetry", OmnisStrings.tabTitle(OmnisTab.CORE_TELEMETRY, AppLanguage.CS))
-        assertEquals("Core / Telemetry", OmnisStrings.tabTitle(OmnisTab.CORE_TELEMETRY, AppLanguage.EN))
+        assertEquals("Přehled & Stav", OmnisStrings.tabTitle(OmnisTab.CORE_TELEMETRY, AppLanguage.CS))
+        assertEquals("Overview & Status", OmnisStrings.tabTitle(OmnisTab.CORE_TELEMETRY, AppLanguage.EN))
     }
 
     @Test

@@ -1,8 +1,7 @@
 package com.example.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -24,27 +23,73 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.localization.AppLanguage
+import com.example.ui.localization.AppLocaleManager
 import com.example.ui.theme.*
 
 @Composable
 fun OmnisSmartHelpDialog(
     onDismiss: () -> Unit
 ) {
-    var selectedTab by remember { mutableStateOf(0) } // 0: Start, 1: FAQ, 2: AI Asistent, 3: Klávesové zkratky
+    val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
+    val isEnglish = currentLang == AppLanguage.EN
+
+    var selectedTab by remember { mutableStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
-    var assistantQuestion by remember { mutableStateOf("") }
-    var assistantAnswer by remember { mutableStateOf("Jsem váš O.M.N.I.S. Smart Asistent. Zeptejte se mě na cokoliv ohledně ovládání, promptování nebo metodiky systému!") }
+    var customAnswer by remember { mutableStateOf<String?>(null) }
 
-    val faqs = listOf(
-        "Jak vytvořit nové vlákno?" to "V bočním menu (otevřete ikonou vlevo nahoře) klikněte na tlačítko '+ Nové vlákno'. Vlákno můžete také přejmenovat ikonou tužky.",
-        "Jak přiložit soubor nebo fotku?" to "Ve spodním panelu chatu použijte tlačítko '+' pro přiložení souborů (PDF, texty, kódy) nebo výběr fotky přes systémový Android Photo Picker bez plošných oprávnění, případně ikonu fotoaparátu pro OCR skenování.",
-        "Jak exportovat celou konverzaci?" to "V horní liště chatu otevřete nabídku tří teček (⋮) a zvolte export do PDF nebo Markdownu (.md).",
-        "Co dělá Gatekeeper G1–G6 a Dual-Gate?" to "Vrstva Gatekeeper G1–G6 postupně validuje a sanitizuje dotazy, PII údaje, 8D váhy i 64D embeddingy před vstupem do Matice dopadů a při chybě (např. NaN nebo nulový vektor) okamžitě přeruší řetězec. Refusal Ladder navíc kontroluje i samotný vygenerovaný výstup modelu.",
-        "Co dělá Jistič (Circuit Breaker) při HTTP 429?" to "Při výpadku nebo limitu API (HTTP 429) jistič respektuje hlavičku Retry-After (5–300 s), zobrazí v chatu banner degradovaného režimu a přepne do bezpečného deterministického záložního režimu."
-    )
+    val defaultGreeting = if (isEnglish) {
+        "I am your O.M.N.I.S. Smart Assistant. Tap any question below to see how threads, privacy protection, and multi-perspective analysis work."
+    } else {
+        "Jsem váš chytrý průvodce O.M.N.I.S. Klepnutím na některou z otázek níže zjistíte, jak pracovat s vlákny, soukromím i podrobnou analýzou."
+    }
+    val assistantAnswer = customAnswer ?: defaultGreeting
 
-    val filteredFaqs = faqs.filter { 
+    val faqs = remember(isEnglish) {
+        if (isEnglish) {
+            listOf(
+                "How do I start a new conversation?" to "Open the side menu (top-left icon) and tap '+ New Thread'. You can rename any conversation anytime using the pencil icon.",
+                "How do I attach a file or photo?" to "In the bottom chat bar, tap '+' to attach documents (PDF, text, code) or the camera icon to select an image safely via Android Photo Picker.",
+                "How can I export a conversation?" to "Tap the three dots (⋮) in the top chat bar and choose Export to PDF or Markdown (.md).",
+                "How does O.M.N.I.S. protect my data and verify answers?" to "Before sending any query, O.M.N.I.S. automatically masks sensitive personal details and checks consistency across 8 key perspectives. Generated answers are also reviewed before display.",
+                "What happens if the server is busy (HTTP 429)?" to "If the AI service reaches a temporary rate limit, O.M.N.I.S. shows a clear notice banner in chat, waits for the recommended cooldown, and keeps local offline analysis available."
+            )
+        } else {
+            listOf(
+                "Jak vytvořit novou konverzaci?" to "V bočním menu (ikona vlevo nahoře) klepněte na tlačítko 'NOVÉ' v sekci vláken. Název konverzace můžete kdykoliv upravit ikonou tužky.",
+                "Jak přiložit dokument nebo obrázek?" to "Ve spodní liště chatu použijte tlačítko '+' pro přiložení souboru (PDF, text, poznámky) nebo ikonu fotoaparátu pro bezpečný výběr fotky přes systémový Android Photo Picker.",
+                "Jak uložit nebo sdílet konverzaci?" to "V horní liště chatu otevřete nabídku tří teček (⋮) a zvolte export do PDF nebo Markdownu (.md).",
+                "Jak O.M.N.I.S. chrání soukromí a ověřuje odpovědi?" to "Před odesláním dotazu aplikace automaticky zakrývá citlivé osobní údaje a vyhodnocuje téma z 8 klíčových úhlů pohledu. Každý výstup navíc prochází kontrolou spolehlivosti.",
+                "Co se stane při přetížení nebo výpadku sítě?" to "Pokud je server dočasně zaneprázdněný nebo nejste online, zobrazí se v chatu přehledný informační pruh a aplikace bezpečně přejde do lokálního záložního režimu."
+            )
+        }
+    }
+
+    val filteredFaqs = faqs.filter {
         it.first.contains(searchQuery, ignoreCase = true) || it.second.contains(searchQuery, ignoreCase = true)
+    }
+
+    val quickAdvisorPairs = remember(isEnglish) {
+        if (isEnglish) {
+            listOf(
+                "How does 8-angle analysis work?" to "O.M.N.I.S. evaluates your topic across 8 practical perspectives (Systems, Economy, Psychology, Ecology, Law, Security, Physical limits, Society) so important trade-offs are never overlooked.",
+                "How do I get the clearest answers?" to "State your goal, key constraints (budget, deadline, location), and what decision you need to make. For everyday wording, keep Standard mode active in Settings.",
+                "Where is my history stored?" to "Your conversation history is stored encrypted on your device (Room + SQLCipher AES-256) and synchronized securely with your O.M.N.I.S. backend account when online."
+            )
+        } else {
+            listOf(
+                "Jak funguje analýza z 8 úhlů pohledu?" to "O.M.N.I.S. posoudí vaše téma napříč 8 oblastmi (systém, finance, lidé, příroda, právo, bezpečnost, fyzické limity, společnost), aby vám neunikly důležité souvislosti.",
+                "Jak psát dotazy pro nejlepší výsledek?" to "Napište stručně svůj cíl, hlavní omezení (rozpočet, termín) a jaký výstup potřebujete. Pro běžnou srozumitelnou mluvu ponechte v Nastavení režim Běžný uživatel.",
+                "Kde se ukládají moje konverzace?" to "Historie zůstává bezpečně zašifrovaná přímo ve vašem telefonu (SQLCipher AES-256) a při připojení se synchronizuje s vaším účtem na serveru O.M.N.I.S."
+            )
+        }
+    }
+
+    val tabTitles = if (isEnglish) {
+        listOf("🚀 Quick Start", "❓ FAQ", "🤖 Guide", "⚡ Tips")
+    } else {
+        listOf("🚀 Rychlý start", "❓ Časté dotazy", "🤖 Průvodce", "⚡ Tipy")
     }
 
     Dialog(
@@ -64,7 +109,6 @@ fun OmnisSmartHelpDialog(
                     .fillMaxSize()
                     .padding(16.dp)
             ) {
-                // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -83,28 +127,34 @@ fun OmnisSmartHelpDialog(
                         }
                         Column {
                             Text(
-                                text = "O.M.N.I.S. SMART ASISTENT",
+                                text = if (isEnglish) "O.M.N.I.S. SMART HELP" else "O.M.N.I.S. CHYTRÁ NÁPOVĚDA",
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 14.sp
                             )
                             Text(
-                                text = "Interaktivní nápověda a průvodce systémem",
+                                text = if (isEnglish) "Interactive guide & everyday tips" else "Interaktivní průvodce a praktické tipy",
                                 color = OmnisTextMuted,
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace
                             )
                         }
                     }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = OmnisTextLight)
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = if (isEnglish) "Close" else "Zavřít",
+                            tint = OmnisTextLight
+                        )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Tabs
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -114,7 +164,7 @@ fun OmnisSmartHelpDialog(
                         .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf("🚀 Rychlý Start", "❓ FAQ", "🤖 AI Poradce", "⚡ Tipy").forEachIndexed { index, title ->
+                    tabTitles.forEachIndexed { index, title ->
                         val isSelected = selectedTab == index
                         Surface(
                             modifier = Modifier
@@ -144,48 +194,67 @@ fun OmnisSmartHelpDialog(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Content based on selected tab
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     when (selectedTab) {
                         0 -> {
-                            // Rychlý start
                             LazyColumn(
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier.fillMaxSize()
                             ) {
                                 item {
                                     HelpCard(
-                                        title = "1. Sémantické zadávání dotazů",
-                                        description = "Zadávejte strukturované dotazy: [Doména] + [Akce] + [Kritérium]. Systém vás bude automaticky navádět nápovědou nad vstupním polem."
+                                        title = if (isEnglish) "1. Ask clearly with context" else "1. Zeptejte se jasně a s kontextem",
+                                        description = if (isEnglish) {
+                                            "Describe what you want to solve, your goal, and any limits. Suggestions above the input box help sharpen short questions automatically."
+                                        } else {
+                                            "Napište, co řešíte, jaký je váš cíl a případná omezení. Nad vstupním polem vám případně naskočí rychlé návrhy pro upřesnění."
+                                        }
                                     )
                                 }
                                 item {
                                     HelpCard(
-                                        title = "2. Správa vláken a historie",
-                                        description = "V levém panelu můžete vytvářet nová vlákna, přejmenovávat existující (ikona tužky) nebo mazat nepotřebná konverzační vlákna."
+                                        title = if (isEnglish) "2. Organize topics into threads" else "2. Rozdělujte témata do vláken",
+                                        description = if (isEnglish) {
+                                            "In the side drawer, create separate threads for different projects, rename them anytime, or remove old threads."
+                                        } else {
+                                            "V levém menu si založte samostatné vlákno pro každý projekt nebo téma, kdykoliv je přejmenujte nebo nepotřebné smažte."
+                                        }
                                     )
                                 }
                                 item {
                                     HelpCard(
-                                        title = "3. Multimodální vstupy a OCR",
-                                        description = "Přikládejte dokumenty (PDF, kódy, Office) nebo skenujte text z fotek přes vestavěný OCR modul s náhledem."
+                                        title = if (isEnglish) "3. Attach documents & scan photos" else "3. Nahrávejte dokumenty a fotky",
+                                        description = if (isEnglish) {
+                                            "Attach PDFs and text files or pick an image to extract text directly on your device with OCR preview."
+                                        } else {
+                                            "Přiložte PDF nebo textové podklady, případně vyberte obrázek pro automatické rozpoznání textu (OCR) přímo v zařízení."
+                                        }
                                     )
                                 }
                                 item {
                                     HelpCard(
-                                        title = "4. Exporty do PDF / Markdownu",
-                                        description = "Kompletní konverzace lze kdykoliv přes nabídku tří teček (⋮) exportovat a sdílet jako formátovaný PDF dokument nebo Markdown (.md)."
+                                        title = if (isEnglish) "4. Export to PDF or Markdown" else "4. Exportujte do PDF i Markdownu",
+                                        description = if (isEnglish) {
+                                            "Save any complete conversation as a formatted PDF report or Markdown (.md) file from the top-right menu (⋮)."
+                                        } else {
+                                            "Celou konverzaci můžete kdykoliv přes nabídku tří teček (⋮) uložit nebo sdílet jako přehledné PDF či Markdown (.md)."
+                                        }
                                     )
                                 }
                             }
                         }
                         1 -> {
-                            // FAQ & Search
                             Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 OutlinedTextField(
                                     value = searchQuery,
                                     onValueChange = { searchQuery = it },
-                                    placeholder = { Text("Hledat v nápovědě...", color = OmnisTextMuted, fontSize = 12.sp) },
+                                    placeholder = {
+                                        Text(
+                                            text = if (isEnglish) "Search help topics..." else "Hledat v nápovědě...",
+                                            color = OmnisTextMuted,
+                                            fontSize = 12.sp
+                                        )
+                                    },
                                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = OmnisCyan) },
                                     singleLine = true,
                                     colors = OutlinedTextFieldDefaults.colors(
@@ -212,7 +281,7 @@ fun OmnisSmartHelpDialog(
                                         ) {
                                             Column(modifier = Modifier.padding(12.dp)) {
                                                 Text(
-                                                    text = "Q: ${faq.first}",
+                                                    text = faq.first,
                                                     color = OmnisCyan,
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 13.sp,
@@ -232,7 +301,6 @@ fun OmnisSmartHelpDialog(
                             }
                         }
                         2 -> {
-                            // AI Poradce (Interactive Q&A simulator)
                             Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Surface(
                                     modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -243,7 +311,13 @@ fun OmnisSmartHelpDialog(
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Icon(Icons.Default.Psychology, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(18.dp))
-                                            Text("Odpověď asistenta:", color = OmnisCyan, fontWeight = FontWeight.Bold, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                                            Text(
+                                                text = if (isEnglish) "Guide answer:" else "Odpověď průvodce:",
+                                                color = OmnisCyan,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 12.sp,
+                                                fontFamily = FontFamily.Monospace
+                                            )
                                         }
                                         Text(
                                             text = assistantAnswer,
@@ -254,21 +328,19 @@ fun OmnisSmartHelpDialog(
                                     }
                                 }
 
-                                Text("Rychlé dotazy na asistenta:", color = OmnisTextMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                                Text(
+                                    text = if (isEnglish) "Quick questions:" else "Rychlé dotazy:",
+                                    color = OmnisTextMuted,
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
 
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    listOf(
-                                        "Jak funguje 8D analýza a Matice dopadů?" to "8D Octagon analýza vyhodnocuje 8 domén (SYS, ECON, PSYCH, ECO, LAW, SEC, PHYS, SOC). Před vstupem do Matice dopadů všechna data sekvenčně sanitizuje a ověřuje vrstva Gatekeeper G1–G6.",
-                                        "Jak funguje Dual-Gate G1–G6 a Jistič?" to "Brány G1–G6 chrání vstup i vygenerovaný výstup proti injekcím, únikům <scratchpad>, NaN hodnotám a nulovým vektorům. Při chybě HTTP 429 jistič aktivuje Retry-After cooldown (5–300 s) a zobrazí stavový banner.",
-                                        "Kde se ukládají data?" to "Lokálně v šifrované databázi Room v19 (SQLCipher AES-256-CBC s 64D vektory a outbox frontou) s volitelnou synchronizací vůči backendu PostgreSQL 17 + ElectricSQL 1.8.1."
-                                    ).forEach { (q, a) ->
+                                    quickAdvisorPairs.forEach { (q, a) ->
                                         Surface(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clickable {
-                                                    assistantQuestion = q
-                                                    assistantAnswer = a
-                                                },
+                                                .clickable { customAnswer = a },
                                             shape = RoundedCornerShape(8.dp),
                                             color = OmnisPanelDark,
                                             border = BorderStroke(1.dp, OmnisBorderDark)
@@ -287,18 +359,25 @@ fun OmnisSmartHelpDialog(
                             }
                         }
                         3 -> {
-                            // Tipy & Klávesové zkratky
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
                                 item {
                                     HelpCard(
-                                        title = "⚡ Praktické tipy pro operátory",
-                                        description = "• Používejte mikrofon pro rychlé hlasové diktování.\n• Přepínejte mezi kognitivními doménami kliknutím na horní filtr.\n• Pravidelně exportujte důležitá vlákna do Markdownu pro archivaci."
+                                        title = if (isEnglish) "⚡ Everyday Tips" else "⚡ Praktické tipy pro každý den",
+                                        description = if (isEnglish) {
+                                            "• Tap the microphone icon to dictate your question.\n• Switch between CZ and EN anytime in Settings or the top bar.\n• Export important conversations to Markdown or PDF for easy sharing."
+                                        } else {
+                                            "• Pro rychlé diktování dotazu použijte ikonu mikrofonu.\n• Mezi češtinou a angličtinou můžete kdykoliv přepnout v horní liště nebo Nastavení.\n• Důležitá vlákna si vyexportujte do PDF nebo Markdownu pro snadnou archivaci."
+                                        }
                                     )
                                 }
                                 item {
                                     HelpCard(
-                                        title = "🛡️ Bezpečnostní invarianty",
-                                        description = "Systém striktně dodržuje RBAC oprávnění a chrání citlivá data operátorů lokální šifrovanou perzistencí bez neautorizovaného odesílání."
+                                        title = if (isEnglish) "🛡️ Privacy & Protection" else "🛡️ Soukromí a ochrana dat",
+                                        description = if (isEnglish) {
+                                            "O.M.N.I.S. encrypts local records with Android KeyStore protection and enforces role-based access control across all sessions."
+                                        } else {
+                                            "O.M.N.I.S. šifruje lokálně uloženou historii pomocí Android KeyStore a důsledně chrání osobní údaje i přístupová oprávnění."
+                                        }
                                     )
                                 }
                             }
@@ -308,14 +387,17 @@ fun OmnisSmartHelpDialog(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Footer button
                 Button(
                     onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan, contentColor = Color.Black),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("Rozumím, zavřít nápovědu", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    Text(
+                        text = if (isEnglish) "Got it, close help" else "Rozumím, zavřít nápovědu",
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
                 }
             }
         }

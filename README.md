@@ -12,7 +12,7 @@ graph TD
     VM -->|1. Interceptor & Sanitizace| APEX[APEX Master Orchestrator & Scratchpad]
     APEX -->|2. Tenzorový Výpočet 8D| AKGE[AKGE-8D Tensor Kernel]
     APEX -->|3. 64D RAG Vyhledávání| RAG[64D Vector RAG Memory & Room v19 SQLCipher]
-    APEX -->|4. HMAC-SHA256 & Inference| API[Firebase AI Logic / Multi-LLM Cascade]
+    APEX -->|4. HMAC-SHA256 & Inference| API[Sovereign Gateway / Multi-LLM Cascade]
     API -->|5. Zero-Fluff Sanitizace| VAL[Unified Response Evaluator Q_omnis]
     VAL -->|6. Sjednocená Perzistence| DB[Room v19 SQLCipher + Outbox -> ElectricSQL / PostgreSQL 17]
 
@@ -157,7 +157,7 @@ stateDiagram-v2
 | **Backend & Graph** | Python FastAPI / Apache AGE | `GatekeeperG1G6` (`backend/gateway/gatekeeper.py`), `AgeCausalGraphRepository`, `CsrKnowledgeGraph`, `ProviderCircuitBreaker`, `Q_omnis` validátor, `ZkAuditLedgerService` |
 | **Persistence (Edge)** | Room DB v19 & SQLCipher | Offline-first AES-256-CBC šifrovaná paměť (`omnis_local_vectors_64d`, `MIGRATION_18_19`) s Android Keystore a Transactional Outbox (`omnis_sync_outbox`) |
 | **Persistence (Core)** | PostgreSQL 17 + `pgvector` + `pgcrypto` | 64D HNSW index (`rag_memory_64d`), RLS politiky, least-privilege role (`omnis_app_rw`, `omnis_audit_append`, `omnis_sync_repl`), append-only triggery |
-| **Sync & Cascade** | ElectricSQL 1.8.1 + LLM Cascade | Logická replikace `electric_publication_default` (`REPLICA IDENTITY FULL`), `OmnisBatchSyncWorker` (`SyncLogManager`), Android Firebase AI Logic a serverová kaskáda (`gemma4_local` -> Groq -> Gemini -> OpenRouter) |
+| **Sync & Cascade** | ElectricSQL 1.8.1 + LLM Cascade | Logická replikace `electric_publication_default` (`REPLICA IDENTITY FULL`), `OmnisBatchSyncWorker` (`SyncLogManager`), lokální hybridní inference a serverová kaskáda (`gemma4_local` -> Groq -> Gemini -> OpenRouter) |
 | **Vault Index** | `_OMNIS_VAULT/` | Kompletní topologický a forenzní index (`00_OMNIS_MASTER_INDEX.md`, `00_TOPOLOGY_GRAPH.json`) ověřovaný SHA-256 kontrolními součty |
 
 ---
@@ -201,7 +201,7 @@ Repozitář neobsahuje `.env`, `local.properties` ani soukromé API klíče (`.g
 git init -b main
 git add .
 git commit -m "chore: prepare O.M.N.I.S. APEX v4.5.0-GA release and docs"
-git remote add origin https://github.com/suseto-ui/OMNIS.git
+git remote add origin https://github.com/suseto-ui/OMNIS_00.git
 git push -u origin main
 ```
 
@@ -212,5 +212,5 @@ Volitelné a doporučené GitHub Actions Secrets (viz detailně `DEPLOYMENT_FREE
 ---
 
 ## ✉️ Kontakt & Repozitář
-* **GitHub Repository:** [https://github.com/suseto-ui/OMNIS](https://github.com/suseto-ui/OMNIS)
+* **GitHub Repository:** [https://github.com/suseto-ui/OMNIS_00](https://github.com/suseto-ui/OMNIS_00)
 * **Email:** suseto.servis@gmail.com

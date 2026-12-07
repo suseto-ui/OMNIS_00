@@ -206,7 +206,7 @@ object ProductionAuditManager {
                 description = if (isKeyValid) "Gemini API klíč je bezpečně nainjektován přes BuildConfig z .env" else "API klíč nebyl detekován nebo je prázdný",
                 isPassed = isKeyValid,
                 severity = "CRITICAL",
-                recommendation = if (!isKeyValid) "Zadejte platný GEMINI_API_KEY do AI Studio Secrets panelu" else null
+                recommendation = if (!isKeyValid) "Zadejte platný GEMINI_API_KEY do konfigurace (.env) nebo nastavení" else null
             )
         )
 
@@ -227,7 +227,7 @@ object ProductionAuditManager {
             AuditCheckItem(
                 category = "EU_AI_ACT_NIS2",
                 title = "EU AI Act Čl. 13 – Transparentnost a vysvětlitelnost (XAI)",
-                description = "Poskytování kognitivní introspekce, rozpadu 8D tenzorů a SCM kazuálních vazeb pro plnou srozumitelnost systému operátorům.",
+                description = "Poskytování kognitivní introspekce, rozpadu 8D tenzorů a SCM kauzálních vazeb pro plnou srozumitelnost systému operátorům.",
                 isPassed = true,
                 severity = "HIGH"
             )
@@ -257,7 +257,7 @@ object ProductionAuditManager {
             AuditCheckItem(
                 category = "EU_AI_ACT_NIS2",
                 title = "NIS2 Směrnice – Kybernetická odolnost & CircuitBreaker",
-                description = "Automatický záložní přechod do offline simulace při výpadku sítě nebo HTTP 429 s obnovou Half-Open stavu a TLS šifrováním Cloud SQL.",
+                description = "Automatický záložní přechod do offline simulace při výpadku sítě nebo HTTP 429 s obnovou Half-Open stavu a TLS šifrováním PostgreSQL 17.",
                 isPassed = true,
                 severity = "CRITICAL"
             )

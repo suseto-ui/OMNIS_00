@@ -31,7 +31,7 @@ from backend.schemas.akge import (
     evaluate_output_gates,
 )
 from backend.gateway import GatekeeperChainException, GatekeeperG1G6
-from backend.security import AuthenticatedCaller, sanitize_prompt, verify_firebase_and_appcheck
+from backend.security import AuthenticatedCaller, sanitize_prompt, verify_omnis_auth
 from backend.security.zk_ledger_service import ZkAuditLedgerService
 
 inference_router = APIRouter(prefix="/api/v1/inference", tags=["AKGE-8D Inference"])
@@ -90,7 +90,7 @@ def project_inference_for_role(
 @inference_router.post("/analyze", response_model=InferenceAnalyzeResponse)
 async def analyze_inference(
     req: InferenceAnalyzeRequest,
-    caller: AuthenticatedCaller = Depends(verify_firebase_and_appcheck),
+    caller: AuthenticatedCaller = Depends(verify_omnis_auth),
     audit_db: AsyncSession = Depends(get_audit_db),
 ) -> InferenceAnalyzeResponse:
     corrupt_check = detect_corrupt_tensor_inputs(
