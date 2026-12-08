@@ -62,8 +62,8 @@ async def gemini_check(_admin: User = Depends(get_current_admin)) -> dict:
         return {
             "configured": False,
             "status": "MISSING_KEY",
-            "message": "V konfiguraci backendu (.env) nebyl nalezen žádný platný GEMINI_API_KEY.",
-            "action": "Vložte GEMINI_API_KEY, GEMINI_API_KEY2 nebo GEMINI_API_KEY3 do konfiguračního souboru .env."
+            "message": "V Server Vaultu (PostgreSQL 17) ani v konfiguraci .env nebyl nalezen žádný aktivní LLM API klíč.",
+            "action": "Přidejte klíč v Admin Hubu -> Server Vault (POST /api/v1/admin/vault/keys) nebo nastavte GEMINI_API_KEY, GEMINI_API_KEY_2, GEMINI_API_KEY_3 či GEMINI_API_KEYS v .env."
         }
 
     api_key = active_entry.raw_key
@@ -144,8 +144,8 @@ async def gemini_check(_admin: User = Depends(get_current_admin)) -> dict:
                 "http_code": 402,
                 "google_status": api_status,
                 "google_message": api_message,
-                "explanation": f"Předplacený kredit pro {active_name} byl vyčerpán. Systém automaticky rotuje na další klíč v serverovém fondu.",
-                "action": "Doplňte kredit u poskytovatele Gemini API nebo nechte systém využívat záložní klíče (GEMINI_API_KEY2, GEMINI_API_KEY3).",
+                "explanation": f"Předplacený kredit pro {active_name} byl vyčerpán. Systém automaticky rotuje na další klíč v serverovém trezoru.",
+                "action": "Doplňte kredit u poskytovatele API nebo přidejte/aktivujte záložní klíč v Admin Hub -> Server Vault (případně GEMINI_API_KEY_2, GEMINI_API_KEY_3 v .env).",
                 "key_pool": pool_status
             }
         elif last_err.code == 429:

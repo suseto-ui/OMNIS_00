@@ -481,7 +481,7 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
             val sim = com.example.gateway.OmnisCircuitBreaker.executeOfflineSimulation(offlineCtx, query, domain)
             return SynthesisResult(
                 answer = sim.answer,
-                cognitiveProcess = "Failover Circuit Breaker OPEN -> [OFFLINE SIMULACE] (${sim.sourceRecordCount} záznamů)",
+                cognitiveProcess = "Failover Circuit Breaker OPEN -> [POHOTOVOSTNÍ REŽIM] (${sim.sourceRecordCount} záznamů)",
                 followUpQuestions = listOf("Zopakovat po obnově spojení?", "Zkontrolovat stav backendu?"),
                 valSys = 0.80f, valEcon = 0.78f, valPsych = 0.75f, valEco = 0.78f,
                 valLaw = 0.85f, valSec = 0.90f, valPhys = 0.82f, valSoc = 0.76f,
@@ -1141,9 +1141,9 @@ Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D ka
                     }
                     "OFFLINE_SIMULATION" -> {
                         return@withContext SynthesisResult(
-                            answer = interception.cachedAnswer ?: "[OFFLINE SIMULACE] Deterministická odpověď z Room SQLite.",
-                            cognitiveProcess = "AkgeInterceptor -> CircuitBreaker OPEN -> Room [OFFLINE SIMULACE]",
-                            followUpQuestions = listOf("Obnovit cloudové spojení?", "Zobrazit audit offline paměti?"),
+                            answer = interception.cachedAnswer ?: "[POHOTOVOSTNÍ REŽIM] Dočasná odezva z šifrované mezipaměti Room SQLite.",
+                            cognitiveProcess = "AkgeInterceptor -> CircuitBreaker OPEN -> Room [POHOTOVOSTNÍ REŽIM]",
+                            followUpQuestions = listOf("Obnovit serverové spojení?", "Zkontrolovat stav Server Vaultu?"),
                             valSys = 0.82f, valEcon = 0.78f, valPsych = 0.75f, valEco = 0.78f,
                             valLaw = 0.88f, valSec = 0.90f, valPhys = 0.82f, valSoc = 0.76f,
                             composite = 0.81f,
@@ -1171,14 +1171,14 @@ Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D ka
                 }
             } else if (com.example.gateway.OmnisCircuitBreaker.getCurrentState() == com.example.gateway.CircuitState.OPEN) {
                 return@withContext SynthesisResult(
-                    answer = "[OFFLINE SIMULACE] Circuit Breaker je OPEN. Dotaz '$cleanQuery' byl bezpečně zpracován lokální deterministickou simulací.",
-                    cognitiveProcess = "CircuitBreaker OPEN (headless fallback) -> [OFFLINE SIMULACE]",
-                    followUpQuestions = listOf("Obnovit cloudové spojení?", "Zobrazit stav jističe?"),
+                    answer = "[POHOTOVOSTNÍ REŽIM] Circuit Breaker je OPEN. Dotaz '$cleanQuery' čeká na obnovení online Server Vault proxy.",
+                    cognitiveProcess = "CircuitBreaker OPEN (standby fallback) -> [POHOTOVOSTNÍ REŽIM]",
+                    followUpQuestions = listOf("Obnovit serverové spojení?", "Zobrazit stav jističe?"),
                     valSys = 0.80f, valEcon = 0.76f, valPsych = 0.74f, valEco = 0.76f,
                     valLaw = 0.86f, valSec = 0.88f, valPhys = 0.80f, valSoc = 0.75f,
                     composite = 0.80f,
                     defenseTier = "APPROVED",
-                    defenseNotes = "Inference dokončena v režimu Circuit Breaker OPEN (offline deterministická simulace)."
+                    defenseNotes = "Pohotovostní odezva v režimu Circuit Breaker OPEN (čeká na obnovu serverové proxy)."
                 )
             }
         }

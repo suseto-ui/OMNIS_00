@@ -127,39 +127,39 @@ object DialecticEngine {
         val finalPerspectives = perspectives ?: listOf(
             DialecticPerspective(
                 agentName = "Architekt (Arch-Omega)",
-                roleTitle = "Kognitivní Architektura (Lokální Tenzor)",
-                viewpoint = "Lokální CSR tenzorový přepočet potvrdil strukturální proveditelnost teze v 8D prostoru s latencí pod 12ms.",
+                roleTitle = "Kognitivní Architektura (Pohotovostní Tenzor)",
+                viewpoint = "Pohotovostní CSR tenzorový přepočet potvrdil strukturální proveditelnost teze v 8D prostoru s latencí pod 12ms.",
                 divergenceScore = 0.50f,
                 epistemicConfidence = 0.85f,
-                keyCounterpoints = listOf("Použit lokální deterministický výpočet z důvodu vypršení síťového limitu 30s.")
+                keyCounterpoints = listOf("Použit deterministický pohotovostní výpočet z důvodu vypršení 30s limitu serverové proxy.")
             ),
             DialecticPerspective(
                 agentName = "Skeptik (Skept-Beta)",
-                roleTitle = "Antiteze (Lokální Tenzor)",
-                viewpoint = "Lokální simulace vyžaduje udržet Shannonovu entropii S < 0.35 a monitorovat kaskádový index rizika.",
+                roleTitle = "Antiteze (Pohotovostní Tenzor)",
+                viewpoint = "Pohotovostní vyhodnocení vyžaduje udržet Shannonovu entropii S < 0.35 a monitorovat kaskádový index rizika do obnovy spojení.",
                 divergenceScore = 0.70f,
                 epistemicConfidence = 0.80f,
-                keyCounterpoints = listOf("Odpojený režim spoléhá na vestavěnou 8D matici.")
+                keyCounterpoints = listOf("Pohotovostní větev dočasně využívá vestavěnou 8D matici.")
             ),
             DialecticPerspective(
                 agentName = "Regulátor (Regul-Gamma)",
-                roleTitle = "Normativní Integrita (Lokální Tenzor)",
-                viewpoint = "Při lokálním zpracování musí být každý zápis do paměti stvrzen SHA-256 podpisem a logován do SQLite.",
+                roleTitle = "Normativní Integrita (Pohotovostní Tenzor)",
+                viewpoint = "Při pohotovostním zpracování musí být každý zápis do mezipaměti stvrzen SHA-256 podpisem pro následný sync s PostgreSQL 17.",
                 divergenceScore = 0.40f,
                 epistemicConfidence = 0.90f,
-                keyCounterpoints = listOf("Normativní brány G1–G6 jsou aktivní i v lokálním režimu.")
+                keyCounterpoints = listOf("Normativní brány G1–G6 jsou aktivní i při dočasném timeoutu serveru.")
             ),
             DialecticPerspective(
                 agentName = "Inženýr (Engine-Delta)",
-                roleTitle = "Exekuční Syntéza (Lokální Tenzor)",
-                viewpoint = "Exekuční kód Kotlin 2.0 / Room je stabilní. Paměťové nároky v lokálním režimu nepřekračují 25MB RAM.",
+                roleTitle = "Exekuční Syntéza (Pohotovostní Tenzor)",
+                viewpoint = "Exekuční kód Kotlin 2.0 / SQLCipher je stabilní. Paměťové nároky pohotovostního výpočtu nepřekračují 25MB RAM.",
                 divergenceScore = 0.30f,
                 epistemicConfidence = 0.92f,
-                keyCounterpoints = listOf("Plynulý chodu v odpojeném stavu bez závislosti na cloudu.")
+                keyCounterpoints = listOf("Bezpečné překlenutí výpadku do obnovení online backendu.")
             )
         )
 
-        val finalSynthesisText = synthesisText ?: "⚠️ Odezva AI přesáhla limit 30s. Syntéza byla vyhotovena pomocí lokálního deterministického tenzorového přepočtu."
+        val finalSynthesisText = synthesisText ?: "⚠️ Odezva serverové AI přesáhla limit 30s. Byl vyhotoven dočasný pohotovostní tenzorový přepočet."
 
         val guidelines = listOf(
             "Aplikovat 6-úrovňový Refusal Ladder (G1–G6) na všechny příchozí i odchozí zprávy.",

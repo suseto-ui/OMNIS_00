@@ -16,8 +16,8 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.max
 
 enum class CircuitState {
-    CLOSED,    // Vše v pořádku, provoz směrován na Cloud / Gemini
-    OPEN,      // Detekován výpadek / HTTP 429, provoz přepnut na offline Room simulaci
+    CLOSED,    // Vše v pořádku, provoz směrován na Sovereign Backend Proxy
+    OPEN,      // Detekován výpadek / HTTP 429, aktivován pohotovostní režim jističe (Standby)
     HALF_OPEN  // Testovací režim pro obnovení spojení po vypršení cooldownu
 }
 
@@ -42,9 +42,9 @@ data class OfflineSimulationResult(
 )
 
 /**
- * 3-fázový Circuit Breaker pro garantovanou 100% dostupnost bez výpadků.
- * Při HTTP 429 nebo výpadku sítě přepne na lokální deterministickou simulaci
- * nad šifrovanou Room SQLite v19 s označením [OFFLINE SIMULACE].
+ * 3-fázový Circuit Breaker pro odolnost vůči výpadkům backendové kaskády.
+ * Při HTTP 429 nebo výpadku sítě přepne do pohotovostního režimu nad šifrovanou
+ * Room SQLite v19 mezipamětí s označením [POHOTOVOSTNÍ REŽIM].
  */
 object OmnisCircuitBreaker {
 
@@ -147,7 +147,7 @@ object OmnisCircuitBreaker {
                 TelemetryEngine.log(
                     type = if (httpCode == 429) "WARNING" else "SECURITY",
                     component = "CIRCUIT_BREAKER",
-                    message = "Circuit Breaker AKTIVOVÁN -> OPEN (přepnuto na offline simulaci). Důvod: HTTP $httpCode",
+                    message = "Circuit Breaker AKTIVOVÁN -> OPEN (pohotovostní režim Standby). Důvod: HTTP $httpCode",
                     metadata = "{\"failures\":$fails,\"http_code\":$httpCode,\"cooldown_s\":${activeCooldownMs.get() / 1000L}}"
                 )
             }
@@ -179,8 +179,8 @@ object OmnisCircuitBreaker {
     }
 
     /**
-     * Provede deterministickou offline simulaci nad šifrovanou Room SQLite v18
-     * s využitím tabulek omnis_messages a omnis_memory_fragments.
+     * Provede dočasnou pohotovostní odezvu nad šifrovanou Room SQLite v19 mezipamětí
+     * s využitím tabulek omnis_messages a omnis_memory_fragments při rozepnutém jističi.
      */
     suspend fun executeOfflineSimulation(
         context: Context,
@@ -203,37 +203,37 @@ object OmnisCircuitBreaker {
             }
 
             val synthesisContent = buildString {
-                append("[OFFLINE SIMULACE] ")
+                append("[POHOTOVOSTNÍ REŽIM] ")
                 if (matchingFragment != null) {
-                    append("Konsolidovaná znalost: ")
+                    append("Kontext z mezipaměti: ")
                     append(matchingFragment.summary)
                     append("\n\n")
                 } else if (matchingRecord != null) {
-                    append("Předchozí kognitivní syntéza: ")
+                    append("Předchozí odpověď z mezipaměti: ")
                     append(matchingRecord.content.take(300))
                     append("...\n\n")
                 } else {
-                    append("Deterministická offline reakce jádra O.M.N.I.S. pro doménu $domain. ")
-                    append("Systém operuje v izolovaném stavu odolnosti. Požadavek zařazen do fronty.\n\n")
+                    append("Dočasná pohotovostní odezva jističe pro doménu $domain. ")
+                    append("Backendová kaskáda je momentálně pozastavena (Circuit Breaker OPEN); požadavek čeká na obnovení spojení.\n\n")
                 }
                 append("AKGE-8D Invariance: Dotaz '")
                 append(query.take(60))
-                append("' byl zpracován lokální inferencí bezpečně v paměti zařízení.")
+                append("' byl bezpečně zaznamenán pro opakování po obnově online proxy.")
             }
 
             OfflineSimulationResult(
                 answer = synthesisContent,
                 isSimulated = true,
                 sourceRecordCount = recentRecords.size + recentFragments.size,
-                diagnosticMessage = "Inference dokončena v režimu Circuit Breaker OPEN (offline deterministická simulace)."
+                diagnosticMessage = "Pohotovostní odezva v režimu Circuit Breaker OPEN (čeká na obnovu Server Vault proxy)."
             )
         } catch (e: Exception) {
-            Log.e(TAG, "Chyba při offline simulaci: ${e.message}", e)
+            Log.e(TAG, "Chyba při pohotovostním režimu: ${e.message}", e)
             OfflineSimulationResult(
-                answer = "[OFFLINE SIMULACE] Záložní deterministická odpověď jádra: Požadavek '$query' byl bezpečně uložen pro synchronizaci.",
+                answer = "[POHOTOVOSTNÍ REŽIM] Záložní odezva jističe: Požadavek '$query' byl bezpečně uložen do fronty pro synchronizaci se serverem.",
                 isSimulated = true,
                 sourceRecordCount = 0,
-                diagnosticMessage = "Chyba lokálního úložiště: ${e.message}"
+                diagnosticMessage = "Chyba šifrované mezipaměti: ${e.message}"
             )
         }
     }

@@ -127,7 +127,7 @@ class AkgeCsrAndResilienceTest {
         )
 
         assertTrue(simResult.isSimulated)
-        assertTrue("Odpověď musí začínat [OFFLINE SIMULACE]", simResult.answer.startsWith("[OFFLINE SIMULACE]"))
+        assertTrue("Odpověď musí začínat [POHOTOVOSTNÍ REŽIM]", simResult.answer.startsWith("[POHOTOVOSTNÍ REŽIM]"))
         assertTrue("Diagnostika musí indikovat otevřený jistič", simResult.diagnosticMessage.contains("Circuit Breaker OPEN"))
     }
 
@@ -215,14 +215,14 @@ class AkgeCsrAndResilienceTest {
         assertEquals(64, zk.commitmentHash.length)
         assertEquals(zk.commitmentHash, pon.commitmentHash)
 
-        // 3. HTTP 429 Failover -> Circuit Breaker OPEN -> [OFFLINE SIMULACE]
+        // 3. HTTP 429 Failover -> Circuit Breaker OPEN -> [POHOTOVOSTNÍ REŽIM]
         com.example.api.OmnisSemanticCache.clear()
         com.example.gateway.OmnisCircuitBreaker.reportFailure(429, "Quota exceeded")
         val offlineRes = com.example.api.OmnisGeminiClient.synthesize(
             query = nis2Query,
             domain = "ECON"
         )
-        assertTrue(offlineRes.answer.startsWith("[OFFLINE SIMULACE]"))
+        assertTrue(offlineRes.answer.startsWith("[POHOTOVOSTNÍ REŽIM]"))
     }
 
     @Test

@@ -36,7 +36,7 @@
       "code": "ECO",
       "name": "Ecological & Energy",
       "baseline_weight": 0.58,
-      "primary_invariant": "Eco-mode local deterministic synthesis, WAL size bounds (max_slot_wal_keep_size=2GB)",
+      "primary_invariant": "Server cascade ECO compression f(sigma) via gemini-3.5-flash & WAL size bounds (max_slot_wal_keep_size=2GB)",
       "compliance_mapping": ["Green Software Foundation SCI"]
     },
     {
@@ -50,14 +50,14 @@
       "code": "SEC",
       "name": "Zero-Trust Security",
       "baseline_weight": 0.92,
-      "primary_invariant": "SQLCipher AES-256, Android Keystore, RLS, append-only ZK SHA-256 ledger",
+      "primary_invariant": "Zero-Secret APK, Server Vault AES-GCM (VAULT_MASTER_KEY), SQLCipher AES-256, Android Keystore, RLS, append-only ZK SHA-256 ledger",
       "compliance_mapping": ["NIST SP 800-207", "OWASP MASVS L2", "ISO/IEC 27001"]
     },
     {
       "code": "PHYS",
       "name": "Physical Hardware & Edge Telemetry",
       "baseline_weight": 0.80,
-      "primary_invariant": "HybridInferenceOrchestrator (>= 4 GB RAM gate, 1500 ms latency budget)",
+      "primary_invariant": "HybridInferenceOrchestrator (>= 4 GB RAM gate, 1500 ms latency budget, zero-permission Photo Picker)",
       "compliance_mapping": ["Android Compatibility Definition"]
     },
     {
@@ -73,6 +73,62 @@
       "extensions": ["vector", "age", "pgcrypto"],
       "graph_name": "omnis_causal_graph",
       "tables": [
+        {
+          "name": "public.users",
+          "purpose": "RBAC identity, approval workflow & Google Identity linkage"
+        },
+        {
+          "name": "public.user_profiles",
+          "purpose": "Remote user preferences, priority profiles and custom presets"
+        },
+        {
+          "name": "public.conversations",
+          "purpose": "Authenticated thread containers per user"
+        },
+        {
+          "name": "public.impact_matrix_metrics",
+          "purpose": "Per-message 8D domain metric breakdown"
+        },
+        {
+          "name": "public.vector_memories",
+          "purpose": "Conversational 64D semantic memory entries"
+        },
+        {
+          "name": "public.omnis_syntheses",
+          "purpose": "5-phase cognitive syntheses store"
+        },
+        {
+          "name": "public.impact_matrices",
+          "purpose": "8D Octagon scores & adversarial vulnerabilities"
+        },
+        {
+          "name": "public.risk_forensics",
+          "purpose": "Prospective T+N risk vectors & index"
+        },
+        {
+          "name": "public.omnis_messages",
+          "purpose": "Mobile gateway synchronized message stream"
+        },
+        {
+          "name": "public.omnis_memory_records",
+          "purpose": "Mobile gateway synchronized 64D memory records"
+        },
+        {
+          "name": "public.omnis_telemetry",
+          "purpose": "Client/server structured operational telemetry"
+        },
+        {
+          "name": "public.omnis_sync_outbox_receipts",
+          "purpose": "Idempotency receipt ledger for client outbox batches"
+        },
+        {
+          "name": "public.audit_logs",
+          "purpose": "Admin approval, Vault rotation & RBAC audit log"
+        },
+        {
+          "name": "public.knowledge_nodes",
+          "purpose": "Synthesized AKGE-8D learned knowledge fragments"
+        },
         {
           "name": "public.rag_memory_64d",
           "index": "ix_rag_memory_64d_hnsw_cosine (HNSW vector_cosine_ops m=16 ef_construction=128)",
@@ -118,11 +174,28 @@
         {
           "name": "public.retraction_watch_blacklist",
           "gate_binding": "Gate G5 Retraction & Integrity"
+        },
+        {
+          "name": "public.secret_vault",
+          "encryption": "Envelope AES-GCM via VAULT_MASTER_KEY (Zero-Secret Client)"
+        },
+        {
+          "name": "public.runtime_config",
+          "purpose": "Pre-auth client_gate, feature_flags, quotas, cascade_routing, endpoint_map"
+        },
+        {
+          "name": "public.model_registry",
+          "purpose": "Server-governed LLM model catalog and RBAC capability routing"
+        },
+        {
+          "name": "public.prompt_policies",
+          "purpose": "Versioned system prompts, 8D personas and Vision/Legal OCR policies"
         }
       ],
       "roles": ["omnis_app_rw", "omnis_audit_append", "omnis_sync_repl"]
     },
     "android_edge": {
+      "client_posture": "Strict Online-Only Zero-Secret Thin Client (no LLM or sync keys stored on device)",
       "database": "omnis_local_db",
       "room_version": 19,
       "encryption": "SQLCipher AES-256-CBC via Android Keystore",

@@ -740,7 +740,7 @@ class GeminiCognitiveService:
                 f"### 🔑 Stav klíčů v serverovém fondu:\n{pool_status_md}\n\n"
                 "### 🛠️ Jak okamžitě obnovit funkčnost:\n"
                 "1. **Zkontrolovat kvótu a fakturaci:** V konzoli poskytovatele API zkontrolujte stav účtu a kredit.\n"
-                "2. **Záložní klíč v konfiguraci `.env`:** Přidejte platný API klíč v konfiguraci `.env` jako `GEMINI_API_KEY`, `GEMINI_API_KEY2` nebo `GEMINI_API_KEY3`."
+                "2. **Server Vault nebo záložní klíč v `.env`:** Aktivujte záložní klíč v Admin Hub -> Server Vault (`POST /api/v1/admin/vault/keys`) nebo v `.env` na serveru jako `GEMINI_API_KEY`, `GEMINI_API_KEY_2`, `GEMINI_API_KEY_3`."
             )
             cognitive_reason = "Všechny klíče ve fondu vyčerpány (402 Prepayment credits depleted)."
         elif "429" in err_lower or "quota" in err_lower or "exhausted" in err_lower:
@@ -752,12 +752,12 @@ class GeminiCognitiveService:
             )
             cognitive_reason = "Dočasné překročení rychlostní kvóty (429 Rate Limit)."
         elif not self.api_key:
-            status_title = "Chybějící konfigurace GEMINI_API_KEY"
+            status_title = "Chybějící aktivní klíč v Server Vaultu / .env"
             diagnostic_explanation = (
-                "⚠️ **Upozornění:** Model Gemini není v tomto prostředí aktivní (chybí `GEMINI_API_KEY`).\n\n"
-                "Vložte svůj API klíč do konfigurace `.env` jako proměnnou `GEMINI_API_KEY` (případně `GEMINI_API_KEY2`, `GEMINI_API_KEY3`)."
+                "⚠️ **Upozornění:** Model Gemini není v tomto prostředí aktivní (chybí aktivní klíč v Server Vaultu i `.env`).\n\n"
+                "Přidejte klíč v Admin Hub -> Server Vault (`POST /api/v1/admin/vault/keys`), případně jej nastavte na serveru v `.env` jako `GEMINI_API_KEY`, `GEMINI_API_KEY_2`, `GEMINI_API_KEY_3`."
             )
-            cognitive_reason = "Absence klíčů v konfiguraci .env."
+            cognitive_reason = "Absence aktivních klíčů v Server Vaultu a konfiguraci .env."
         else:
             status_title = "Dočasná nedostupnost kognitivního jádra"
             diagnostic_explanation = (
@@ -781,8 +781,8 @@ class GeminiCognitiveService:
         )
 
         follow_ups = [
-            "Jak zkontrolovat stav kvóty Gemini API?",
-            "Jak nastavit záložní API klíč v konfiguraci .env?",
+            "Jak přidat nebo rotovat klíč v Admin Server Vaultu?",
+            "Jak zkontrolovat stav kvóty a slotů na backendu?",
             "Ověřit stav připojení k databázi PostgreSQL 17?"
         ]
 
@@ -972,7 +972,7 @@ class GeminiCognitiveService:
                 "Nedostupnost dálkového LLM koordinátoru",
                 "Spoléhání na statické nouzové hodnoty matice"
             ]
-            critic_summary = "Vzhledem k offline režimu byla aktivována deterministická pravidla pro analýzu slabin."
+            critic_summary = "Vzhledem k dočasné nedostupnosti vzdáleného LLM oponenta byla aktivována deterministická kontrolní pravidla pro analýzu slabin."
             return vulnerabilities, critic_summary, 0.42, flagged_issues
 
         opponent_prompt = (

@@ -252,14 +252,14 @@ private fun FullModulesManualSection(userRole: UserRole) {
             color = OmnisCyan,
             summary = "Primární rozhraní kognitivní interakce s Dual-Gate ochranou vstupu i výstupu a sekvenční vrstvou Gatekeeper G1–G6.",
             details = if (userRole == UserRole.ADMIN_OPERATOR) listOf(
-                "Sémantická Brána & Dual-Gate G1–G6: Kontroluje vstupní dotaz i vygenerovanou odpověď, povyšuje nejasné prompty na standard [Doména] + [Akce] + [Kritérium] a při nedostupnosti sítě přepíná na lokální fallback.",
+                "Sémantická Brána & Dual-Gate G1–G6: Kontroluje vstupní dotaz i vygenerovanou odpověď přes Zero-Secret proxy (/api/v1/inference/*), povyšuje nejasné prompty na standard [Doména] + [Akce] + [Kritérium] a při výpadku aktivuje pohotovostní režim jističe.",
                 "Gatekeeper G1–G6 před Maticí Dopadů: Postupně validuje a sanitizuje data přes všech 6 bran (G1–G6), každou operaci zaznamenává do auditního systému a při NaN, Inf nebo nulovém vektoru řetězec přeruší výjimkou GatekeeperChainException.",
-                "Multimodální Photo Picker, OCR & STT: Bezpečný výběr médií přes Android Photo Picker (bez širokých oprávnění úložiště), OCR dokumentů a hlasové diktování.",
-                "Stavový Banner & Autorizace: ChatStatusBanner zobrazuje přesný cooldown při HTTP 429 (5–300 s); admin může v kontextu autorizovat pozastavené záznamy."
+                "Multimodální Photo Picker, Server OCR & STT: Bezpečný výběr médií přes Android Photo Picker (bez širokých oprávnění úložiště), serverové OCR (/api/v1/inference/vision-ocr) a hlasové diktování.",
+                "Stavový Banner & Autorizace: ChatStatusBanner zobrazuje přesný cooldown při HTTP 429 (5–300 s); admin může spravovat klíče v Server Vaultu a autorizovat pozastavené záznamy."
             ) else listOf(
                 "Sémantický Chat & Dual-Gate: Zadávejte strukturované dotazy podle vzoru [Doména] + [Akce] + [Kritérium]; vstup i výstup hlídá štít Gatekeeper G1–G6.",
-                "Photo Picker, OCR & Hlas: Obrázky vybíráte bezpečně přes systémový Photo Picker bez udělování oprávnění ke všem souborům, k dispozici je i kamera a diktování.",
-                "Stav Sítě & Degraded Režim: Při přetížení (HTTP 429) zobrazí horní banner dobu čekání a automaticky aktivuje bezpečnou offline záložní větev."
+                "Photo Picker, Server OCR & Hlas: Obrázky vybíráte bezpečně přes systémový Photo Picker bez udělování oprávnění ke všem souborům; rozpoznání textu i extrakci dokumentů zpracovává šifrovaná serverová brána.",
+                "Stav Sítě & Pohotovostní Režim: O.M.N.I.S. běží výhradně online; při přetížení (HTTP 429) zobrazí horní banner dobu čekání a přepne jistič do pohotovostního režimu do obnovy spojení."
             )
         )
 
@@ -289,14 +289,14 @@ private fun FullModulesManualSection(userRole: UserRole) {
             )
 
             ExpandableManualModule(
-                title = "4. Admin Hub & 8D Tenzorová Matice",
+                title = "4. Admin Hub, Server Vault & 8D Tenzorová Matice",
                 icon = Icons.Default.SettingsSuggest,
                 color = OmnisAmber,
-                summary = "Centrální řízení stability kognitivního systému a orchestrace 8 dimenzí dopadu chráněná branami G1–G6.",
+                summary = "Centrální řízení Zero-Secret Server Vaultu, vzdálené konfigurace a stability 8D matice dopadu chráněné branami G1–G6.",
                 details = listOf(
-                    "8D Matice Dopadu: Řízení vah dimenzí SYS, ECON, PSYCH, ECO, LAW, SEC, PHYS, SOC po průchodu vrstvou Gatekeeper G1–G6.",
-                    "Krizové Řízení: Výpočet koherence, kauzální simulace do(X) a predikce nestability ekosystému v reálném čase.",
-                    "Orchestrace Tenzorů: Úprava váhových vektorů a kontrola integrity lokální DB vs. PostgreSQL 17 / ElectricSQL."
+                    "Server Vault & Remote Config: Šifrovaná správa API klíčů v PostgreSQL 17 (secret_vault, AES-256-GCM s VAULT_MASTER_KEY), živá rotace, ping testování a správa model_registry, prompt_policies a runtime_config bez jakýchkoli klíčů v APK.",
+                    "8D Matice Dopadu: Řízení vah dimenzí SYS, ECON, PSYCH, ECO, LAW, SEC, PHYS, SOC po průchodu vrstvou Gatekeeper G1–G6 a kauzální simulace do(X) v reálném čase.",
+                    "Orchestrace Tenzorů: Úprava váhových vektorů a kontrola integrity klientské SQLCipher mezipaměti vs. PostgreSQL 17 / ElectricSQL 1.8.1."
                 )
             )
 
@@ -332,7 +332,7 @@ private fun FullModulesManualSection(userRole: UserRole) {
                 details = listOf(
                     "Auditní Logy & ZK Ledger: Neodstranitelný SHA-256 řetězec všech operací Gatekeeper G1–G6, výjimek GatekeeperChainException a zásahů operátora.",
                     "Metriky Latence: Trasování délky odezvy sítě, inferenčního času modelu a databázových operací.",
-                    "Spotřeba Tokenů: Monitorování přidělených kvót a přepínání kaskády lokální/free providerů."
+                    "Spotřeba Tokenů: Monitorování přidělených kvót rolí a automatické přepínání serverové kaskády (Gemini, Groq, OpenRouter, Gemma 4 local) ze šifrovaného Server Vaultu."
                 )
             )
         }
@@ -411,8 +411,12 @@ private fun FaqAndTooltipsSection(userRole: UserRole) {
                 answer = "Zadávejte konkrétní technické výrazy místo vágních dotazů. Využívejte nápovědu PromptGuideTooltip nad textovým polem a v nastavení si ponechte sémantickou kontrolu zapnutou."
             )
             FaqItem(
+                question = "Jak funguje Zero-Secret APK a rotace klíčů v Server Vaultu?",
+                answer = "Aplikace neobsahuje žádné API klíče v APK ani BuildConfig. Klíče jsou uloženy výhradně v šifrované tabulce secret_vault (AES-256-GCM / VAULT_MASTER_KEY) v PostgreSQL 17 na OCI serveru. V Admin Hubu můžete klíče přidávat, testovat i živě rotovat bez vydání nové verze APK."
+            )
+            FaqItem(
                 question = "Jak bezpečně resetovat jistič systému (Circuit Breaker) a co znamená HTTP 429 cooldown?",
-                answer = "Při přetížení LLM providera (HTTP 429) jistič automaticky respektuje hlavičku Retry-After v rozsahu 5–300 s, zobrazí v chatu ChatStatusBanner a přepne do bezpečného režimu. Po uplynutí cooldownu přejde do stavu HALF-OPEN, nebo jej operátor může po kontrole Telemetrie ručně resetovat v horní liště či Admin Hubu."
+                answer = "Při přetížení LLM providera (HTTP 429) jistič automaticky respektuje hlavičku Retry-After v rozsahu 5–300 s, zobrazí v chatu ChatStatusBanner a přepne do pohotovostního režimu (Standby). Po uplynutí cooldownu přejde do stavu HALF-OPEN, nebo jej operátor může po kontrole Telemetrie či Server Vaultu ručně resetovat v horní liště či Admin Hubu."
             )
             FaqItem(
                 question = "Kdy použít Dev Prompt Lab?",
@@ -436,7 +440,7 @@ private fun FaqAndTooltipsSection(userRole: UserRole) {
 
         FaqItem(
             question = "Jak jsou ukládána data v aplikaci?",
-            answer = "Data jsou lokálně šifrována v databázi Room v19 pomocí SQLCipher (AES-256-CBC) s klíčem v Android Keystore, včetně 64D vektorů (omnis_local_vectors_64d) a transakčního outboxu (omnis_sync_outbox) synchronizovaného s PostgreSQL 17 / ElectricSQL 1.8.1."
+            answer = "Primárním zdrojem pravdy je serverová databáze PostgreSQL 17 (pgvector + Apache AGE) na OCI. V zařízení jsou data chráněna jako šifrovaná mezipaměť Room v19 s SQLCipher (AES-256-CBC) a klíčem v Android Keystore včetně 64D vektorů a outboxu synchronizovaného přes ElectricSQL 1.8.1."
         )
     }
 }

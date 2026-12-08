@@ -958,13 +958,13 @@ fun SettingsView(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "O.M.N.I.S. AKGE-8D v4.5",
+                    text = "O.M.N.I.S. AKGE-8D v4.5.0-GA",
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp
                 )
                 Text(
-                    text = if (isEnglish) "Engine: Agentic Knowledge Graph & Invariant Inference Engine 8D" else "Jádro: Agentní znalostní graf a invariantní inferenční engine 8D",
+                    text = if (isEnglish) "Engine: Online-Only Zero-Secret Client • PostgreSQL 17 Server Vault" else "Jádro: Online-Only Zero-Secret klient • PostgreSQL 17 Server Vault",
                     color = OmnisTextMuted,
                     fontSize = 11.sp
                 )

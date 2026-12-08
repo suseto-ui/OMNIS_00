@@ -31,7 +31,7 @@
       "subsystem": "Ontology",
       "vault_path": "_OMNIS_VAULT/01_EPISTEMIC_PLANE/entities_registry.json",
       "status": "ACTIVE",
-      "integrity_hash": "553e0e323efbe0431134e7f4f008d16955276b7a42de168b44074d08909145e0"
+      "integrity_hash": "cff937b3bdf5ee05c1f0a5a98a1a9762729978f40d257c6e69fe2bf8c96b6b13"
     },
     {
       "node_id": "NODE-SYN-001",
@@ -55,7 +55,7 @@
       "subsystem": "Defect",
       "vault_path": "_OMNIS_VAULT/04_AUDIT_AND_REMEDIATION/defect_registry.md",
       "status": "RESOLVED",
-      "integrity_hash": "57518fa47c46b5627a476013afc4ca89fda00d8b412acf04dda579df1312908f"
+      "integrity_hash": "743ef1fa985db175482abd5e7c59c05e0f47751b9eb26899792662d2675672f6"
     },
     {
       "node_id": "FIX-001",
@@ -63,7 +63,7 @@
       "subsystem": "Blueprint",
       "vault_path": "_OMNIS_VAULT/04_AUDIT_AND_REMEDIATION/remediation_blueprints.md",
       "status": "DEFINITIVE_LOCKED",
-      "integrity_hash": "4e77971953de108d195230aa111a81ce38fbbac60a84ecc094156fa3c1ba759a"
+      "integrity_hash": "f96ccd3b444474ab22bcba4fff4e294e19768563c5d50ed961cf1816ff20e627"
     },
     {
       "node_id": "IMP-001",
@@ -71,7 +71,7 @@
       "subsystem": "Matrix",
       "vault_path": "_OMNIS_VAULT/04_AUDIT_AND_REMEDIATION/impact_verifications.md",
       "status": "VERIFIED",
-      "integrity_hash": "b924e1db2535ac35cd46aa36726af601e6eec377729068a4001065ddef3a8d55"
+      "integrity_hash": "ab99cc760516eb554b6da4a5c73f92f5134e980992305e18ce2b49e5795cac2f"
     },
     {
       "node_id": "STEP-001",
@@ -79,7 +79,7 @@
       "subsystem": "Execution",
       "vault_path": "_OMNIS_VAULT/04_AUDIT_AND_REMEDIATION/execution_roadmap.md",
       "status": "VERIFIED_READY",
-      "integrity_hash": "f236ce7713b7e38742afb5722f0739cb24d38f373b1255323ccd5f0040099baa"
+      "integrity_hash": "eb636b80d2b28f2d87aa143ce9278f9799dc3bb74af46a4204ddbbcb928b3643"
     }
   ],
   "edges": [

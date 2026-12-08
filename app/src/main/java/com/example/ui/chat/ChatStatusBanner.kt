@@ -132,14 +132,14 @@ fun ChatStatusBanner(
     if (isDegradedActive) {
         val headerTitle = when {
             breakerTelemetry.isDegraded -> if (isEnglish) {
-                "Deterministic fallback active (${breakerTelemetry.state.name})"
+                "Server proxy standby (${breakerTelemetry.state.name})"
             } else {
-                "Deterministický záložní režim (${breakerTelemetry.state.name})"
+                "Pohotovostní režim proxy (${breakerTelemetry.state.name})"
             }
             else -> if (isEnglish) {
-                "Local fallback mode active"
+                "Server cascade paused — standby active"
             } else {
-                "Záložní lokální režim aktivní"
+                "Serverová kaskáda pozastavena — pohotovostní režim"
             }
         }
 
@@ -196,9 +196,9 @@ fun ChatStatusBanner(
                         )
                         Text(
                             text = if (isEnglish)
-                                "O.M.N.I.S. Assistant (Local fallback active)"
+                                "O.M.N.I.S. Assistant (Standby — reconnecting)"
                             else
-                                "Asistent O.M.N.I.S. (Záložní lokální režim)",
+                                "Asistent O.M.N.I.S. (Pohotovostní režim)",
                             color = OmnisStyleSheet.Colors.WarningAmber,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
@@ -458,34 +458,34 @@ private fun formatErrorMessage(rawError: String, isEnglish: Boolean): String {
         rawError.contains("402") || rawError.contains("prepayment credits are depleted") || rawError.contains("billing") -> {
             if (isEnglish) {
                 "ERROR: API prepayment credits depleted (HTTP 402).\n" +
-                "Provider quota or prepaid balance is exhausted.\n" +
-                "The app continues safely in deterministic offline mode."
+                "Provider quota or prepaid balance on the server vault slot is exhausted.\n" +
+                "Circuit breaker standby is active until another Server Vault key is activated."
             } else {
                 "CHYBA: Vyčerpaný kredit poskytovatele API (HTTP 402).\n" +
-                "Na připojeném API účtu byl vyčerpán předplacený kredit nebo limit.\n" +
-                "Aplikace běží bezpečně v lokálním offline režimu."
+                "Na serverovém slotu byl vyčerpán předplacený kredit nebo limit.\n" +
+                "Jistič je v pohotovostním režimu, než aktivujete jiný klíč v Server Vaultu."
             }
         }
         rawError.contains("429") || rawError.contains("quota") || rawError.contains("rate limit") -> {
             if (isEnglish) {
                 "ERROR: Request rate limit exceeded (HTTP 429).\n" +
-                "API quota was temporarily reached.\n" +
-                "The app continues safely in deterministic offline mode."
+                "Server provider quota was temporarily reached.\n" +
+                "Circuit breaker standby is active during automatic cooldown."
             } else {
                 "CHYBA: Překročen limit požadavků (HTTP 429).\n" +
-                "Dočasně byl překročen limit API požadavků.\n" +
-                "Aplikace běží bezpečně v lokálním offline režimu."
+                "Dočasně byl překročen limit serverové kaskády.\n" +
+                "Jistič je v pohotovostním režimu po dobu automatického cooldownu."
             }
         }
         rawError.contains("400") || rawError.contains("invalid key") || rawError.contains("API key not valid") -> {
             if (isEnglish) {
                 "ERROR: Invalid provider API key on server (HTTP 400/403).\n" +
                 "Please rotate the key in Admin Hub -> Server Vault.\n" +
-                "The app continues safely in deterministic fallback mode."
+                "Circuit breaker standby is active until the server slot is updated."
             } else {
                 "CHYBA: Neplatný API klíč poskytovatele na serveru (HTTP 400/403).\n" +
                 "Rotujte prosím klíč v Admin Hubu -> Server Vault.\n" +
-                "Aplikace běží bezpečně v deterministickém záložním režimu."
+                "Jistič zůstává v pohotovostním režimu do aktualizace klíče na serveru."
             }
         }
         else -> rawError

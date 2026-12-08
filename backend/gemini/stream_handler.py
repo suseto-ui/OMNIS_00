@@ -60,7 +60,7 @@ async def sse_chunk_multiplexer(
 
 class StreamHandler:
     """
-    Obsluha streamovacích toků pro Gemini a offline simulaci.
+    Obsluha streamovacích toků pro LLM kaskádu a pohotovostní běh.
     """
 
     @classmethod
@@ -71,7 +71,7 @@ class StreamHandler:
         delay_sec: float = 0.015,
     ) -> AsyncGenerator[str, None]:
         """
-        Simuluje plynulý tokenový stream pro offline režim nebo záložní běh.
+        Simuluje plynulý tokenový stream pro pohotovostní nebo záložní běh.
         """
         words = full_text.split(" ")
         for i in range(0, len(words), chunk_size):

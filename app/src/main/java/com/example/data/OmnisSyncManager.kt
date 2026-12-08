@@ -17,8 +17,8 @@ import org.json.JSONObject
 import java.util.UUID
 
 /**
- * Centrální synchronizační manažer pro obousměrnou synchronizaci konverzací (Room DB <-> Backend API).
- * Zajišťuje plnou podporu offline režimu a automatické sloučení stavů při obnovení připojení.
+ * Centrální synchronizační manažer pro synchronizaci konverzací (SQLCipher mezipaměť <-> PostgreSQL 17 Backend API).
+ * Řídí transakční outbox a bezpečné sloučení stavů při dočasném výpadku nebo obnovení online spojení.
  */
 object OmnisSyncManager {
     private const val TAG = "OmnisSyncManager"

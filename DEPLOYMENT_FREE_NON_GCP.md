@@ -1,25 +1,25 @@
-# OMNIS by Suseto (O.M.N.I.S. APEX v4.5) — Zero-Cost ($0/měsíc) Deployment & Operator Manual
+# OMNIS by Suseto (O.M.N.I.S. APEX v4.5.0-GA) — Zero-Cost ($0/měsíc) OCI & Server Vault Manual
 
-Tento manuál obsahuje všechny kroky vyžadující lidskou interakci (registrace bezplatných účtů, generování kryptografických klíčů, nastavení firewallu a vložení tajných klíčů do GitHub Secrets), které AI agent nemůže provést autonomně. Všechny názvy služeb, proměnných prostředí, endpointů a CI secrets jsou ověřeny proti aktuálnímu kódu repozitáře.
+Tento manuál obsahuje kompletní postup pro prvotní i idempotentní aktualizované nasazení na **Oracle Cloud Always Free (OCI)**, nastavení bezplatné domény, generování kryptografických klíčů včetně šifrovaného **Server Vaultu** (`VAULT_MASTER_KEY`) a konfiguraci CI/CD. Všechny názvy služeb, proměnných prostředí, tříd, endpointů i skriptů jsou ověřeny proti aktuálnímu kódu verze `4.5.0-GA`.
 
 ---
 
 ## Přehled architektury, stavu přechodu a nulových nákladů ($0/měsíc)
 
-| Vrstva systému | Původní placená služba | Nová bezplatná alternativa ($0/měsíc) | Stav v kódu & odkaz |
+| Vrstva systému | Původní služba | Produkční $0/měsíc architektura (`v4.5.0-GA`) | Stav v kódu & odkaz |
 | :--- | :--- | :--- | :--- |
-| **Cloud Server & DB** | Původní cloudová spravovaná DB | **Oracle Cloud Always Free ARM Ampere A1** (2 OCPU, 12 GB RAM, 100–200 GB disk) + **PostgreSQL 17 (`pgvector` + `Apache AGE` + `pgcrypto`)** | **100% připraveno** (`docker-compose.yml` služba `db`, sjednocený `backend/main.py`) · [oracle.com/europe/cloud/free](https://www.oracle.com/europe/cloud/free/) |
-| **Realtime Sync** | Původní proprietární NoSQL sync | **ElectricSQL 1.8.1** (self-hosted nad PostgreSQL WAL) + **Room v19 SQLCipher AES-256** | **100% připraveno** (`omnis_electric` + `omnis_sync_outbox`) · [electric-sql.com](https://electric-sql.com/) |
-| **Doména & HTTPS** | Spravovaný Load Balancer | **DuckDNS** (zdarma subdoména) + **Caddy 2** (automatický Let's Encrypt TLS přes HTTP-01/TLS-ALPN-01) | **100% připraveno** (`Caddyfile` s výchozím `omnis.duckdns.org` přepsatelným přes `DOMAIN_NAME`) · [duckdns.org](https://www.duckdns.org/) |
-| **Serverová LLM Kaskáda** | Placené cloudové LLM API | **Ollama (`gemma4:e4b`)** -> **GroqCloud Free Tier** -> **Gemini API Free Tier** -> **OpenRouter `:free`** | **100% připraveno** (`backend/app/llm_cascade.py`) · [aistudio.google.com/apikey](https://aistudio.google.com/apikey) / [console.groq.com](https://console.groq.com/) / [openrouter.ai](https://openrouter.ai/) |
-| **Android Client Auth & URL** | Cloudové mobilní auth SDK | **Přímé přihlášení proti OMNIS backendu** (`POST /api/auth/login` a `POST /api/auth/register`) + **Sovereign server přes `-POMNIS_BACKEND_URL`** | **100% připraveno** (`app/build.gradle.kts`, `UserAuthService.kt`, Room Outbox -> PostgreSQL 17 Gateway) |
+| **Cloud Server & DB** | Spravovaná cloudová DB | **Oracle Cloud Always Free ARM Ampere A1** (2 OCPU, 12 GB RAM, 100–200 GB disk) + **PostgreSQL 17 (`pgvector` + `Apache AGE` + `pgcrypto`)** | **100% připraveno** (`docker-compose.yml` služba `db`, sjednocený `backend/main.py`) · [oracle.com/europe/cloud/free](https://www.oracle.com/europe/cloud/free/) |
+| **Realtime Sync** | Proprietární NoSQL sync | **ElectricSQL 1.8.1** (self-hosted nad PostgreSQL WAL) + **Room v19 SQLCipher AES-256 Cache/Outbox** | **100% připraveno** (`omnis_electric` + `omnis_sync_outbox`) · [electric-sql.com](https://electric-sql.com/) |
+| **Doména & HTTPS** | Spravovaný Load Balancer | **DuckDNS** (zdarma subdoména) + **Caddy 2** (automatický Let's Encrypt TLS) | **100% připraveno** (`Caddyfile` s výchozím `omnisbysuseto.duckdns.org` přepsatelným přes `DOMAIN_NAME`) · [duckdns.org](https://www.duckdns.org/) |
+| **Server Vault & LLM Kaskáda** | Lokální klíče v klientovi / placené API | **Zero-Secret APK + PostgreSQL `secret_vault`** (`VAULT_MASTER_KEY` AES-GCM) -> **Ollama (`gemma4:e4b`) -> Groq -> Gemini -> OpenRouter** | **100% připraveno** (`backend/vault_config_service.py`, `backend/app/llm_cascade.py`) |
+| **Android Client Auth & Proxy** | Lokální SDK klíče | **Pre-Auth Gate (`GET /api/v1/client-gate`) -> JWT / Google Sign-In (`POST /api/auth/login`, `/register`, `/google`) -> `GET /api/v1/config/bootstrap`** | **100% připraveno** (`app/build.gradle.kts`, `OmnisAuthService.kt`, `DynamicRuntimeConfigManager.kt`) |
 | **CI/CD & Analýza** | Cloud Build + placená analýza | **GitHub Actions** (`production-ci-cd.yml`, `deploy.yml`) + **SonarQube Cloud Free** | **100% připraveno** · [sonarcloud.io](https://sonarcloud.io/) |
 
 ---
 
 ## Krok 1: Vygenerování SSH klíčů na vašem lokálním počítači
 
-Před vytvořením virtuálního serveru si vygenerujte moderní `ed25519` SSH klíč, kterým se budete přihlašovat na server i přes GitHub Actions:
+Před vytvořením virtuálního serveru si vygenerujte moderní `ed25519` SSH klíč, kterým se budete přihlašovat na server i přes GitHub Actions / skripty nasazení:
 
 ```bash
 #!/usr/bin/env bash
@@ -59,7 +59,7 @@ cat "$HOME/.ssh/omnis_oci_ed25519.pub"
 
 ## Krok 3: Otevření portů 80 a 443 v Oracle Cloud VCN Firewallu
 
-Oracle Cloud blokuje HTTP (`80`) a HTTPS (`443`) na dvou úrovních — v cloudovém VCN Security Listu a uvnitř Ubuntu `iptables`. Porty `5432`, `3000` a `8000` z internetu neotvírejte (veškerý provoz jde bezpečně přes Caddy na `443`).
+Oracle Cloud blokuje HTTP (`80`) a HTTPS (`443`) na dvou úrovních — v cloudovém VCN Security Listu a uvnitř Ubuntu `iptables`. Porty `5432`, `3000` a `8000` z internetu neotvírejte (jsou v `docker-compose.yml` navázány pouze na `127.0.0.1` a veškerý veřejný provoz jde bezpečně přes Caddy na `443`).
 
 1. V detailu instance `omnis-apex-core-01` klikněte na odkaz u **Subnet** (např. `subnet-xxxxxxxx`).
 2. Klikněte na **Default Security List for vcn-xxxxxxxx** -> **Add Ingress Rules**.
@@ -76,23 +76,19 @@ Android zakazuje nešifrovaný HTTP provoz. Doména DuckDNS umožní kontejneru 
 
 1. Otevřete [https://www.duckdns.org/](https://www.duckdns.org/) a přihlaste se přes GitHub nebo Google účet.
 2. Zkopírujte svůj **token** z horní části stránky (`DUCKDNS_TOKEN`).
-3. Do pole **sub domain** zadejte unikátní název (např. `omnis-apex-core`) a klikněte **add domain** -> vznikne `omnisbysuseto.duckdns.org`.
+3. Do pole **sub domain** zadejte `omnisbysuseto` (nebo vlastní subdoménu) a klikněte **add domain** -> vznikne `omnisbysuseto.duckdns.org`.
 4. Do pole **current ip** vložte **Public IPv4 adresu** svého OCI serveru z Kroku 2 a klikněte **update ip**.
 
 ---
 
-## Krok 5: Získání bezplatných API klíčů pro LLM kaskádu ($0)
+## Krok 5: Získání bezplatných API klíčů pro Server Vault ($0)
 
-Zaregistrujte si bezplatné API klíče pro automatický multi-provider failover v `backend/app/llm_cascade.py`:
+Klíče se **nikdy nevkládají do mobilního APK**. Uloží se do `.env` na serveru (při prvním startu se automaticky naimportují do šifrované PostgreSQL tabulky `secret_vault`) nebo je lze kdykoli přidat či rotovat živě přímo v aplikaci v **Admin Hub -> Server Vault** (`POST /api/v1/admin/vault/keys`):
 
-1. **GroqCloud (Tier 2 — ultra-rychlá inference zdarma):**
-   - [https://console.groq.com/keys](https://console.groq.com/keys) -> **Create API Key** -> uložte jako `GROQ_API_KEY`.
-2. **Gemini API (Tier 3 — volitelný Gemini Free Tier):**
-   - [https://aistudio.google.com/apikey](https://aistudio.google.com/apikey) -> **Create API key** -> uložte jako `GEMINI_API_KEY`.
-3. **OpenRouter (Tier 4 — záložní router `:free` modelů):**
-   - [https://openrouter.ai/settings/keys](https://openrouter.ai/settings/keys) -> **Create Key** -> uložte jako `OPENROUTER_API_KEY`.
-4. **Ollama (Tier 1 — volitelně 100% lokálně na serveru):**
-   - [https://ollama.com/](https://ollama.com/) (`ollama pull gemma4:e4b`). Pokud Ollama na serveru nepoběží, nastavte `LLM_PROVIDER_MODE=all` a router automaticky přepne na Groq / Gemini / OpenRouter.
+1. **GroqCloud (Tier 2 — ultra-rychlá inference zdarma):** [https://console.groq.com/keys](https://console.groq.com/keys) -> `GROQ_API_KEY`.
+2. **Gemini API (Tier 1/3 — podpora více klíčů pro automatickou rotaci):** [https://aistudio.google.com/apikey](https://aistudio.google.com/apikey) -> `GEMINI_API_KEY`, volitelně `GEMINI_API_KEY_2`, `GEMINI_API_KEY_3` (nebo čárkou oddělený seznam `GEMINI_API_KEYS`).
+3. **OpenRouter (Tier 4 — záložní router `:free` modelů):** [https://openrouter.ai/settings/keys](https://openrouter.ai/settings/keys) -> `OPENROUTER_API_KEY`.
+4. **Ollama (Tier 1 — volitelně lokálně na serveru):** [https://ollama.com/](https://ollama.com/) (`ollama pull gemma4:e4b`). Pokud Ollama na serveru nepoběží, nastavte `LLM_PROVIDER_MODE=all` a kaskáda plynule přepne na Gemini / Groq / OpenRouter.
 
 ---
 
@@ -141,9 +137,12 @@ git clone https://github.com/suseto-ui/OMNIS_00.git /opt/omnis
 
 ---
 
-## Krok 7: Konfigurace `.env` a spuštění stacku na serveru
+## Krok 7: Konfigurace `.env` a spuštění stacku (včetně `VAULT_MASTER_KEY`)
 
-Na OCI serveru v `/opt/omnis` vygenerujte `.env` podle proměnných vyžadovaných soubory `docker-compose.yml`, `backend/config.py` a `Caddyfile`:
+Na OCI serveru v `/opt/omnis` vygenerujte `.env` podle všech povinných proměnných z `docker-compose.yml`, `.env.example`, `backend/config.py` a `Caddyfile`:
+
+> [!CAUTION]
+> **Ochrana `VAULT_MASTER_KEY`:** Tento 64znakový hex klíč šifruje všechny záznamy v PostgreSQL tabulce `secret_vault`. Při opakované aktualizaci jej **nikdy nepřepisujte** novou náhodnou hodnotou (idempotentní skripty `deploy_oci_ps.ps1` i `deploy_oracle_cloud.sh` jej automaticky chrání a zachovávají).
 
 ```bash
 #!/usr/bin/env bash
@@ -157,10 +156,11 @@ PG_AUDIT_PW="$(openssl rand -hex 16)"
 PG_SYNC_PW="$(openssl rand -hex 16)"
 
 cat <<EOF > .env
-# === O.M.N.I.S. APEX v4.5 PRODUCTION ENVIRONMENT ($0 OSS) ===
+# === O.M.N.I.S. APEX v4.5.0-GA PRODUCTION ENVIRONMENT ($0 OSS) ===
 ENV=production
 USE_OSS_POSTGRES_SYNC=true
 REQUIRE_APP_CHECK=false
+AGE_GRAPH_NAME=omnis_causal_graph
 
 DOMAIN_NAME=omnisbysuseto.duckdns.org
 DUCKDNS_TOKEN=<VAS_DUCKDNS_TOKEN>
@@ -182,25 +182,34 @@ AUDIT_DATABASE_URL=postgresql+asyncpg://omnis_audit_append:${PG_AUDIT_PW}@db:543
 # ElectricSQL 1.8.1 Sync Engine
 ELECTRIC_URL=http://electric:3000
 ELECTRIC_INSECURE=false
+ELECTRIC_SECRET=$(openssl rand -hex 32)
 
-# Zero-Cost Multi-Provider LLM Cascade
+# Google Identity (volitelné pro POST /api/auth/google)
+GOOGLE_CLIENT_ID=
+
+# Zero-Cost Multi-Provider LLM Cascade (automaticky seedováno do Server Vaultu)
 LLM_PROVIDER_MODE=all
 GEMMA4_API_BASE_URL=http://host.docker.internal:11434/v1
 GEMMA4_MODEL_NAME=gemma4:e4b
 GROQ_API_KEY=<VAS_GROQ_API_KEY>
 GEMINI_API_KEY=<VAS_GEMINI_API_KEY>
+GEMINI_API_KEY_2=
+GEMINI_API_KEY_3=
+GEMINI_API_KEYS=
 OPENROUTER_API_KEY=<VAS_OPENROUTER_API_KEY>
 
-# Povinné produkční kryptografické klíče (ověřováno v backend/config.py)
+# Povinné produkční kryptografické klíče (včetně VAULT_MASTER_KEY pro Server Vault)
 SECRET_KEY=$(openssl rand -hex 32)
 AUDIT_HMAC_KEY=$(openssl rand -hex 32)
 OMNIS_SYNC_API_KEY=$(openssl rand -hex 24)
+OMNIS_ADMIN_SECRET_HASHES=
+VAULT_MASTER_KEY=$(openssl rand -hex 32)
 EOF
 
 chmod 600 .env
 ```
 
-*(Nahraďte `<VAS_DUCKDNS_TOKEN>` a API klíče svými skutečnými hodnotami.)*
+*(Nahraďte `<VAS_DUCKDNS_TOKEN>` a API klíče svými skutečnými hodnotami; volitelně vyplňte `GOOGLE_CLIENT_ID` a SHA-256 otisk admin kódu v `OMNIS_ADMIN_SECRET_HASHES`.)*
 
 Nastavte cron job pro udržování DuckDNS záznamu (každých 5 minut) a denní zálohování PostgreSQL 17:
 
@@ -219,35 +228,26 @@ chmod +x /opt/omnis/duckdns/duck.sh
 /opt/omnis/duckdns/duck.sh
 ```
 
-Spusťte sestavení a start všech 4 kontejnerů (`db`, `electric`, `backend`, `caddy`) a naplňte otevřené datové sady (Retraction Watch, CISA KEV/MITRE, OpenAlex):
+Spusťte sestavení všech 4 kontejnerů (`db`, `electric`, `backend`, `caddy`) a naplňte otevřené datové sady (Retraction Watch, CISA KEV/MITRE, OpenAlex):
 
 ```bash
 cd /opt/omnis
-chmod +x scripts/pre_deletion_gate.sh scripts/verify_cutover.sh
+chmod +x scripts/pre_deletion_gate.sh scripts/verify_cutover.sh scripts/deploy_oracle_cloud.sh
 ./scripts/pre_deletion_gate.sh
 
-docker compose up -d --build
-docker compose ps
-
-# Ověření rozšíření vector, age a pgcrypto v PostgreSQL 17 (služba 'db')
-docker compose exec db psql -U postgres -d omnis_db -c "SELECT extname, extversion FROM pg_extension;"
+# Idempotentní nasazení / aktualizace bez ztráty dat a bez přepsání Server Vault klíčů:
+./scripts/deploy_oracle_cloud.sh
 
 # Naplnění veřejných databází (Brána G5, kauzální hrany G3, 64D RAG rag_memory_64d)
 docker compose exec backend python3 /app/scripts/ingest_open_data.py
 ```
 
-Ověřte HTTPS endpointy přes vaši doménu:
+### Idempotentní aktualizace běžícího OCI serveru z Windows PowerShellu nebo Linuxu
+Při jakékoli budoucí aktualizaci kódu či databázového schématu na běžícím OCI serveru spusťte připravený idempotentní orchestrátor:
+- **Z Windows PowerShellu:** `pwsh -File scripts/deploy_oci_ps.ps1` (volitelně s `-SkipBackup`, `-BuildAndroid`, `-RollbackOnFail`)
+- **Přímo na OCI / z Linuxu:** `./scripts/deploy_oracle_cloud.sh`
 
-```bash
-curl -fsSL https://omnisbysuseto.duckdns.org/health
-curl -fsSL https://omnisbysuseto.duckdns.org/healthz
-curl -fsSL https://omnisbysuseto.duckdns.org/api/v1/health
-
-source /opt/omnis/.env
-OMNIS_BACKEND_URL="https://omnisbysuseto.duckdns.org" \
-OMNIS_SYNC_API_KEY="${OMNIS_SYNC_API_KEY}" \
-./scripts/verify_cutover.sh
-```
+Oba skripty před aktualizací automaticky pořídí zálohu PostgreSQL 17 (`pg_dump`), zachovají existující `VAULT_MASTER_KEY` a klíče v `secret_vault` (doplní pouze chybějící proměnné z `.env.example`), aktualizují nejprve databázi (`db`) a schéma (včetně zajištění idempotentních `CREATE TABLE IF NOT EXISTS` pro `secret_vault`, `runtime_config`, `model_registry`, `prompt_policies`), ověří paritu před/po aktualizaci a zkontrolují živé endpointy (`/healthz`, `/api/v1/client-gate`, `/api/health`) přes `scripts/verify_cutover.sh`.
 
 ---
 
@@ -275,11 +275,11 @@ V repozitáři na GitHubu otevřete **Settings -> Secrets and variables -> Actio
 
 ---
 
-## Krok 9: Propojení a kompilace Android klienta (Kotlin 2.0)
+## Krok 9: Propojení a kompilace Zero-Secret Android klienta (Kotlin 2.0)
 
-Soubor `app/build.gradle.kts` čte cílovou adresu serveru z Gradle property `-POMNIS_BACKEND_URL` nebo proměnné prostředí `OMNIS_BACKEND_URL` (nikoli z `local.properties`).
+Soubor `app/build.gradle.kts` čte cílovou adresu serveru z Gradle property `-POMNIS_BACKEND_URL` nebo proměnné prostředí `OMNIS_BACKEND_URL` (výchozí `https://omnisbysuseto.duckdns.org`; nikdy se nevkládají tajemství do `local.properties` ani do `BuildConfig`).
 
-Spusťte testy a sestavení APK/AAB nasměrované na váš nový server:
+Spusťte testy a sestavení APK/AAB nasměrované na váš server:
 
 ```bash
 gradle :app:testDebugUnitTest --no-daemon
@@ -287,8 +287,8 @@ gradle :app:assembleDebug -POMNIS_BACKEND_URL=https://omnisbysuseto.duckdns.org 
 gradle :app:bundleRelease -POMNIS_BACKEND_URL=https://omnisbysuseto.duckdns.org --no-daemon
 ```
 
-Hotový APK balíček najdete v `app/build/outputs/apk/debug/app-debug.apk`. Veřejná registrace (`POST /api/auth/register`) pro hlavní administrátorský e-mail `susetofu@gmail.com` je z bezpečnostních důvodů blokována (HTTP 403); běžní uživatelé se registrují a přihlašují přímo proti backendu přes `POST /api/auth/register` a `POST /api/auth/login`.
+Hotový APK balíček najdete v `app/build/outputs/apk/debug/app-debug.apk`. Veřejná registrace (`POST /api/auth/register`) pro hlavní administrátorský e-mail `susetofu@gmail.com` je z bezpečnostních důvodů blokována (HTTP 403); běžní uživatelé se registrují ke schválení nebo přihlašují přímo proti backendu přes `POST /api/auth/register`, `POST /api/auth/login` a Google Identity (`POST /api/auth/google`).
 
-### Stav suverénní architektury bez cloudových auth SDK
-- Serverový stack (`PostgreSQL 17 + ElectricSQL + FastAPI + Caddy`) i Android klient běží **100 % nezávisle na Firebase a externích mobilních auth SDK**.
-- Veškerá autentizace probíhá přímo přes OMNIS backend (`UserAuthService.kt`, `/api/auth/login`, `/api/auth/register`, `/api/user/profile`) pomocí OMNIS JWT a synchronizace zpráv i telemetrie míří přes `OmnisSyncRepository` a `OmnisBatchSyncWorker` na `BuildConfig.OMNIS_BACKEND_URL`.
+### Stav suverénní Zero-Secret architektury
+- Serverový stack (`PostgreSQL 17 + ElectricSQL + FastAPI + Caddy`) i Android klient běží **100 % nezávisle na externích proprietárních BaaS platformách**.
+- Veškerá autentizace probíhá přes OMNIS backend (`OmnisAuthService.kt`: `/api/auth/login`, `/api/auth/register`, `/api/auth/google`, `/api/user/profile`) pomocí OMNIS JWT, konfigurace a modely se po přihlášení načítají přes `DynamicRuntimeConfigManager` (`GET /api/v1/config/bootstrap`), a všechny AI/OCR proxy dotazy míří na backend bez jediného tajemství v APK. Administrátor může kdykoli živě přidat, otestovat nebo rotovat API klíče v **Admin Hub -> Server Vault** (`/api/v1/admin/vault/keys`).

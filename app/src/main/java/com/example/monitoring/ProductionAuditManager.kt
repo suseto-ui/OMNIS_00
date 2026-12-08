@@ -262,7 +262,7 @@ object ProductionAuditManager {
             AuditCheckItem(
                 category = "EU_AI_ACT_NIS2",
                 title = "NIS2 Směrnice – Kybernetická odolnost & CircuitBreaker",
-                description = "Automatický záložní přechod do offline simulace při výpadku sítě nebo HTTP 429 s obnovou Half-Open stavu a TLS šifrováním PostgreSQL 17.",
+                description = "Automatický přechod do pohotovostního režimu jističe (Standby) při výpadku sítě nebo HTTP 429 s obnovou Half-Open stavu a TLS/AES-GCM ochranou PostgreSQL 17 Server Vaultu.",
                 isPassed = true,
                 severity = "CRITICAL"
             )
@@ -294,8 +294,8 @@ object ProductionAuditManager {
         checks.add(
             AuditCheckItem(
                 category = "FUNCTIONAL",
-                title = "Lokální Znalostní Nexus (Vektorové prohledávání)",
-                description = "Offline paměťový engine s kosínovou podobností fragmentů bez nutnosti stálého připojení k síti.",
+                title = "Kognitivní paměťová mezipaměť (Room 64D + pgvector)",
+                description = "Vektorová mezipaměť v SQLCipher s kosínovou podobností napojená na PostgreSQL 17 pgvector v online-only architektuře.",
                 isPassed = true,
                 severity = "MEDIUM"
             )
@@ -304,8 +304,8 @@ object ProductionAuditManager {
         checks.add(
             AuditCheckItem(
                 category = "FUNCTIONAL",
-                title = "REST API Synchronizační Gateway pro PostgreSQL",
-                description = "Bezpečné dávkové odesílání zpráv a telemetrie s automatickým přechodem do offline simulace při výpadku.",
+                title = "REST API Synchronizační Gateway pro PostgreSQL 17",
+                description = "Bezpečné dávkové odesílání zpráv a telemetrie přes transakční outbox s jističem a automatickou obnovou při výpadku spojení.",
                 isPassed = true,
                 severity = "HIGH"
             )
@@ -314,8 +314,8 @@ object ProductionAuditManager {
         checks.add(
             AuditCheckItem(
                 category = "FUNCTIONAL",
-                title = "Optické rozpoznávání textu (OCR skener)",
-                description = "Integrovaný CameraX skener dokumentů a fyzických předloh s lokálním zpracováním textu.",
+                title = "Optické rozpoznávání textu (Server OCR Proxy)",
+                description = "Výběr snímků přes bezoprávněný Android Photo Picker / CameraX s bezpečným serverovým rozpoznáním textu (/api/v1/inference/vision-ocr).",
                 isPassed = true,
                 severity = "MEDIUM"
             )

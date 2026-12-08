@@ -53,7 +53,7 @@ fun OmnisSmartHelpDialog(
                 "How do I attach a file or photo?" to "In the bottom chat bar, tap '+' to attach documents (PDF, text, code) or the camera icon to select an image safely via Android Photo Picker.",
                 "How can I export a conversation?" to "Tap the three dots (⋮) in the top chat bar and choose Export to PDF or Markdown (.md).",
                 "How does O.M.N.I.S. protect my data and verify answers?" to "Before sending any query, O.M.N.I.S. automatically masks sensitive personal details and checks consistency across 8 key perspectives. Generated answers are also reviewed before display.",
-                "What happens if the server is busy (HTTP 429)?" to "If the AI service reaches a temporary rate limit, O.M.N.I.S. shows a clear notice banner in chat, waits for the recommended cooldown, and keeps local offline analysis available."
+                "What happens if the server is busy (HTTP 429)?" to "O.M.N.I.S. runs strictly online via the Server Vault cascade. If a provider hits HTTP 429 or a brief outage, the banner shows the cooldown timer, pauses retries in Circuit Breaker standby, and automatically switches to healthy server keys once available."
             )
         } else {
             listOf(
@@ -61,7 +61,7 @@ fun OmnisSmartHelpDialog(
                 "Jak přiložit dokument nebo obrázek?" to "Ve spodní liště chatu použijte tlačítko '+' pro přiložení souboru (PDF, text, poznámky) nebo ikonu fotoaparátu pro bezpečný výběr fotky přes systémový Android Photo Picker.",
                 "Jak uložit nebo sdílet konverzaci?" to "V horní liště chatu otevřete nabídku tří teček (⋮) a zvolte export do PDF nebo Markdownu (.md).",
                 "Jak O.M.N.I.S. chrání soukromí a ověřuje odpovědi?" to "Před odesláním dotazu aplikace automaticky zakrývá citlivé osobní údaje a vyhodnocuje téma z 8 klíčových úhlů pohledu. Každý výstup navíc prochází kontrolou spolehlivosti.",
-                "Co se stane při přetížení nebo výpadku sítě?" to "Pokud je server dočasně zaneprázdněný nebo nejste online, zobrazí se v chatu přehledný informační pruh a aplikace bezpečně přejde do lokálního záložního režimu."
+                "Co se stane při přetížení nebo výpadku sítě?" to "O.M.N.I.S. pracuje výhradně online přes serverovou kaskádu. Při přetížení (HTTP 429) nebo výpadku se zobrazí informační pruh s časovačem, aktivuje se pohotovostní režim jističe a server automaticky zkusí další aktivní klíč v Server Vaultu."
             )
         }
     }
@@ -75,13 +75,13 @@ fun OmnisSmartHelpDialog(
             listOf(
                 "How does 8-angle analysis work?" to "O.M.N.I.S. evaluates your topic across 8 practical perspectives (Systems, Economy, Psychology, Ecology, Law, Security, Physical limits, Society) so important trade-offs are never overlooked.",
                 "How do I get the clearest answers?" to "State your goal, key constraints (budget, deadline, location), and what decision you need to make. For everyday wording, keep Standard mode active in Settings.",
-                "Where is my history stored?" to "Your conversation history is stored encrypted on your device (Room + SQLCipher AES-256) and synchronized securely with your O.M.N.I.S. backend account when online."
+                "Where is my history stored?" to "Your conversation history is saved in your PostgreSQL 17 O.M.N.I.S. backend account and mirrored in an encrypted SQLCipher AES-256 cache on your device.",
             )
         } else {
             listOf(
                 "Jak funguje analýza z 8 úhlů pohledu?" to "O.M.N.I.S. posoudí vaše téma napříč 8 oblastmi (systém, finance, lidé, příroda, právo, bezpečnost, fyzické limity, společnost), aby vám neunikly důležité souvislosti.",
                 "Jak psát dotazy pro nejlepší výsledek?" to "Napište stručně svůj cíl, hlavní omezení (rozpočet, termín) a jaký výstup potřebujete. Pro běžnou srozumitelnou mluvu ponechte v Nastavení režim Běžný uživatel.",
-                "Kde se ukládají moje konverzace?" to "Historie zůstává bezpečně zašifrovaná přímo ve vašem telefonu (SQLCipher AES-256) a při připojení se synchronizuje s vaším účtem na serveru O.M.N.I.S."
+                "Kde se ukládají moje konverzace?" to "Historie je uložena na vašem účtu v serverové databázi PostgreSQL 17 a zároveň bezpečně zašifrována v lokální mezipaměti telefonu (SQLCipher AES-256)."
             )
         }
     }
@@ -225,9 +225,9 @@ fun OmnisSmartHelpDialog(
                                     HelpCard(
                                         title = if (isEnglish) "3. Attach documents & scan photos" else "3. Nahrávejte dokumenty a fotky",
                                         description = if (isEnglish) {
-                                            "Attach PDFs and text files or pick an image to extract text directly on your device with OCR preview."
+                                            "Attach PDFs and text files or pick a photo safely via Photo Picker to extract text through the authenticated O.M.N.I.S. Server OCR proxy."
                                         } else {
-                                            "Přiložte PDF nebo textové podklady, případně vyberte obrázek pro automatické rozpoznání textu (OCR) přímo v zařízení."
+                                            "Přiložte PDF nebo textové podklady, případně vyberte obrázek přes systémový Photo Picker pro bezpečné serverové rozpoznání textu (OCR proxy)."
                                         }
                                     )
                                 }
@@ -374,9 +374,9 @@ fun OmnisSmartHelpDialog(
                                     HelpCard(
                                         title = if (isEnglish) "🛡️ Privacy & Protection" else "🛡️ Soukromí a ochrana dat",
                                         description = if (isEnglish) {
-                                            "O.M.N.I.S. encrypts local records with Android KeyStore protection and enforces role-based access control across all sessions."
+                                            "O.M.N.I.S. uses a Zero-Secret APK (no LLM API keys stored on device), protects local cache with Android KeyStore + SQLCipher, and enforces role-based access control."
                                         } else {
-                                            "O.M.N.I.S. šifruje lokálně uloženou historii pomocí Android KeyStore a důsledně chrání osobní údaje i přístupová oprávnění."
+                                            "O.M.N.I.S. používá Zero-Secret APK bez lokálních API klíčů, chrání lokální mezipaměť pomocí Android KeyStore + SQLCipher a důsledně vymáhá přístupová oprávnění."
                                         }
                                     )
                                 }

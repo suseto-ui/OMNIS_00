@@ -13,13 +13,13 @@
 | **GDPR čl. 15 a 32** | SQLCipher AES-256-CBC, RLS `omnis.current_user_id`, PII redakce | `OmnisDatabase.kt`, `backend/db/init.sql`, `backend/security/sanitizer.py` |
 | **NIS2 čl. 21** | Neměnný SHA-256 `zk_audit_ledger`, least-privilege DB role | `backend/security/zk_ledger_service.py`, `backend/db/init.sql` |
 | **EU AI Act** | 6-bránový Refusal Ladder G1–G6, blokace Social Scoring, C2PA provenance | `backend/audit_router.py`, `backend/routers/inference.py`, `AiActTransparencyTest.kt` |
-| **NIST SP 800-207** | Zero-Trust ověření každého požadavku (`X-OMNIS-API-KEY` / JWT / RBAC) | `backend/security/gateway_guard.py`, `backend/auth_router.py` |
+| **NIST SP 800-207** | Zero-Trust ověření každého požadavku (JWT / RBAC / Server Vault `VAULT_MASTER_KEY`) | `backend/security/gateway_guard.py`, `backend/auth_router.py`, `backend/vault_config_service.py` |
 | **Google Play Policy** | Nulová nebezpečná oprávnění úložiště, Photo Picker, bez DCL (`.dex`/`.so`/`.jar`) | `HybridInferenceOrchestrator.kt`, `AndroidManifest.xml` |
 
 ## 3. FinOps & TCO Bilance ($0/měsíc Sovereign OSS vs Cloud)
-| Vrstva | Odpojené Cloud Služby | Cílová OSS Architektura | Měsíční Náklad (TCO) |
+| Vrstva | Odpojené Cloud Služby | Cílová OSS Architektura (`v4.5.0-GA`) | Měsíční Náklad (TCO) |
 |---|---|---|---|
-| **Relační + Vektorová DB** | Cloud SQL + Cloud Firestore | PostgreSQL 17 + `pgvector` HNSW 64D | **0 USD** (Self-hosted / OCI Always Free) |
+| **Relační + Vektorová DB + Vault** | Cloud SQL + Cloud Firestore + Secret Manager | PostgreSQL 17 + `pgvector` HNSW 64D + šifrovaný `secret_vault` | **0 USD** (Self-hosted / OCI Always Free) |
 | **Znalostní graf** | Externí Graph DB | Apache AGE (`omnis_causal_graph`) v témže PG17 | **0 USD** |
-| **Offline-First Sync** | Firestore Listeners + Cloud Functions | ElectricSQL 1.8.1 + Room Outbox (`omnis_sync_outbox`) | **0 USD** |
-| **LLM Inference** | Placené cloudové API bez fallbacku | Lokální Gemma 4 + Groq / Gemini / OpenRouter Free Tier kaskáda + Sovereign Gateway | **0 USD** (v rámci Free Tier limitů) |
+| **Realtime PG17 & Outbox Sync** | Firestore Listeners + Cloud Functions | ElectricSQL 1.8.1 + Room v19 Outbox (`omnis_sync_outbox`) | **0 USD** |
+| **Zero-Secret AI Proxy Kaskáda** | Klientské klíče v APK / placené API | Serverový `secret_vault` -> Gemma 4 + Groq / Gemini / OpenRouter Free Tier kaskáda | **0 USD** (v rámci Free Tier limitů) |

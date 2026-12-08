@@ -211,7 +211,7 @@ object TopologicalInferenceEngine {
             }
         }
         if (percolation.isCascadeRiskActive) {
-            remediationSteps.add("IZOLACE: Aktivovat Circuit Breaker a lokální fallback do Room SQLite.")
+            remediationSteps.add("IZOLACE: Aktivovat Circuit Breaker (Standby) a zařadit zápis do Room SQLite outboxu.")
             remediationSteps.add("REBALANCING: Přepnout na FULL_FORENSIC budget (Phase 12.3).")
         }
 

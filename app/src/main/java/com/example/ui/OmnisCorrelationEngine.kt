@@ -1862,7 +1862,7 @@ object OmnisCorrelationEngine {
 
         val tokenMode = if (isCascadeActive || isCircuitBreakerTripped) "FULL_FORENSIC" else "COMPRESSED"
         val summary = when {
-            isCircuitBreakerTripped -> "CIRCUIT BREAKER AKTIVNÍ: Selhání sebeuzdravování, spuštěn lokální fallback."
+            isCircuitBreakerTripped -> "CIRCUIT BREAKER AKTIVNÍ: Selhání sebeuzdravování, přepnuto do pohotovostního režimu (Standby)."
             isCascadeActive -> "KASKÁDOVÉ RIZIKO KRITICKÉ (p_c >= 0.38): Spuštěn režim nulové komprese a forenzní diagnostiky."
             else -> "Systémová perkolace v normálu. Křížové vazby a kognitivní konvergence stabilní."
         }
