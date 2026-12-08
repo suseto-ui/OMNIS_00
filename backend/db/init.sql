@@ -275,6 +275,7 @@ BEGIN
 END;
 $$;
 
+BEGIN;
 DROP TRIGGER IF EXISTS trg_zk_audit_ledger_before_insert ON public.zk_audit_ledger;
 CREATE TRIGGER trg_zk_audit_ledger_before_insert
     BEFORE INSERT ON public.zk_audit_ledger
@@ -292,6 +293,7 @@ CREATE TRIGGER trg_zk_audit_ledger_no_truncate
     BEFORE TRUNCATE ON public.zk_audit_ledger
     FOR EACH STATEMENT
     EXECUTE FUNCTION public.zk_audit_ledger_forbid_mutation();
+COMMIT;
 
 -- ==============================================================================
 -- 6. Apache AGE Persistent Causal Graph (`omnis_causal_graph`) + LISTEN/NOTIFY
