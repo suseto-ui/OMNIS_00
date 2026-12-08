@@ -100,18 +100,18 @@ object OmnisGeminiClient {
     val circuitBreaker = OmnisCircuitBreaker(failureThreshold = 3)
 
     val PRIMARY_TEXT_MODELS = listOf(
-        "gemini-3.8-flash",
-        "gemini-3.5-flash-lite",
-        "gemini-2.5-flash"
+        "gemini-3.5-flash",
+        "gemini-2.5-flash",
+        "gemini-flash-latest"
     )
 
     val VISION_MODELS = listOf(
-        "gemini-3.8-flash",
-        "gemini-3.5-flash-lite",
-        "gemini-2.5-flash"
+        "gemini-3.5-flash",
+        "gemini-2.5-flash",
+        "gemini-flash-latest"
     )
 
-    private val _activeModel = MutableStateFlow("gemini-3.8-flash")
+    private val _activeModel = MutableStateFlow("gemini-3.5-flash")
     val activeModel: StateFlow<String> = _activeModel.asStateFlow()
 
     private val _activeKeyName = MutableStateFlow("Sovereign Backend Proxy (KeyPool: 0)")
@@ -125,6 +125,9 @@ object OmnisGeminiClient {
 
     private val _lastOnlineError = MutableStateFlow<String?>(null)
     val lastOnlineError: StateFlow<String?> = _lastOnlineError.asStateFlow()
+
+    @Volatile
+    private var lastBackendProxyReason: String? = null
 
     private val _activePersona = MutableStateFlow<String?>("O.M.N.I.S. Core")
     val activePersona: StateFlow<String?> = _activePersona.asStateFlow()
@@ -591,7 +594,8 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
         }
 
         if (!KeyPool.hasAnyKey()) {
-            val errMsg = "Sovereign Backend Proxy nedostupný a žádný platný GEMINI_API_KEY (Slot 1–3) není v KeyPoolu. Aplikace použije lokální syntézu."
+            val proxyNote = lastBackendProxyReason ?: "Sovereign Backend Proxy nedostupný."
+            val errMsg = "$proxyNote Zároveň není v klientském KeyPoolu žádný platný GEMINI_API_KEY (Slot 1–3). Aplikace použije lokální syntézu."
             Log.w(TAG, errMsg)
             _lastOnlineError.value = errMsg
             return null
@@ -630,7 +634,7 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
 
             val orderedKeys = KeyPool.getOrderedKeysForCall()
             val modelsOrder = if (_isEcoModeEnabled.value) {
-                listOf("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash")
+                listOf("gemini-3.1-flash-lite-preview", "gemini-2.5-flash", "gemini-3.5-flash")
             } else {
                 PRIMARY_TEXT_MODELS
             }
@@ -1037,11 +1041,127 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
         }
     }
 
+    private fun extractProxyErrorReason(httpCode: Int, rawBody: String): String {
+        val parsedMsg = try {
+            val root = JSONObject(rawBody)
+            when (val detail = root.opt("detail")) {
+                is JSONObject -> detail.optString("message", "").ifBlank { detail.toString() }
+                is String -> detail
+                else -> root.optString("message", "")
+            }.trim()
+        } catch (_: Exception) {
+            rawBody.trim()
+        }.take(220)
+
+        return when (httpCode) {
+            401, 403 -> if (parsedMsg.isNotBlank()) {
+                "Backend odmítl relaci (HTTP $httpCode): $parsedMsg"
+            } else {
+                "Backend odmítl relaci (HTTP $httpCode): platnost přihlášení vypršela."
+            }
+            503 -> if (parsedMsg.isNotBlank()) {
+                "Backend (HTTP 503): $parsedMsg"
+            } else {
+                "Backend je online (HTTP 503), ale nemá nakonfigurovaného žádného aktivního LLM poskytovatele."
+            }
+            else -> if (parsedMsg.isNotBlank()) {
+                "Sovereign Backend Proxy vrátil HTTP $httpCode: $parsedMsg"
+            } else {
+                "Sovereign Backend Proxy vrátil HTTP $httpCode."
+            }
+        }
+    }
+
+    private fun recordBackendProxySuccess(persona: String?, entropy: Float?) {
+        if (_activeModel.value != "omnis-backend-proxy") {
+            _modelSwitchLog.value = (_modelSwitchLog.value + "Aktivován Sovereign Backend Proxy").takeLast(20)
+        }
+        _activeModel.value = "omnis-backend-proxy"
+        _activeKeyName.value = "Sovereign Backend Gateway"
+        _lastOnlineError.value = null
+        lastBackendProxyReason = null
+        circuitBreaker.recordSuccess()
+        com.example.gateway.OmnisCircuitBreaker.reportSuccess()
+        persona?.let { _activePersona.value = it }
+        entropy?.let { _systemEntropy.value = it }
+    }
+
+    private fun tryLegacyCascadeFallback(
+        cleanBase: String,
+        token: String,
+        safeRaw: String
+    ): HybridOmnisResponse? {
+        val cascadeUrl = "$cleanBase/api/v1/inference/cascade"
+        val cascadePayload = JSONObject().apply {
+            put("prompt", safeRaw)
+            put("messages", JSONArray().apply {
+                put(JSONObject().apply {
+                    put("role", "user")
+                    put("content", safeRaw)
+                })
+            })
+        }
+        val mediaType = "application/json; charset=utf-8".toMediaType()
+        val cascadeReq = Request.Builder()
+            .url(cascadeUrl)
+            .header("Authorization", "Bearer $token")
+            .header("Accept", "application/json")
+            .post(cascadePayload.toString().toRequestBody(mediaType))
+            .build()
+
+        okHttpClient.newCall(cascadeReq).execute().use { resp ->
+            val bodyStr = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                lastBackendProxyReason = extractProxyErrorReason(resp.code, bodyStr)
+                return null
+            }
+            if (bodyStr.isBlank()) {
+                lastBackendProxyReason = "Serverová kaskáda /api/v1/inference/cascade vrátila prázdnou odpověď."
+                return null
+            }
+            val json = JSONObject(bodyStr)
+            val statusStr = json.optString("status", "")
+            val contentStr = json.optString("content", "").trim()
+            val providerStr = json.optString("provider", "Sovereign Cascade")
+            if (statusStr == "success" && contentStr.isNotBlank()) {
+                val mapped = HybridOmnisResponse(
+                    intent = "CASCADE_V1_SYNTHESIS",
+                    confidenceScore = 0.88f,
+                    executionPlan = listOf(
+                        ExecutionPlanStep(
+                            stepNumber = 1,
+                            actionDescription = "Syntéza dokončena přes $providerStr"
+                        )
+                    ),
+                    immediateResponse = contentStr,
+                    requiredOutputFormat = "MARKDOWN_8D",
+                    activePersona = _activePersona.value ?: "O.M.N.I.S. Core",
+                    systemEntropy = 0.08f
+                )
+                recordBackendProxySuccess(mapped.activePersona, mapped.systemEntropy)
+                return mapped
+            }
+            val tiers = json.optJSONArray("tiers_tried")?.let { arr ->
+                (0 until arr.length()).mapNotNull { idx -> arr.optString(idx).takeIf { it.isNotBlank() } }
+            }.orEmpty()
+            lastBackendProxyReason = if (tiers.isEmpty()) {
+                "Backend /api/v1/inference/cascade běží, ale nemá na serveru nakonfigurovaný žádný aktivní LLM klíč."
+            } else {
+                "Serverová LLM kaskáda je dočasně vyčerpaná (vyzkoušeno: ${tiers.joinToString()})."
+            }
+            return null
+        }
+    }
+
     private suspend fun tryBackendAiProxyResponse(userInput: String): HybridOmnisResponse? = withContext(ioDispatcher) {
         val token = com.example.auth.OmnisAuthService.currentSession.value?.token?.takeIf { it.isNotBlank() }
-            ?: return@withContext null
+        if (token == null) {
+            lastBackendProxyReason = "Uživatel není přihlášen vůči OMNIS backendu (aktivní lokální režim)."
+            return@withContext null
+        }
         val cleanBase = baseUrl.trimEnd('/')
         if (cleanBase.isBlank() || cleanBase.contains("placeholder", ignoreCase = true)) {
+            lastBackendProxyReason = "Adresa OMNIS backendu není nakonfigurována."
             return@withContext null
         }
 
@@ -1052,36 +1172,41 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                 encodedInput = java.net.URLEncoder.encode(safeRaw.take(1200), "UTF-8")
             }
             val url = "$cleanBase/api/v3/omnis/process?user_input=$encodedInput"
-            val emptyBody = "{}".toRequestBody("application/json; charset=utf-8".toMediaType())
+            val mediaType = "application/json; charset=utf-8".toMediaType()
+            val bodyJson = JSONObject().apply { put("user_input", safeRaw) }.toString().toRequestBody(mediaType)
             val request = Request.Builder()
                 .url(url)
                 .header("Authorization", "Bearer $token")
                 .header("Accept", "application/json")
-                .post(emptyBody)
+                .post(bodyJson)
                 .build()
 
             okHttpClient.newCall(request).execute().use { response ->
+                val bodyString = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    Log.d(TAG, "Sovereign Backend AI proxy vrátil HTTP ${response.code}; pokračuji na KeyPool REST.")
+                    if (response.code == 404 || response.code == 405) {
+                        Log.d(TAG, "Endpoint /api/v3/omnis/process nedostupný (HTTP ${response.code}); zkouším /api/v1/inference/cascade.")
+                        return@use tryLegacyCascadeFallback(cleanBase, token, safeRaw)
+                    }
+                    lastBackendProxyReason = extractProxyErrorReason(response.code, bodyString)
+                    Log.d(TAG, "Sovereign Backend AI proxy vrátil HTTP ${response.code}: $lastBackendProxyReason")
                     return@use null
                 }
-                val bodyString = response.body?.string()?.takeIf { it.isNotBlank() } ?: return@use null
+                if (bodyString.isBlank()) {
+                    lastBackendProxyReason = "Sovereign Backend Proxy vrátil prázdnou odpověď."
+                    return@use null
+                }
                 val parsed = moshi.adapter(HybridOmnisResponse::class.java).fromJson(bodyString)
                 if (parsed != null && (!parsed.immediateResponse.isNullOrBlank() || parsed.executionPlan.isNotEmpty())) {
-                    if (_activeModel.value != "omnis-backend-proxy") {
-                        _modelSwitchLog.value = (_modelSwitchLog.value + "Aktivován Sovereign Backend Proxy").takeLast(20)
-                    }
-                    _activeModel.value = "omnis-backend-proxy"
-                    _activeKeyName.value = "Sovereign Backend Gateway"
-                    _lastOnlineError.value = null
-                    circuitBreaker.recordSuccess()
-                    com.example.gateway.OmnisCircuitBreaker.reportSuccess()
-                    parsed.activePersona?.let { _activePersona.value = it }
-                    parsed.systemEntropy?.let { _systemEntropy.value = it }
+                    recordBackendProxySuccess(parsed.activePersona, parsed.systemEntropy)
+                    parsed
+                } else {
+                    lastBackendProxyReason = "Sovereign Backend Proxy nevrátil použitelnou syntézu."
+                    null
                 }
-                parsed
             }
         } catch (e: Exception) {
+            lastBackendProxyReason = "Síťové spojení s OMNIS backendem ($cleanBase) selhalo: ${e.localizedMessage ?: e.javaClass.simpleName}."
             Log.d(TAG, "Sovereign Backend AI proxy nedostupný, přecházím na KeyPool: ${e.message}")
             null
         }
@@ -1166,13 +1291,14 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
 
         val orderedKeys = KeyPool.getOrderedKeysForCall()
         if (orderedKeys.isEmpty()) {
-            val errMsg = "Žádný klíč v KeyPoolu a Sovereign Backend Proxy nedostupný."
+            val proxyNote = lastBackendProxyReason ?: "Sovereign Backend Proxy nedostupný."
+            val errMsg = "$proxyNote Žádný klientský klíč GEMINI_API_KEY není v KeyPoolu."
             _lastOnlineError.value = errMsg
             return@withContext Result.failure(IllegalStateException(errMsg))
         }
 
         val modelsOrder = if (useLite) {
-            listOf("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash")
+            listOf("gemini-3.1-flash-lite-preview", "gemini-2.5-flash", "gemini-3.5-flash")
         } else {
             PRIMARY_TEXT_MODELS
         }
@@ -1246,6 +1372,7 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
 
         val errMsg = "Kaskáda Backend/KeyPool selhala (HTTP $lastCode: ${lastBody.take(150)})"
         _lastOnlineError.value = errMsg
+        circuitBreaker.recordFailure()
         com.example.gateway.OmnisCircuitBreaker.reportFailure(
             httpCode = if (lastCode > 0) lastCode else 503,
             errorMsg = errMsg

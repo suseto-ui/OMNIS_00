@@ -108,9 +108,11 @@ fun OmnisBottomNavigationBar(
                     Text(
                         text = item.label,
                         color = tint,
-                        fontSize = 9.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Default,
+                        letterSpacing = (-0.2).sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis

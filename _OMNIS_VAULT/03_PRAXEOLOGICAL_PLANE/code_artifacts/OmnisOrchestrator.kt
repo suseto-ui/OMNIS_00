@@ -5,7 +5,7 @@ import kotlinx.coroutines.sync.withLock
 import java.security.MessageDigest
 
 /**
- * [NODE-PRX-001] O.M.N.I.S. v7.0 Praxeological Vault Reference Orchestrator.
+ * [NODE-PRX-001] O.M.N.I.S. v4.5.0-GA Praxeological Vault Reference Orchestrator.
  * Canonical reference blueprint synchronized with `com.example.engine.ApexOrchestratorEngine`
  * and `com.example.engine.OmnisFivePhaseExecutor`.
  *

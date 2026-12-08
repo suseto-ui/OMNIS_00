@@ -13,7 +13,7 @@ Tento manuál obsahuje všechny kroky vyžadující lidskou interakci (registrac
 | **Doména & HTTPS** | Spravovaný Load Balancer | **DuckDNS** (zdarma subdoména) + **Caddy 2** (automatický Let's Encrypt TLS přes HTTP-01/TLS-ALPN-01) | **100% připraveno** (`Caddyfile` s výchozím `omnis.duckdns.org` přepsatelným přes `DOMAIN_NAME`) · [duckdns.org](https://www.duckdns.org/) |
 | **Serverová LLM Kaskáda** | Placené cloudové LLM API | **Ollama (`gemma4:e4b`)** -> **GroqCloud Free Tier** -> **Gemini API Free Tier** -> **OpenRouter `:free`** | **100% připraveno** (`backend/app/llm_cascade.py`) · [aistudio.google.com/apikey](https://aistudio.google.com/apikey) / [console.groq.com](https://console.groq.com/) / [openrouter.ai](https://openrouter.ai/) |
 | **Android Client Auth & URL** | Cloudové mobilní auth SDK | **Přímé přihlášení proti OMNIS backendu** (`POST /api/auth/login` a `POST /api/auth/register`) + **Sovereign server přes `-POMNIS_BACKEND_URL`** | **100% připraveno** (`app/build.gradle.kts`, `UserAuthService.kt`, Room Outbox -> PostgreSQL 17 Gateway) |
-| **CI/CD & Analýza** | Cloud Build + placená analýza | **GitHub Actions** (`production-ci-cd.yml`, `omnis-ci.yml`, `omnis-zero-cost-ci.yml`) + **SonarQube Cloud Free** | **100% připraveno** · [sonarcloud.io](https://sonarcloud.io/) |
+| **CI/CD & Analýza** | Cloud Build + placená analýza | **GitHub Actions** (`production-ci-cd.yml`, `deploy.yml`) + **SonarQube Cloud Free** | **100% připraveno** · [sonarcloud.io](https://sonarcloud.io/) |
 
 ---
 
@@ -253,14 +253,14 @@ OMNIS_SYNC_API_KEY="${OMNIS_SYNC_API_KEY}" \
 
 ## Krok 8: Nastavení GitHub Secrets pro automatické CI/CD ($0)
 
-V repozitáři na GitHubu otevřete **Settings -> Secrets and variables -> Actions -> New repository secret** a přidejte klíče podle workflows `.github/workflows/production-ci-cd.yml`, `.github/workflows/omnis-zero-cost-ci.yml` a `.github/workflows/omnis-ci.yml`:
+V repozitáři na GitHubu otevřete **Settings -> Secrets and variables -> Actions -> New repository secret** a přidejte klíče podle konsolidovaných workflows `.github/workflows/production-ci-cd.yml` a `.github/workflows/deploy.yml`:
 
 | Název Secretu | Hodnota | Použití |
 | :--- | :--- | :--- |
-| `OCI_VM_HOST` | Veřejná IPv4 adresa vašeho OCI serveru (např. `130.61.xxx.xxx`) | `omnis-zero-cost-ci.yml` SSH deploy |
-| `OCI_VM_USER` | `ubuntu` | `omnis-zero-cost-ci.yml` SSH deploy |
-| `OCI_SSH_PRIVATE_KEY` | Kompletní obsah privátního klíče `~/.ssh/omnis_oci_ed25519` | `omnis-zero-cost-ci.yml` SSH deploy |
-| `OMNIS_BACKEND_URL` | `https://omnisbysuseto.duckdns.org` | Build Android Release AAB/APK ve všech CI workflows |
+| `OCI_VM_HOST` | Veřejná IPv4 adresa vašeho OCI serveru (např. `130.61.xxx.xxx`) | `deploy.yml` volitelný SSH deploy na OCI Ampere |
+| `OCI_VM_USER` | `ubuntu` | `deploy.yml` volitelný SSH deploy |
+| `OCI_SSH_PRIVATE_KEY` | Kompletní obsah privátního klíče `~/.ssh/omnis_oci_ed25519` | `deploy.yml` volitelný SSH deploy |
+| `OMNIS_BACKEND_URL` | `https://omnisbysuseto.duckdns.org` | Build Android Release AAB/APK v `production-ci-cd.yml` & `deploy.yml` |
 | `OMNIS_KEYSTORE_BASE64` *(volitelně)* | Base64 zakódovaný `.jks` keystore (`base64 -w0 release.jks`) | `production-ci-cd.yml` kryptografický podpis Release APK/AAB (`SIGNING_STATUS=SIGNED`; bez něj `UNSIGNED_R8_ONLY`) |
 | `OMNIS_KEYSTORE_PASSWORD` *(volitelně)* | Heslo ke keystore souboru | `production-ci-cd.yml` Release signing |
 | `OMNIS_KEY_ALIAS` *(volitelně)* | Alias klíče v keystore | `production-ci-cd.yml` Release signing |

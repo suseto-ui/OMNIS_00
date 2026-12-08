@@ -44,6 +44,7 @@ def test_aggregated_routers_are_mounted():
         "/api/v1/health",
         "/api/v1/sync/batch",
         "/api/v1/inference/analyze",
+        "/api/v3/omnis/process",
     ]
     
     for path in expected_paths:
@@ -386,6 +387,66 @@ def test_password_register_blocks_root_admin_escalation():
         assert body["role"] == "STANDARD_USER"
         assert body["status"] == "pending"
         assert body["access_token"] == ""
+
+
+def test_v3_omnis_process_gateway_contract():
+    """Verify POST /api/v3/omnis/process enforces auth, returns HybridOmnisResponse on cascade success, and reports 503 when providers are unavailable."""
+    from unittest.mock import AsyncMock
+    from backend.auth_router import get_current_user
+    from backend.models import User
+
+    with TestClient(app) as client:
+        assert client.post("/api/v3/omnis/process?user_input=test").status_code == 401
+
+        test_user = User(
+            id="user-v3-1",
+            username="v3_tester",
+            email="v3@example.com",
+            role="STANDARD_USER",
+            is_active=True,
+        )
+        app.dependency_overrides[get_current_user] = lambda: test_user
+        try:
+            mock_cascade = MagicMock()
+            mock_cascade.generate_completion = AsyncMock(
+                return_value={
+                    "status": "success",
+                    "provider": "Tier 2: GroqCloud",
+                    "content": "Syntetizovaná odpověď z backendové brány.",
+                }
+            )
+            with patch("backend.routers.omnis_v3.get_llm_cascade", return_value=mock_cascade):
+                ok_resp = client.post("/api/v3/omnis/process?user_input=Analyzuj%20architekturu%20OMNIS")
+                assert ok_resp.status_code == 200
+                data = ok_resp.json()
+                assert data["intent"] == "HYBRID_CASCADE_SYNTHESIS"
+                assert data["confidence_score"] >= 0.9
+                assert data["immediate_response"] == "Syntetizovaná odpověď z backendové brány."
+                assert len(data["execution_plan"]) >= 1
+
+            mock_fallback_cascade = MagicMock()
+            mock_fallback_cascade.generate_completion = AsyncMock(
+                return_value={
+                    "status": "fallback",
+                    "tiers_tried": [],
+                    "open_circuit_breakers": [],
+                    "content": "Fallback",
+                }
+            )
+            with patch("backend.routers.omnis_v3.get_llm_cascade", return_value=mock_fallback_cascade), \
+                 patch.object(type(app), "__name__", "FastAPI", create=True):
+                from backend.gemini_service import cognitive_service
+                with patch.object(type(cognitive_service), "api_key", new_callable=lambda: property(lambda self: "")):
+                    degraded_resp = client.post(
+                        "/api/v3/omnis/process",
+                        json={"user_input": "Test bez klíčů", "domain": "CYBERSEC"},
+                    )
+                    assert degraded_resp.status_code == 503
+                    err_detail = degraded_resp.json()["detail"]
+                    assert err_detail["degraded_mode"] is True
+        finally:
+            app.dependency_overrides.pop(get_current_user, None)
+
 
 
 

@@ -26,14 +26,18 @@ class OmnisViewModelTest {
     @Before
     fun setup() {
         Dispatchers.setMain(testDispatcher)
+        com.example.api.OmnisGeminiClient.ioDispatcher = testDispatcher
+        com.example.auth.OmnisAuthService.cleanup()
         com.example.auth.OmnisAuthService.setRoleForTesting(com.example.auth.UserRole.STANDARD_USER)
         val application = ApplicationProvider.getApplicationContext<Application>()
-        viewModel = OmnisViewModel(application)
+        val repository = com.example.data.OmnisRepository(FakeOmnisDao())
+        viewModel = OmnisViewModel(application, repository, testDispatcher, testDispatcher)
     }
 
     @After
     fun tearDown() {
-        com.example.auth.OmnisAuthService.setRoleForTesting(com.example.auth.UserRole.STANDARD_USER)
+        com.example.auth.OmnisAuthService.cleanup()
+        com.example.api.OmnisGeminiClient.ioDispatcher = Dispatchers.IO
         Dispatchers.resetMain()
     }
 

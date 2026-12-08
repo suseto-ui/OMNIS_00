@@ -116,10 +116,22 @@ class TestUnifiedDatabaseIntegrity(unittest.TestCase):
             for banned_pkg in ("google-cloud-firestore", "firebase-admin", "google-cloud-secret-manager"):
                 self.assertNotIn(banned_pkg, req_text, f"{req_rel} nesmí obsahovat {banned_pkg}")
 
-        ci_path = self.ROOT / ".github" / "workflows" / "omnis-ci.yml"
-        ci_text = ci_path.read_text(encoding="utf-8")
-        self.assertNotIn("firestore.test.js", ci_text)
-        self.assertIn("unified-db-integrity-gate", ci_text)
+        prod_ci_path = self.ROOT / ".github" / "workflows" / "production-ci-cd.yml"
+        deploy_ci_path = self.ROOT / ".github" / "workflows" / "deploy.yml"
+        self.assertTrue(prod_ci_path.exists(), "production-ci-cd.yml musí existovat.")
+        self.assertTrue(deploy_ci_path.exists(), "deploy.yml musí existovat.")
+
+        prod_ci_text = prod_ci_path.read_text(encoding="utf-8")
+        deploy_ci_text = deploy_ci_path.read_text(encoding="utf-8")
+        self.assertNotIn("firestore.test.js", prod_ci_text)
+        self.assertIn("pre_deletion_gate.sh", prod_ci_text)
+        self.assertIn("https://omnisbysuseto.duckdns.org", deploy_ci_text)
+
+        for legacy_wf in ("omnis-ci.yml", "omnis-zero-cost-ci.yml", "quality-gate.yml", "build-apk.yml"):
+            self.assertFalse(
+                (self.ROOT / ".github" / "workflows" / legacy_wf).exists(),
+                f"Zastaralý duplicitní workflow {legacy_wf} má být konsolidován a odstraněn.",
+            )
 
     def test_04_omnis_vault_index_and_sha256_integrity(self):
         """Ověří, že všech 7 uzlů v _OMNIS_VAULT existuje a má platný SHA-256 otisk."""

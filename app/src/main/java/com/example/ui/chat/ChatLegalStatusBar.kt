@@ -65,12 +65,13 @@ fun ChatLegalStatusBar(
             .testTag("chat_legal_status_bar")
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .clickable { isExpanded = !isExpanded },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -87,23 +88,24 @@ fun ChatLegalStatusBar(
                             .background(if (isTensionNormal) OmnisEmerald else OmnisAmber)
                     )
                     Text(
-                        text = "🇪🇺 NIS2 & EU AI ACT",
+                        text = "🇪🇺 NIS2 • AI Act",
                         color = OmnisEmerald,
-                        fontSize = 9.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        letterSpacing = 0.5.sp
+                        fontFamily = FontFamily.Default,
+                        maxLines = 1,
+                        softWrap = false
                     )
                     Text(
                         text = "•",
                         color = OmnisTextMuted,
-                        fontSize = 9.sp
+                        fontSize = 10.sp
                     )
                     Text(
-                        text = if (isEnglish) "Privacy Guard Active" else "Ochrana soukromí aktivní",
-                        color = OmnisTextMuted,
-                        fontSize = 9.sp,
-                        fontFamily = FontFamily.Monospace,
+                        text = if (isEnglish) "Privacy OK" else "Soukromí OK",
+                        color = OmnisTextLight,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Default,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -111,34 +113,36 @@ fun ChatLegalStatusBar(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(4.dp),
+                        shape = RoundedCornerShape(6.dp),
                         color = OmnisCyan.copy(alpha = 0.12f),
                         border = BorderStroke(0.5.dp, OmnisCyan.copy(alpha = 0.4f))
                     ) {
                         Text(
-                            text = "${if (isEnglish) "TENSION" else "TENZE"}: ${String.format(java.util.Locale.US, "%.2f", tension)}",
+                            text = "σ ${String.format(java.util.Locale.US, "%.2f", tension)}",
                             color = if (isTensionNormal) OmnisCyan else OmnisAmber,
-                            fontSize = 8.sp,
+                            fontSize = 9.5.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
 
                     IconButton(
                         onClick = onOpenAudit,
                         modifier = Modifier
-                            .size(20.dp)
+                            .minimumInteractiveComponentSize()
                             .testTag("open_modular_sheet_from_status_bar")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                             contentDescription = if (isEnglish) "Open compliance panel" else "Otevřít právní a nástrojový panel",
                             tint = OmnisCyan,
-                            modifier = Modifier.size(13.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
 
@@ -146,7 +150,7 @@ fun ChatLegalStatusBar(
                         imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                         contentDescription = if (isEnglish) "Toggle compliance details" else "Rozbalit detail souladu",
                         tint = OmnisTextMuted,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -163,9 +167,9 @@ fun ChatLegalStatusBar(
                             "Systém O.M.N.I.S. automaticky maskuje citlivé osobní údaje (čl. 10 AI Act) a aplikuje kauzální dohled nad generovaným textem dle směrnice NIS2."
                         },
                         color = OmnisTextLight,
-                        fontSize = 9.sp,
-                        lineHeight = 13.sp,
-                        fontFamily = FontFamily.Monospace
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        fontFamily = FontFamily.Default
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -173,21 +177,21 @@ fun ChatLegalStatusBar(
                     ) {
                         TextButton(
                             onClick = onOpenAudit,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            modifier = Modifier.height(26.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Text(
                                 text = if (isEnglish) "Open detailed compliance audit" else "Podrobný audit shody",
                                 color = OmnisCyan,
-                                fontSize = 9.sp,
-                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Default,
                                 fontWeight = FontWeight.Bold
                             )
                             Icon(
                                 imageVector = Icons.Default.ChevronRight,
                                 contentDescription = null,
                                 tint = OmnisCyan,
-                                modifier = Modifier.size(12.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }

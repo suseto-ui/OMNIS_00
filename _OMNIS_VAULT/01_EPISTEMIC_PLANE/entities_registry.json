@@ -1,8 +1,10 @@
 {
-  "registry_version": "7.0",
+  "registry_version": "4.5.0-GA",
   "project": "O.M.N.I.S. APEX",
   "system_name": "OMNIS by Suseto",
   "application_id": "com.aistudio.omnis.app.bnndfx",
+  "version_code": 450,
+  "version_name": "4.5.0",
   "node_id": "NODE-EPI-001",
   "plane": "Epistemic",
   "gdpr_compliance": "Article 15 (Right of Access) & Article 25 (Data Protection by Design)",
@@ -121,10 +123,25 @@
       "roles": ["omnis_app_rw", "omnis_audit_append", "omnis_sync_repl"]
     },
     "android_edge": {
-      "database": "omnis_encrypted_db",
-      "room_version": 18,
+      "database": "omnis_local_db",
+      "room_version": 19,
       "encryption": "SQLCipher AES-256-CBC via Android Keystore",
-      "outbox_table": "omnis_sync_outbox"
+      "outbox_table": "omnis_sync_outbox",
+      "vector_table": "omnis_local_vectors_64d",
+      "migrations": "MIGRATION_12_13..MIGRATION_18_19"
     }
+  },
+  "rbac_app_map": {
+    "total_routes": 26,
+    "standard_user_routes": [
+      "CHAT", "NEXUS", "DASHBOARD", "GUIDE", "GOALS", "SCENARIOS",
+      "ARTIFACTS", "MEMORY", "ANALYTICS", "CAUSAL_SIMULATOR", "DIALECTICS",
+      "TENSOR_OVERSIGHT", "SETTINGS", "PROFILE", "REPUTATION",
+      "MULTI_AGENT_DEBATE", "SYNC_LOGS", "CORE_TELEMETRY"
+    ],
+    "admin_only_routes": [
+      "ADMIN", "NODES", "MATRIX", "TELEMETRY", "TEST_SEMANTIC",
+      "DEV_PROMPT_LAB", "PRODUCTION_AUDIT", "APEX_DASHBOARD"
+    ]
   }
 }

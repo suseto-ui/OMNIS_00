@@ -1,6 +1,6 @@
+from dataclasses import asdict
 from fastapi import APIRouter, Body, HTTPException
-from datetime import datetime
-import uuid
+from datetime import datetime, timezone
 from .omnis_pipeline import assemble_omnis_cognitive_cycle
 from .dev_router import track_token_usage
 
@@ -9,20 +9,20 @@ router = APIRouter(prefix="/api", tags=["Engine"])
 @router.post("/process")
 async def process_query(payload: dict = Body(...)):
     """
-    Hlavní endpoint pro zpracování dotazu. 
+    Hlavní endpoint pro zpracování dotazu.
     V lokálním režimu simuluje volání LLM a využívá deterministickou pipeline.
     """
     query = payload.get("query", "")
     domain = payload.get("domain", "SYSTEMS_INTELLIGENCE")
-    
+
     if not query:
         raise HTTPException(status_code=400, detail="Query cannot be empty")
 
     # Spuštění kognitivního cyklu (bez LLM vstupu -> aktivace deterministické syntézy)
-    result = assemble_omnis_cognitive_cycle(
+    result = await assemble_omnis_cognitive_cycle(
         raw_query=query,
         ontology_domain=domain,
-        gemini_parsed_response=None 
+        gemini_parsed_response=None
     )
 
     # Simulace spotřeby tokenů pro telemetrii
@@ -33,18 +33,18 @@ async def process_query(payload: dict = Body(...)):
         "cost_usd": 0.0
     }
     mock_usage["total_tokens"] = mock_usage["prompt_tokens"] + mock_usage["completion_tokens"]
-    mock_usage["cost_usd"] = (mock_usage["total_tokens"] / 1000) * 0.015 # Simulovaná cena
+    mock_usage["cost_usd"] = (mock_usage["total_tokens"] / 1000) * 0.015
 
     # Uložení do lokální telemetrie
     track_token_usage(mock_usage)
 
-    # Mapování OmnisAssemblyOutput na formát, který očekává App.tsx
+    # Mapování OmnisAssemblyOutput na formát, který očekává klient
     return {
         "answer": result.formatted_answer,
         "cognitive_process": result.cognitive_process,
         "impact_matrix": result.phase5.model_dump(),
-        "consequence_forensics": result.risk_forensics,
+        "consequence_forensics": asdict(result.risk_forensics) if result.risk_forensics else None,
         "follow_up_questions": result.follow_up_questions,
         "token_usage": mock_usage,
-        "created_at": datetime.utcnow().isoformat()
+        "created_at": datetime.now(timezone.utc).isoformat()
     }

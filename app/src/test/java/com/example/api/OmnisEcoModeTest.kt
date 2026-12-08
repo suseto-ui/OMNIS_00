@@ -44,6 +44,9 @@ class OmnisEcoModeTest {
 
     @After
     fun tearDown() {
+        com.example.auth.OmnisAuthService.cleanup()
+        OmnisGeminiClient.ioDispatcher = Dispatchers.IO
+        OmnisGeminiClient.customApiService = null
         Dispatchers.resetMain()
     }
 

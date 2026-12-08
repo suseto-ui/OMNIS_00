@@ -381,15 +381,16 @@ def phase_5_impact_matrix_and_reflection(
         attack_surface_delta=surface_delta
     )
 
-    # Weighted calculation (equal weights 1/8)
-    sum_scores = sys + econ + psych + eco + law + sec + phys + soc
-    weighted_sum = sum_scores / 8.0
+    # Clamped weighted harmonic mean across all 8 AKGE domains (Leontief bottleneck sensitivity)
+    domain_values = [sys, econ, psych, eco, law, sec, phys, soc]
+    inverse_sum = sum(1.0 / max(0.01, min(1.0, v)) for v in domain_values)
+    harmonic_mean = 8.0 / inverse_sum
     # Scaled penalty (e.g. 0.02 per identified vulnerability in 0..1 scale)
     penalty = len(vulnerabilities) * 0.02
-    composite = max(0.0, min(1.0, round(weighted_sum - penalty, 3)))
+    composite = max(0.0, min(1.0, round(harmonic_mean - penalty, 3)))
 
     reasoning = (
-        f"Matice dopadů: 8 domén Oktagonu (průměr {round(weighted_sum * 100, 1)}%) "
+        f"Matice dopadů: 8 domén Oktagonu (harmonický průměr {round(harmonic_mean * 100, 1)}%) "
         f"- Penalizace ({round(penalty, 3)}) = Kompozitní index {composite}."
     )
 

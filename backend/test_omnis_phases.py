@@ -3,6 +3,7 @@ Unit tests for O.M.N.I.S. 5-Phase Cognitive Pipeline.
 Deterministic verification of each function's specific place in composing the final output.
 """
 
+import asyncio
 import unittest
 from backend.omnis_pipeline import (
     phase_1_semantic_deconstruction,
@@ -106,12 +107,32 @@ class TestOmnisFivePhases(unittest.TestCase):
         self.assertTrue(len(res.reflexive_questions) >= 3)
         self.assertIn("Riziko latence", res.adversarial_vulnerabilities)
 
+    def test_phase_5_harmonic_mean_penalizes_single_domain_bottleneck(self):
+        """Ověření Fáze 5: Harmonický průměr penalizuje kritický propad v jediné doméně (Leontief)."""
+        p1 = phase_1_semantic_deconstruction(self.sample_query, self.sample_domain)
+        p2 = phase_2_transdisciplinary_crossing(p1)
+        p3 = phase_3_immediate_action_plan(p1, p2)
+        p4 = phase_4_deterministic_execution(p1, p2, p3)
+
+        asymmetric_scores = {
+            "sys": 0.90, "econ": 0.90, "psych": 0.90, "eco": 0.90,
+            "law": 0.90, "sec": 0.10, "phys": 0.90, "soc": 0.90,
+        }
+        res = phase_5_impact_matrix_and_reflection(
+            p1, p2, p3, p4, raw_scores=asymmetric_scores, parsed_vulnerabilities=["Kritické SEC riziko"]
+        )
+        # Harmonický průměr = 8 / (7/0.90 + 1/0.10) = 0.45 -> - 0.02 = 0.43 (nikoli aritmetických 0.78)
+        self.assertAlmostEqual(res.composite_score, 0.43, places=2)
+        self.assertIn("harmonický průměr", res.reasoning.lower())
+
     def test_master_orchestrator_assembly(self):
         """Ověření celého kognitivního cyklu O.M.N.I.S. – sekvenční složení všech 5 fází."""
-        output = assemble_omnis_cognitive_cycle(
-            raw_query=self.sample_query,
-            ontology_domain=self.sample_domain,
-            context_memories=["Paměť: Předchozí cache analýza s Redis"],
+        output = asyncio.run(
+            assemble_omnis_cognitive_cycle(
+                raw_query=self.sample_query,
+                ontology_domain=self.sample_domain,
+                context_memories=["Paměť: Předchozí cache analýza s Redis"],
+            )
         )
         self.assertIsInstance(output, OmnisAssemblyOutput)
         self.assertIsNotNone(output.phase1)

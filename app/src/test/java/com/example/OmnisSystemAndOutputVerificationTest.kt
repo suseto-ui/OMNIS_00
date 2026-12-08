@@ -61,6 +61,7 @@ class OmnisSystemAndOutputVerificationTest {
     fun tearDown() {
         com.example.auth.OmnisAuthService.cleanup()
         Dispatchers.resetMain()
+        com.example.api.OmnisGeminiClient.ioDispatcher = Dispatchers.IO
         com.example.api.OmnisGeminiClient.customApiService = null
     }
 

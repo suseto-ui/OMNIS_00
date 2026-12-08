@@ -1,4 +1,5 @@
-from dataclasses import asdict
+from dataclasses import asdict, is_dataclass
+from typing import Any
 from fastapi import APIRouter, Depends
 from backend.auth_router import get_current_user
 from backend.models import User
@@ -6,6 +7,17 @@ from backend.schemas import QueryRequest
 from backend.omnis_pipeline import assemble_omnis_cognitive_cycle
 
 engine_router = APIRouter(prefix="/api/omnis", tags=["OMNIS 5-Phase Engine"])
+
+
+def _serialize_model(obj: Any) -> Any:
+    if obj is None:
+        return None
+    if hasattr(obj, "model_dump"):
+        return obj.model_dump()
+    if is_dataclass(obj) and not isinstance(obj, type):
+        return asdict(obj)
+    return obj
+
 
 @engine_router.post("/synthesize-5phases")
 async def synthesize_five_phases(
@@ -25,12 +37,12 @@ async def synthesize_five_phases(
         "status": "success",
         "ontology_domain": request.ontology_domain,
         "query": request.query,
-        "phase1": asdict(output.phase1),
-        "phase2": asdict(output.phase2),
-        "phase3": asdict(output.phase3),
-        "phase4": asdict(output.phase4),
-        "phase5": asdict(output.phase5),
-        "risk_forensics": asdict(output.risk_forensics) if output.risk_forensics else None,
+        "phase1": _serialize_model(output.phase1),
+        "phase2": _serialize_model(output.phase2),
+        "phase3": _serialize_model(output.phase3),
+        "phase4": _serialize_model(output.phase4),
+        "phase5": _serialize_model(output.phase5),
+        "risk_forensics": _serialize_model(output.risk_forensics),
         "prompt_correction": output.prompt_correction,
         "formatted_answer": output.formatted_answer,
         "cognitive_process": output.cognitive_process,

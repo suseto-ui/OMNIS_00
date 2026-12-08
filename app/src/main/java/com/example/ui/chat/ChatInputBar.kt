@@ -175,153 +175,163 @@ fun ChatInputBar(
             border = OmnisStyleSheet.Borders.subtle,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                IconButton(
-                    onClick = onAttachFile,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .minimumInteractiveComponentSize()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        Icons.Default.Add,
-                        contentDescription = OmnisStrings.chatAttachDoc(currentLang),
-                        tint = OmnisStyleSheet.Colors.CyanAccent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                IconButton(
-                    onClick = onCameraClick,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .minimumInteractiveComponentSize()
-                ) {
-                    Icon(
-                        Icons.Default.CameraAlt,
-                        contentDescription = OmnisStrings.chatAttachImage(currentLang),
-                        tint = OmnisStyleSheet.Colors.CyanAccent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                if (onOpenModules != null) {
-                    IconButton(
-                        onClick = onOpenModules,
+                    Box(
                         modifier = Modifier
-                            .size(40.dp)
-                            .minimumInteractiveComponentSize()
-                            .testTag("open_modular_bottom_sheet_btn")
+                            .weight(1f)
+                            .heightIn(min = 44.dp)
+                            .background(OmnisStyleSheet.Colors.InputBackground, OmnisStyleSheet.Shapes.input)
+                            .border(1.dp, OmnisStyleSheet.Colors.BorderMuted, OmnisStyleSheet.Shapes.input)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        BasicTextField(
+                            value = inputQuery,
+                            onValueChange = onQueryChange,
+                            textStyle = TextStyle(
+                                color = OmnisStyleSheet.Colors.TextPrimary,
+                                fontSize = 14.sp,
+                                fontFamily = FontFamily.Default
+                            ),
+                            cursorBrush = SolidColor(OmnisStyleSheet.Colors.CyanAccent),
+                            maxLines = 4,
+                            keyboardOptions = KeyboardOptions(
+                                imeAction = ImeAction.Send
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onSend = {
+                                    if (canSend) {
+                                        onSend()
+                                    }
+                                }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("chat_input_field"),
+                            decorationBox = { innerTextField ->
+                                if (inputQuery.isEmpty()) {
+                                    val placeholderText = if (isListening) {
+                                        if (isEnglish) "Listening to your voice..." else "Poslouchám váš hlas..."
+                                    } else {
+                                        OmnisStrings.chatInputPlaceholder(isTechnical = false, lang = currentLang)
+                                    }
+                                    Text(
+                                        text = placeholderText,
+                                        color = if (isListening) OmnisStyleSheet.Colors.CyanAccent else OmnisStyleSheet.Colors.TextMuted,
+                                        fontSize = 14.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            if (canSend) {
+                                onSend()
+                            }
+                        },
+                        enabled = canSend,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (canSend)
+                                    OmnisStyleSheet.Colors.CyanAccent
+                                else
+                                    OmnisStyleSheet.Colors.BorderMuted
+                            )
+                            .testTag("send_query_button")
                     ) {
                         Icon(
-                            Icons.Default.Shield,
-                            contentDescription = if (isEnglish) "Smart modules & audit" else "Nástroje a právní přehled",
-                            tint = OmnisStyleSheet.Colors.CyanAccent,
+                            imageVector = Icons.AutoMirrored.Filled.Send,
+                            contentDescription = if (isEnglish) "Send question" else "Odeslat dotaz",
+                            tint = if (canSend)
+                                Color.Black
+                            else
+                                OmnisStyleSheet.Colors.TextMuted,
                             modifier = Modifier.size(20.dp)
                         )
                     }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 4.dp)
-                        .background(OmnisStyleSheet.Colors.InputBackground, OmnisStyleSheet.Shapes.input)
-                        .border(1.dp, OmnisStyleSheet.Colors.BorderMuted, OmnisStyleSheet.Shapes.input)
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Start
                 ) {
-                    BasicTextField(
-                        value = inputQuery,
-                        onValueChange = onQueryChange,
-                        textStyle = TextStyle(
-                            color = OmnisStyleSheet.Colors.TextPrimary,
-                            fontSize = 13.sp,
-                            fontFamily = FontFamily.Default
-                        ),
-                        cursorBrush = SolidColor(OmnisStyleSheet.Colors.CyanAccent),
-                        maxLines = 4,
-                        keyboardOptions = KeyboardOptions(
-                            imeAction = ImeAction.Send
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onSend = {
-                                if (canSend) {
-                                    onSend()
-                                }
-                            }
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("chat_input_field"),
-                        decorationBox = { innerTextField ->
-                            if (inputQuery.isEmpty()) {
-                                val placeholderText = if (isListening) {
-                                    if (isEnglish) "Listening to your voice..." else "Poslouchám váš hlas..."
-                                } else {
-                                    OmnisStrings.chatInputPlaceholder(isTechnical = false, lang = currentLang)
-                                }
-                                Text(
-                                    text = placeholderText,
-                                    color = if (isListening) OmnisStyleSheet.Colors.CyanAccent else OmnisStyleSheet.Colors.TextMuted,
-                                    fontSize = 13.sp
-                                )
-                            }
-                            innerTextField()
-                        }
-                    )
-                }
-
-                IconButton(
-                    onClick = onMicClick,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(if (isListening) Color(0x33FF0055) else Color.Transparent)
-                        .minimumInteractiveComponentSize()
-                ) {
-                    Icon(
-                        Icons.Default.Mic,
-                        contentDescription = if (isListening) {
-                            if (isEnglish) "Stop recording" else "Zastavit nahrávání"
-                        } else {
-                            OmnisStrings.chatVoiceInput(currentLang)
-                        },
-                        tint = if (isListening) Color(0xFFFF2A6D) else OmnisStyleSheet.Colors.CyanAccent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                IconButton(
-                    onClick = {
-                        if (canSend) {
-                            onSend()
-                        }
-                    },
-                    enabled = canSend,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (canSend)
-                                OmnisStyleSheet.Colors.CyanAccent
-                            else
-                                OmnisStyleSheet.Colors.BorderMuted
+                    IconButton(
+                        onClick = onAttachFile,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = OmnisStrings.chatAttachDoc(currentLang),
+                            tint = OmnisStyleSheet.Colors.CyanAccent,
+                            modifier = Modifier.size(20.dp)
                         )
-                        .testTag("send_query_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = if (isEnglish) "Send question" else "Odeslat dotaz",
-                        tint = if (canSend)
-                            Color.Black
-                        else
-                            OmnisStyleSheet.Colors.TextMuted,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    }
+
+                    IconButton(
+                        onClick = onCameraClick,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            Icons.Default.CameraAlt,
+                            contentDescription = OmnisStrings.chatAttachImage(currentLang),
+                            tint = OmnisStyleSheet.Colors.CyanAccent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    if (onOpenModules != null) {
+                        IconButton(
+                            onClick = onOpenModules,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("open_modular_bottom_sheet_btn")
+                        ) {
+                            Icon(
+                                Icons.Default.Shield,
+                                contentDescription = if (isEnglish) "Smart modules & audit" else "Nástroje a právní přehled",
+                                tint = OmnisStyleSheet.Colors.CyanAccent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    IconButton(
+                        onClick = onMicClick,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .background(if (isListening) Color(0x33FF0055) else Color.Transparent)
+                    ) {
+                        Icon(
+                            Icons.Default.Mic,
+                            contentDescription = if (isListening) {
+                                if (isEnglish) "Stop recording" else "Zastavit nahrávání"
+                            } else {
+                                OmnisStrings.chatVoiceInput(currentLang)
+                            },
+                            tint = if (isListening) Color(0xFFFF2A6D) else OmnisStyleSheet.Colors.CyanAccent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }

@@ -708,11 +708,15 @@ class OmnisViewModel @JvmOverloads constructor(
     init {
         repository.initAppContext(application)
         OmnisGeminiClient.init(application)
-        OmnisBatchSyncScheduler.scheduleNetworkRecoverySync(application)
+        if (!com.example.data.DatabaseConfig.isTesting) {
+            OmnisBatchSyncScheduler.scheduleNetworkRecoverySync(application)
+        }
         com.example.auth.OmnisAuthService.init(application)
         com.example.ui.user.BadgeTriggerManager.init(application)
         loadUserProfile()
-        checkCloudConnection()
+        if (!com.example.data.DatabaseConfig.isTesting) {
+            checkCloudConnection()
+        }
 
         // Observe central telemetry
         viewModelScope.launch {
@@ -724,6 +728,13 @@ class OmnisViewModel @JvmOverloads constructor(
             CloudSqlSyncManager.syncStatus.collect { status ->
                 cloudSqlSyncStatus.value = status
             }
+        }
+        viewModelScope.launch {
+            com.example.gateway.OmnisCircuitBreaker.telemetry
+                .drop(1)
+                .collect { breakerTelemetry ->
+                    isCircuitBreakerTripped.value = breakerTelemetry.isDegraded
+                }
         }
     }
 
@@ -1149,8 +1160,8 @@ class OmnisViewModel @JvmOverloads constructor(
                 isSelfCorrected = true
             }
 
-            // Monitor confidence
-            com.example.monitoring.TensorMonitorService.shouldTriggerSelfHealing(synthRes.confidenceScore)
+            // Sync final tensor confidence score after optional self-healing cycle
+            com.example.monitoring.TensorMonitorService.confidenceScore.value = synthRes.confidenceScore
 
             simSys.value = synthRes.valSys
             simEcon.value = synthRes.valEcon

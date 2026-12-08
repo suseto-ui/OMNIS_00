@@ -68,334 +68,387 @@ fun AdminTopAppBar(
     val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
     var showExportMenu by remember { mutableStateOf(false) }
 
-    TopAppBar(
-        modifier = modifier,
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = OmnisBgDark,
-            titleContentColor = Color.White
-        ),
-        navigationIcon = {
-            IconButton(onClick = onMenuClick) {
-                Icon(
-                    imageVector = Icons.Default.Menu,
-                    contentDescription = "Otevřít administrátorskou nabídku",
-                    tint = OmnisAmber
-                )
-            }
-        },
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = "O.M.N.I.S.",
-                    fontWeight = FontWeight.Black,
-                    fontSize = 15.sp,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 0.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Clip
-                )
-                Surface(
-                    color = OmnisAmber.copy(alpha = 0.15f),
-                    shape = RoundedCornerShape(4.dp),
-                    modifier = Modifier.border(0.5.dp, OmnisAmber, RoundedCornerShape(4.dp))
-                ) {
-                    Text(
-                        text = getAdminTabTitle(activeTab),
-                        color = OmnisAmber,
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                    )
-                }
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val isCompactWidth = maxWidth < 420.dp
+        val isWideWidth = maxWidth >= 540.dp
 
-                if (activeTab == OmnisTab.CHAT && activeThreadTitle.isNotBlank()) {
-                    Surface(
-                        color = OmnisPanelDark,
-                        shape = RoundedCornerShape(4.dp),
-                        modifier = Modifier.border(0.5.dp, OmnisBorderDark, RoundedCornerShape(4.dp))
-                    ) {
-                        Text(
-                            text = "🧵 $activeThreadTitle",
-                            color = OmnisAmber,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFamily = FontFamily.Monospace,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .widthIn(max = 120.dp)
-                                .padding(horizontal = 4.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-            }
-        },
-        actions = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                modifier = Modifier.padding(end = 4.dp)
-            ) {
-                // Přepínač režimu: Standard vs Expert
-                Surface(
-                    onClick = onToggleUserMode,
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) OmnisEmerald.copy(alpha = 0.18f) else OmnisViolet.copy(alpha = 0.25f),
-                    border = androidx.compose.foundation.BorderStroke(
-                        1.dp,
-                        if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) OmnisEmerald else OmnisViolet
-                    )
-                ) {
-                    Text(
-                        text = if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) {
-                            if (currentLang == AppLanguage.EN) "🌱 Beg." else "🌱 Zač."
-                        } else "⚡ Exp.",
-                        color = if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) OmnisEmerald else OmnisViolet,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                    )
-                }
-
-                // Přepínač Token Saver / Eco Mode (Batched 1-Call 88% Token Saving)
-                Surface(
-                    onClick = onToggleEcoMode,
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (isEcoModeEnabled) OmnisEmerald.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.05f),
-                    border = androidx.compose.foundation.BorderStroke(
-                        1.dp,
-                        if (isEcoModeEnabled) OmnisEmerald else OmnisBorderDark
-                    ),
-                    modifier = Modifier.testTag("admin_topbar_eco_mode_toggle")
-                ) {
-                    Text(
-                        text = if (isEcoModeEnabled) "🍃 Eco ON" else "🍃 Eco OFF",
-                        color = if (isEcoModeEnabled) OmnisEmerald else OmnisTextMuted,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                    )
-                }
-
-                // Indikátor stavu PostgreSQL 17 synchronizace
-                val isSpinning = syncStatus is com.example.data.CloudSqlSyncManager.SyncStatus.Syncing ||
-                        syncStatus is com.example.data.CloudSqlSyncManager.SyncStatus.Connecting
-                val syncRotation by rememberInfiniteTransition(label = "adm_sync_rot").animateFloat(
-                    initialValue = 0f,
-                    targetValue = 360f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(1000, easing = LinearEasing),
-                        repeatMode = RepeatMode.Restart
-                    ),
-                    label = "adm_sync_spin"
-                )
-                val (syncTint, syncIcon) = when (syncStatus) {
-                    is com.example.data.CloudSqlSyncManager.SyncStatus.Syncing,
-                    is com.example.data.CloudSqlSyncManager.SyncStatus.Connecting -> Pair(OmnisCyan, Icons.Default.Sync)
-                    is com.example.data.CloudSqlSyncManager.SyncStatus.Offline -> Pair(OmnisAmber, Icons.Default.CloudOff)
-                    is com.example.data.CloudSqlSyncManager.SyncStatus.Success -> Pair(OmnisEmerald, Icons.Default.CloudDone)
-                    com.example.data.CloudSqlSyncManager.SyncStatus.Idle -> Pair(OmnisTextMuted, Icons.Default.Sync)
-                }
-
-                IconButton(
-                    onClick = onSyncClick,
-                    modifier = Modifier
-                        .testTag("admin_topbar_cloudsql_sync_button")
-                        .size(30.dp)
-                ) {
+        TopAppBar(
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = OmnisBgDark,
+                titleContentColor = Color.White
+            ),
+            navigationIcon = {
+                IconButton(onClick = onMenuClick) {
                     Icon(
-                        imageVector = syncIcon,
-                        contentDescription = "PostgreSQL 17 Synchronizace",
-                        tint = syncTint,
-                        modifier = Modifier
-                            .size(17.dp)
-                            .then(if (isSpinning) Modifier.rotate(syncRotation) else Modifier)
+                        imageVector = Icons.Default.Menu,
+                        contentDescription = if (currentLang == AppLanguage.EN) "Open admin menu" else "Otevřít administrátorskou nabídku",
+                        tint = OmnisAmber
                     )
                 }
-
-                if (activeTab == OmnisTab.CHAT) {
-                    IconButton(
-                        onClick = onNewThreadClick,
-                        modifier = Modifier.size(30.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AddComment,
-                            contentDescription = "Nové vlákno",
-                            tint = OmnisAmber,
-                            modifier = Modifier.size(17.dp)
-                        )
-                    }
-                }
-
-                // Více možností (Overflow Menu)
-                var showAdminOverflowMenu by remember { mutableStateOf(false) }
-                Box {
-                    IconButton(
-                        onClick = { showAdminOverflowMenu = true },
-                        modifier = Modifier.size(30.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.MoreVert,
-                            contentDescription = "Více možností",
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    DropdownMenu(
-                        expanded = showAdminOverflowMenu,
-                        onDismissRequest = { showAdminOverflowMenu = false },
-                        modifier = Modifier.background(OmnisPanelDark)
-                    ) {
-                        DropdownMenuItem(
-                            text = {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Settings,
-                                        contentDescription = null,
-                                        tint = OmnisAmber,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = if (currentLang == AppLanguage.EN) "Settings" else "Nastavení",
-                                        color = Color.White,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 12.sp
-                                    )
-                                }
-                            },
-                            onClick = {
-                                showAdminOverflowMenu = false
-                                onTabSelected(OmnisTab.SETTINGS)
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(Icons.Default.Info, contentDescription = null, tint = OmnisAmber, modifier = Modifier.size(16.dp))
-                                    Text(
-                                        text = if (currentLang == AppLanguage.EN) "Interactive Help" else "Interaktivní nápověda",
-                                        color = Color.White,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 12.sp
-                                    )
-                                }
-                            },
-                            onClick = {
-                                showAdminOverflowMenu = false
-                                onHelpClick()
-                            }
-                        )
-
-                        DropdownMenuItem(
-                            text = {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(16.dp))
-                                    Text(
-                                        text = if (currentLang == AppLanguage.EN) "Clear Memory History" else "Vymazat historii paměti",
-                                        color = Color.White,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 12.sp
-                                    )
-                                }
-                            },
-                            onClick = {
-                                showAdminOverflowMenu = false
-                                onDeleteHistoryClick()
-                            }
-                        )
-
-                        if (activeTab == OmnisTab.CHAT) {
-                            HorizontalDivider(color = OmnisBorderDark)
-                            DropdownMenuItem(
-                                text = {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = OmnisAmber, modifier = Modifier.size(16.dp))
-                                        Text(
-                                            text = OmnisStrings.topBarExportPdf(currentLang),
-                                            color = Color.White,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 12.sp
-                                        )
-                                    }
-                                },
-                                onClick = {
-                                    showAdminOverflowMenu = false
-                                    onExportPdfClick()
-                                }
+            },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "O.M.N.I.S.",
+                        fontWeight = FontWeight.Black,
+                        fontSize = if (isCompactWidth) 15.sp else 16.sp,
+                        fontFamily = FontFamily.Default,
+                        letterSpacing = 0.6.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Visible
+                    )
+                    if (!isCompactWidth) {
+                        Surface(
+                            color = OmnisAmber.copy(alpha = 0.15f),
+                            shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier.border(0.5.dp, OmnisAmber, RoundedCornerShape(4.dp))
+                        ) {
+                            Text(
+                                text = getAdminTabTitle(activeTab),
+                                color = OmnisAmber,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                             )
+                        }
+                    }
 
-                            DropdownMenuItem(
-                                text = {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Icon(Icons.Default.Description, contentDescription = null, tint = OmnisEmerald, modifier = Modifier.size(16.dp))
-                                        Text(
-                                            text = if (currentLang == AppLanguage.EN) "Export to Markdown (.md)" else "Exportovat do Markdownu (.md)",
-                                            color = Color.White,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 12.sp
-                                        )
-                                    }
-                                },
-                                onClick = {
-                                    showAdminOverflowMenu = false
-                                    onExportMarkdownClick()
-                                }
-                            )
-
-                            DropdownMenuItem(
-                                text = {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = Color(0xFFFF5252), modifier = Modifier.size(16.dp))
-                                        Text(
-                                            text = if (currentLang == AppLanguage.EN) "Certified Audit Report" else "Certifikovaný auditní protokol",
-                                            color = Color.White,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 12.sp
-                                        )
-                                    }
-                                },
-                                onClick = {
-                                    showAdminOverflowMenu = false
-                                    onExportCertifiedAuditClick()
-                                }
+                    if (isWideWidth && activeTab == OmnisTab.CHAT && activeThreadTitle.isNotBlank()) {
+                        Surface(
+                            color = OmnisPanelDark,
+                            shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier.border(0.5.dp, OmnisBorderDark, RoundedCornerShape(4.dp))
+                        ) {
+                            Text(
+                                text = "🧵 $activeThreadTitle",
+                                color = OmnisAmber,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .widthIn(max = 120.dp)
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
                             )
                         }
                     }
                 }
+            },
+            actions = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(end = 2.dp)
+                ) {
+                    Surface(
+                        onClick = onToggleUserMode,
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) {
+                            OmnisEmerald.copy(alpha = 0.18f)
+                        } else {
+                            OmnisViolet.copy(alpha = 0.25f)
+                        },
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) OmnisEmerald else OmnisViolet
+                        ),
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Text(
+                            text = if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) {
+                                if (currentLang == AppLanguage.EN) "🌱 Beg" else "🌱 Zač"
+                            } else {
+                                "⚡ Exp"
+                            },
+                            color = if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) OmnisEmerald else OmnisViolet,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Default,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        )
+                    }
+
+                    Surface(
+                        onClick = onToggleEcoMode,
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isEcoModeEnabled) OmnisEmerald.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.05f),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (isEcoModeEnabled) OmnisEmerald else OmnisBorderDark
+                        ),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("admin_topbar_eco_mode_toggle")
+                    ) {
+                        Text(
+                            text = if (isCompactWidth) {
+                                if (isEcoModeEnabled) "🍃 ON" else "🍃 OFF"
+                            } else {
+                                if (isEcoModeEnabled) "🍃 Eco ON" else "🍃 Eco OFF"
+                            },
+                            color = if (isEcoModeEnabled) OmnisEmerald else OmnisTextMuted,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Default,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        )
+                    }
+
+                    val isSpinning = syncStatus is com.example.data.CloudSqlSyncManager.SyncStatus.Syncing ||
+                            syncStatus is com.example.data.CloudSqlSyncManager.SyncStatus.Connecting
+                    val syncRotation = if (isSpinning) {
+                        rememberInfiniteTransition(label = "adm_sync_rot").animateFloat(
+                            initialValue = 0f,
+                            targetValue = 360f,
+                            animationSpec = infiniteRepeatable(
+                                animation = tween(1000, easing = LinearEasing),
+                                repeatMode = RepeatMode.Restart
+                            ),
+                            label = "adm_sync_spin"
+                        ).value
+                    } else {
+                        0f
+                    }
+                    val (syncTint, syncIcon) = when (syncStatus) {
+                        is com.example.data.CloudSqlSyncManager.SyncStatus.Syncing,
+                        is com.example.data.CloudSqlSyncManager.SyncStatus.Connecting -> Pair(OmnisCyan, Icons.Default.Sync)
+                        is com.example.data.CloudSqlSyncManager.SyncStatus.Offline -> Pair(OmnisAmber, Icons.Default.CloudOff)
+                        is com.example.data.CloudSqlSyncManager.SyncStatus.Success -> Pair(OmnisEmerald, Icons.Default.CloudDone)
+                        com.example.data.CloudSqlSyncManager.SyncStatus.Idle -> Pair(OmnisTextMuted, Icons.Default.Sync)
+                    }
+
+                    IconButton(
+                        onClick = onSyncClick,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .minimumInteractiveComponentSize()
+                            .testTag("admin_topbar_cloudsql_sync_button")
+                    ) {
+                        Icon(
+                            imageVector = syncIcon,
+                            contentDescription = if (currentLang == AppLanguage.EN) "PostgreSQL 17 Sync" else "PostgreSQL 17 Synchronizace",
+                            tint = syncTint,
+                            modifier = Modifier
+                                .size(19.dp)
+                                .then(if (isSpinning) Modifier.rotate(syncRotation) else Modifier)
+                        )
+                    }
+
+                    if (!isCompactWidth && activeTab == OmnisTab.CHAT) {
+                        IconButton(
+                            onClick = onNewThreadClick,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .minimumInteractiveComponentSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AddComment,
+                                contentDescription = OmnisStrings.topBarNewThread(currentLang),
+                                tint = OmnisAmber,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+
+                    var showAdminOverflowMenu by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(
+                            onClick = { showAdminOverflowMenu = true },
+                            modifier = Modifier
+                                .size(40.dp)
+                                .minimumInteractiveComponentSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = if (currentLang == AppLanguage.EN) "More options" else "Více možností",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = showAdminOverflowMenu,
+                            onDismissRequest = { showAdminOverflowMenu = false },
+                            modifier = Modifier.background(OmnisPanelDark)
+                        ) {
+                            if (isCompactWidth && activeTab == OmnisTab.CHAT) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.AddComment,
+                                                contentDescription = null,
+                                                tint = OmnisAmber,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = OmnisStrings.topBarNewThread(currentLang),
+                                                color = Color.White,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 12.sp
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        showAdminOverflowMenu = false
+                                        onNewThreadClick()
+                                    }
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Settings,
+                                            contentDescription = null,
+                                            tint = OmnisAmber,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = if (currentLang == AppLanguage.EN) "Settings" else "Nastavení",
+                                            color = Color.White,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    showAdminOverflowMenu = false
+                                    onTabSelected(OmnisTab.SETTINGS)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(Icons.Default.Info, contentDescription = null, tint = OmnisAmber, modifier = Modifier.size(16.dp))
+                                        Text(
+                                            text = if (currentLang == AppLanguage.EN) "Interactive Help" else "Interaktivní nápověda",
+                                            color = Color.White,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    showAdminOverflowMenu = false
+                                    onHelpClick()
+                                }
+                            )
+
+                            DropdownMenuItem(
+                                text = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(16.dp))
+                                        Text(
+                                            text = if (currentLang == AppLanguage.EN) "Clear Memory History" else "Vymazat historii paměti",
+                                            color = Color.White,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    showAdminOverflowMenu = false
+                                    onDeleteHistoryClick()
+                                }
+                            )
+
+                            if (activeTab == OmnisTab.CHAT) {
+                                HorizontalDivider(color = OmnisBorderDark)
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = OmnisAmber, modifier = Modifier.size(16.dp))
+                                            Text(
+                                                text = OmnisStrings.topBarExportPdf(currentLang),
+                                                color = Color.White,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 12.sp
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        showAdminOverflowMenu = false
+                                        onExportPdfClick()
+                                    }
+                                )
+
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(Icons.Default.Description, contentDescription = null, tint = OmnisEmerald, modifier = Modifier.size(16.dp))
+                                            Text(
+                                                text = if (currentLang == AppLanguage.EN) "Export to Markdown (.md)" else "Exportovat do Markdownu (.md)",
+                                                color = Color.White,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 12.sp
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        showAdminOverflowMenu = false
+                                        onExportMarkdownClick()
+                                    }
+                                )
+
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = Color(0xFFFF5252), modifier = Modifier.size(16.dp))
+                                            Text(
+                                                text = if (currentLang == AppLanguage.EN) "Certified Audit Report" else "Certifikovaný auditní protokol",
+                                                color = Color.White,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 12.sp
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        showAdminOverflowMenu = false
+                                        onExportCertifiedAuditClick()
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
             }
-        }
-    )
+        )
+    }
 }
 
 private fun getAdminTabTitle(tab: OmnisTab): String {

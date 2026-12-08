@@ -471,7 +471,7 @@ class GeminiCognitiveService:
         models_to_try = [
             MODEL_NAME,
             "gemini-3.5-flash",
-            "gemini-3.6-flash",
+            "gemini-2.5-flash",
             "gemini-flash-latest",
             "gemma-4-26b-a4b-it",
             "gemma-4-31b-it",
@@ -514,7 +514,7 @@ class GeminiCognitiveService:
                             # 1. ENFORCE HARD-CODED SCHEMA
                             parsed = self._enforce_strict_schema(parsed)
                             
-                            assembled = assemble_omnis_cognitive_cycle(
+                            assembled = await assemble_omnis_cognitive_cycle(
                                 raw_query=query,
                                 ontology_domain=ontology_domain,
                                 context_memories=context_memories,

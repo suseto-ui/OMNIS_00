@@ -3,9 +3,9 @@
 ## 1. Metrika Kvality a Testovací Brána ($Q_{\text{omnis}}$ & SonarQube Formula)
 - **Vzorec kombinovaného pokrytí:**
   $$\text{Coverage} = \frac{CT + CF + LC}{2 \cdot B + EL} \ge 80.0\%$$
-  Ověřováno skriptem `scripts/verify_quality_gate.py` nad Cobertura XML výstupem (`coverage.xml`).
+  Ověřováno skriptem `scripts/verify_quality_gate.py` nad Cobertura XML výstupem (`coverage.xml`) v `.github/workflows/production-ci-cd.yml`.
 - **Cyklomatická složitost:** Maximum $\le 15$ na metodu (ověřováno nástrojem `radon cc` v CI).
-- **Kognitivní skóre $Q_{\text{omnis}}$:** Cílový práh $\ge 0.90$ při normální entropii ($S < 2.08$ nats) a nulovém počtu kritických děr v topologii ($b_1 = 0$ nebo stabilizovaný cyklus).
+- **8D Harmonická matice & $Q_{\text{omnis}}$:** Kompozitní index využívá clamped harmonický průměr $H_w = 8 / \sum (1/\max(0.01, s_d))$ (citlivost na úzké hrdlo v jediné doméně) v `AkgeTensorKernel.kt` i `backend/omnis_pipeline.py`; cílový práh $Q_{\text{omnis}} \ge 0.90$ při entropii $S < 2.08$ nats.
 
 ## 2. Normativní Pokrytí (Compliance Verification)
 | Standard / Nařízení | Implementovaný Mechanismus | Soubor / Důkaz |

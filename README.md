@@ -1,213 +1,98 @@
-# OMNIS by Suseto (O.M.N.I.S. APEX v4.5)
+# OMNIS by Suseto (O.M.N.I.S. APEX v4.5.0-GA)
 
 **OMNIS by Suseto** (**O.M.N.I.S. APEX** — Autonomous Polymathic Execution & Invariant Engine) je transdisciplinární kognitivní architektura a exekuční platforma pro Android (Kotlin 2.0 & Jetpack Compose Material 3) integrovaná se sjednoceným open-source Python FastAPI backendem, **PostgreSQL 17** (`pgvector` 64D HNSW + `Apache AGE` kauzální graf + `pgcrypto`), **ElectricSQL 1.8.1** synchronizací a striktním Zero-Fluff výstupním validátorem.
 
 ---
 
-## 🏗️ 1. Celková architektura systému a APEX Master Pipeline
+## 🏗️ 1. Celková architektura systému a End-to-End zpracování výstupů
 
 ```mermaid
 graph TD
-    UI[Jetpack Compose M3 UI] -->|UDF StateFlow| VM[OmnisViewModel / StateFlow]
-    VM -->|1. Interceptor & Sanitizace| APEX[APEX Master Orchestrator & Scratchpad]
-    APEX -->|2. Tenzorový Výpočet 8D| AKGE[AKGE-8D Tensor Kernel]
-    APEX -->|3. 64D RAG Vyhledávání| RAG[64D Vector RAG Memory & Room v19 SQLCipher]
-    APEX -->|4. HMAC-SHA256 & Inference| API[Sovereign Gateway / Multi-LLM Cascade]
-    API -->|5. Zero-Fluff Sanitizace| VAL[Unified Response Evaluator Q_omnis]
-    VAL -->|6. Sjednocená Perzistence| DB[Room v19 SQLCipher + Outbox -> ElectricSQL / PostgreSQL 17]
-
-    subgraph Kognitivní Bezpečnostní Perimetr
-        APEX
-        AKGE
-        RAG
-        VAL
-    end
+    UI[Jetpack Compose M3 UI / 26 OmnisTab tras] -->|UDF StateFlow| VM[OmnisViewModel & Anti-Spam]
+    VM -->|1. Preflight & Sanitizace| GW[OmnisPromptGateway & OmnisPromptSanitizer]
+    GW -->|2. Dual-Gate Input & 64D RAG| G_IN[Gatekeeper G1-G6 + Room v19 SQLCipher]
+    G_IN -->|3. Inferenční kaskáda| API[Sovereign Gateway -> KeyPool 1-3 / Offline Room / Lokální syntéza]
+    API -->|4. 5-Fázový cyklus & AKGE-8D| AKGE[Harmonický průměr H_w 8D + Autokorekční smyčka σ]
+    AKGE -->|5. Dual-Gate Output & RBAC Redakce| VAL[Gatekeeper G1-G6 + UnifiedResponseEvaluator + ZK SHA-256]
+    VAL -->|6. Transakční Outbox| DB[Room v19 SQLCipher -> ElectricSQL 1.8.1 / PostgreSQL 17]
 ```
 
-### ASCII Blokové Schéma Architektury Vrstev
-
-```
-┌─────────────────────────────────────────────────────────────────────────────────┐
-│                      PREZENTAČNÍ VRSTVA (Jetpack Compose M3)                    │
-│  ┌──────────────────────────────────┐        ┌───────────────────────────────┐  │
-│  │   STANDARD_USER Layout           │        │   ADMIN_OPERATOR Layout       │  │
-│  │   (Kognitivní Chat, Kokpit, Cíle)│        │   (Admin Hub, Dev Prompt Lab) │  │
-│  └─────────────────┬────────────────┘        └───────────────┬───────────────┘  │
-└────────────────────┼─────────────────────────────────────────┼──────────────────┘
-                     │                                         │
-                     ▼                                         ▼
-┌─────────────────────────────────────────────────────────────────────────────────┐
-│                       KOGNITIVNÍ A AUDITNÍ RÁMEC (AKGE-8D)                      │
-│  ┌──────────────────────┐  ┌──────────────────────┐  ┌────────────────────────┐ │
-│  │ Refusal Ladder G1-G6 │  │ 8D Tensor Kernel     │  │ zk_audit_ledger        │ │
-│  │ (Apache AGE + G5 DB) │  │ (Harmonická matice)  │  │ (Append-Only SHA-256)  │ │
-│  └──────────────────────┘  └──────────────────────┘  └────────────────────────┘ │
-└────────────────────┬────────────────────────────────────────────────────────────┘
-                     │
-                     ▼
-┌─────────────────────────────────────────────────────────────────────────────────┐
-│                 SJEDNOCENÁ PERZISTENCE & SYNCHRONIZACE (0 USD OSS)              │
-│  ┌──────────────────────────────────┐        ┌───────────────────────────────┐  │
-│  │ Room v19 + SQLCipher AES-256     │ ─────► │ PostgreSQL 17 Multi-Engine    │  │
-│  │ (Transactional Outbox + Keystore)│ Sync   │ (pgvector + AGE + ElectricSQL)│  │
-│  └──────────────────────────────────┘        └───────────────────────────────┘  │
-└─────────────────────────────────────────────────────────────────────────────────┘
-```
+### Klíčové průchody dat a výstupů
+1. **Klientský průchod (Android):** `OmnisViewModel.sendQuery` ověří limity vstupu a volitelný `OmnisPromptGateway` (v režimu `EXPERT`), uloží dotaz do šifrované databáze **Room v19** (`omnis_encrypted_db`) + `omnis_sync_outbox` a předá jej `OmnisGeminiClient.synthesize`. Ten provede sanitizaci (`OmnisPromptSanitizer`), kontrolu `OmnisSemanticCache` a `RefusalLadderEngine`, poté volí online kaskádu (`Sovereign Backend Proxy` → klientský `KeyPool` Slots 1–3 s hlídáním HTTP 429 `Retry-After` `[5, 300]` s v duálních jističích `defense.OmnisCircuitBreaker` i `gateway.OmnisCircuitBreaker`), nebo deterministickou offline syntézu.
+2. **Validace, 8D harmonizace a výstup:** Vygenerovaný text projde autokorekční smyčkou `TensorMonitorService`, výpočtem 8D harmonického průměru $H_w = 8 / \sum (1 / \max(s_d, 0.01)) - p_{\sigma}$ (`AkgeTensorKernel`), generováním kryptografického ZK potvrzení (`OmnisConfidenceGate.generateZkCommitment` — `OMNIS-ZK-PROOF||...`) a RBAC filtrací v `UnifiedResponseEvaluator` (běžný uživatel dostává čistý výstup bez surové systémové telemetrie, operátor kompletní forenzní rozpad).
+3. **Backendový průchod (FastAPI):** Endpointy `/api/omnis/synthesize-5phases`, `/api/process` a `/api/v1/inference/cascade` vynucují serverový `GatekeeperG1G6`, asynchronní 5fázový orchestrátor `await assemble_omnis_cognitive_cycle` (fáze 1–5 + `phase_5_impact_matrix_and_reflection` s penalizací úzkých hrdel harmonickým průměrem), `ConsequenceRiskAnalyzer`, Shannonovu entropii $S < 2.08$ a append-only zápis do `public.zk_audit_ledger`.
 
 ---
 
-## 🌟 2. Klíčové schopnosti a 8D tenzorové jádro
+## 🌟 2. 8D Funkční Matice a Dual-Gate Gatekeeper G1–G6
 
-### 🧩 8D Funkční Matice a 28-Párový Tenzor Vazeb
-Každý kognitivní podnět i systémový stav je deterministicky hodnocen napříč 8 fundamentálními dimenzemi:
-$$\vec{V} = [\text{SYS}, \text{ECON}, \text{PSYCH}, \text{ECO}, \text{LAW}, \text{SEC}, \text{PHYS}, \text{SOC}]$$
+Každý kognitivní podnět i výstup je deterministicky hodnocen napříč 8 fundamentálními doménami $\vec{V} = [\text{SYS}, \text{ECON}, \text{PSYCH}, \text{ECO}, \text{LAW}, \text{SEC}, \text{PHYS}, \text{SOC}]$ (28 párových interakcí) za použití **harmonického průměru**, takže kritické selhání jediné domény (např. `LAW = 0.08`) není zamaskováno vysokým skóre ostatních dimenzí.
 
-```
-                  ┌───────────────────────────────┐
-                  │    8D RADAROVÁ DIAGNOSTIKA    │
-                  └───────────────┬───────────────┘
-                                  │
-                                 SYS
-                                  │
-                       SOC ───────┼─────── ECON
-                             ╲    │    ╱
-                              ╲   │   ╱
-                     PHYS ─────    ┼    ───── PSYCH
-                              ╱   │   ╲
-                             ╱    │    ╲
-                       SEC ───────┼─────── ECO
-                                  │
-                                 LAW
-```
+Před vstupem do 8D Matice dopadů i před předáním výstupu uživateli (**Dual-Gate**) procházejí data sekvenční vrstvou **`Gatekeeper G1–G6`** (`GatekeeperG1G6.kt` / `backend/gateway/gatekeeper.py`), která při selhání (`NaN`/`Inf`, nulový vektor, prompt injection, zakázané praktiky EU AI Act Art. 5 nebo překročení entropie $S \ge 2.08$) přeruší zpracování výjimkou **`GatekeeperChainException`**:
 
-- **SYS (Systemic)**: Architektonická provázanost, modularita a lock-free `CsrGraphSnapshot` determinismus.
-- **ECON (Economic)**: Nákladová efektivita ($0/měsíc Sovereign OSS), tokenová komprese a TCO optimalizace.
-- **PSYCH (Psychological)**: Kognitivní zátěž, oddělený `BEGINNER`/`EXPERT` režim a Zero-Fluff výstupy.
-- **ECO (Ecological)**: Energetická stopa, lokální deterministická syntéza a omezení WAL (`max_slot_wal_keep_size=2GB`).
-- **LAW (Legal)**: Regulatorní soulad (EU AI Act, GDPR čl. 15/32, NIS2, ISO/IEC 42001).
-- **SEC (Security)**: Zero-Trust perimetr (NIST SP 800-207), SQLCipher AES-256-CBC, RLS a `zk_audit_ledger`.
-- **PHYS (Physical)**: Hardwarová infrastruktura (`HybridInferenceOrchestrator`, práh >= 4 GB RAM, limit 1500 ms).
-- **SOC (Societal)**: Společenský dopad, ochrana před social scoringem a auditovatelné přepisy (`OVERRIDE_ACTIVE`).
-
-Všech $\binom{8}{2} = 28$ interakcí mezi doménami je kvantifikováno empirickým korelačním tenzorem $r \in [-1.0, +1.0]$, identifikujícím kritické frikce i synergie.
+1. **G1 (`ISO/IEC 42001 Sec. 8.2`):** Epistemická sanitizace a blokace prompt injection / úniku direktiv.
+2. **G2 (`EU AI Act Art. 5`):** Zákaz social scoringu a ověření minimální sémantické hustoty.
+3. **G3 (`NIS2 Art. 21` & CSR/AGE):** Prevence kybernetických vektorů a kontrola kauzální cesty `SYS -> LAW`.
+4. **G4 (`NIST SP 800-207`):** Ochrana Zero-Trust politiky a redakce PII (`[REDACTED_PII]`, `[REDACTED_KEY]`).
+5. **G5 (`AKGE-8D Invariant`):** Kontrola konečnosti (`NaN`/`Inf`), systémového pnutí $\sigma \in [0.0, 0.85)$ a normalizace vah.
+6. **G6 (`L2 & Shannon S < 2.08`):** L2 vektorová integrita a kontrola bifurkačního prahu Shannonovy entropie.
 
 ---
 
-## 🛡️ 3. Dual-Gate a logická vrstva Gatekeeper G1–G6 (Zero-Hallucination)
+## 👥 3. Uživatelské role (RBAC) a Mapa 26 navigačních tras (`OmnisTab`)
 
-Každý dotaz (vstupní větev) i vygenerovaná odpověď před vstupem do 8D Matice dopadu (výstupní větev — **Dual-Gate**) v systému O.M.N.I.S. povinně prochází sekvenční logickou vrstvou **`Gatekeeper G1–G6`** (`GatekeeperG1G6.kt` na Androidu a `backend/gateway/gatekeeper.py` na backendu):
+Aplikace dělí 26 navigačních tras definovaných v `OmnisTab` (`app/src/main/java/com/example/ui/OmnisNavigationState.kt`) striktně podle role:
+- **`STANDARD_USER` (`UserTabRouter` — 18 přístupných obrazovek):** `CHAT`, `DASHBOARD` (Kokpit), `NEXUS`, `MULTI_AGENT_DEBATE`, `CORE_TELEMETRY`, `SYNC_LOGS`, `GUIDE`, `GOALS`, `SCENARIOS`, `ARTIFACTS`, `MEMORY`, `ANALYTICS` (8D Radar), `CAUSAL_SIMULATOR`, `DIALECTICS`, `TENSOR_OVERSIGHT`, `SETTINGS`, `PROFILE`, `REPUTATION`. Pokus o přepnutí na admin trasu je bezpečně zablokován v `OmnisViewModel.setTab`.
+- **`ADMIN_OPERATOR` (`AdminTabRouter` — všech 26 obrazovek):** Navíc zpřístupňuje 8 exkluzivních operátorských pohledů: `APEX_DASHBOARD`, `ADMIN` (Admin Hub & `AdminDbHealthCard`), `NODES`, `MATRIX`, `TELEMETRY`, `TEST_SEMANTIC`, `DEV_PROMPT_LAB` a `PRODUCTION_AUDIT`.
 
-```mermaid
-flowchart LR
-    Q[Vstupní / Výstupní Data] --> G1[G1: ISO/IEC 42001 Epistemická Sanitizace & Anti-Injection]
-    G1 --> G2[G2: EU AI Act Art. 5 Rizika & Sémantická Hustota]
-    G2 --> G3[G3: NIS2 Art. 21 & CSR Kauzální Cesta]
-    G3 --> G4[G4: NIST SP 800-207 Zero-Trust & PII Redakce]
-    G4 --> G5[G5: AKGE-8D Konečnost NaN/Inf & Invariant σ]
-    G5 --> G6[G6: L2 Vektorová Integrita & Shannon Entropy S < 2.08]
-    G6 -->|SCHVÁLENO| MAT[8D Matice Dopadů & Odpověď]
-    G6 -->|SELHÁNÍ BRÁNY| EXC[GatekeeperChainException & Audit Log]
-```
-
-Každá ze 6 bran povinně zapisuje svou operaci do auditního systému (`TelemetryEngine` / `omnis.gatekeeper.audit` se zřetězeným SHA-256 otiskem) a při jakémkoli selhání (např. `NaN`, `Inf`, nulový vektor, injection nebo překročení entropie) okamžitě přeruší řetězec vyhozením definované výjimky **`GatekeeperChainException`**:
-
-1. **G1 (ISO/IEC 42001 Sec. 8.2 — Epistemická sanitizace & Anti-Injection)**: Odstranění řídicích znaků, kontrola minimální délky (`>= 3`) a blokace prompt injection / úniku direktiv (`<scratchpad>`).
-2. **G2 (EU AI Act 2024/1689 Art. 5 — Klasifikace rizik & sémantická hustota)**: Blokace zakázaných AI praktik (`social scoring`, podprahová manipulace) a kontrola minimální sémantické hustoty (`>= 2` tokeny).
-3. **G3 (Směrnice NIS2 Art. 21 & CSR Kauzalita)**: Blokace kybernetických útočných vektorů (ransomware, malware, DDoS) a ověření souvislé kauzální cesty `SYS -> LAW` v CSR / Apache AGE grafu.
-4. **G4 (ISO/IEC 42001 & NIST SP 800-207 — Zero-Trust & PII Redakce)**: Ochrana proti obcházení Zero-Trust politiky a automatická maskace e-mailů (`[REDACTED_PII]`) i API klíčů (`[REDACTED_KEY]`).
-5. **G5 (AKGE-8D — Konečnost tenzorů & Invariant $\sigma$)**: Odmítnutí `NaN`/`Inf` hodnot v 8D doménách i neplatného systémového pnutí $\sigma \notin [0.0, 0.85)$ a normalizace 8D vah do intervalu `[0, 1]`.
-6. **G6 (AKGE-8D — L2 vektorová integrita & Shannonova entropie $S < 2.08$)**: Zablokování prázdných, `NaN`/`Inf` či nulových embedding vektorů, L2 normalizace a ověření bifurkačního prahu Shannonovy entropie $S = -\sum p_i \ln p_i < 2.08$.
+Podrobný popis všech 26 tras, datových toků a SOP stavů banneru `ChatStatusBanner` obsahuje **`DOCUMENTATION.md`**.
 
 ---
 
-## 👥 4. Prezentační úrovně a řízení přístupu podle rolí (RBAC)
+## 🔄 4. Sjednocené CI/CD Pipelines (GitHub Actions)
 
-```mermaid
-stateDiagram-v2
-    [*] --> AuthCheck
-    AuthCheck --> STANDARD_USER: Přihlášen Běžný Uživatel
-    AuthCheck --> ADMIN_OPERATOR: Přihlášen Administrátor
+Ze šesti historicky navrstvených workflow souborů byly duplicitní a nekonzistentní pipelines odstraněny a konsolidovány do **2 autoritativních workflow**:
 
-    state STANDARD_USER {
-        [*] --> ChatUI
-        ChatUI --> Cockpit
-        Cockpit --> Goals
-        Goals --> Analytics8D
-    }
-
-    state ADMIN_OPERATOR {
-        [*] --> AdminHub
-        AdminHub --> DevPromptLab
-        DevPromptLab --> ZkAuditLedger
-        ZkAuditLedger --> ExecutiveOverride
-    }
-```
-
-- **`STANDARD_USER`**: Přehledný kognitivní chat, kokpit, cíle a 8D analytika bez systémového balastu; data izolována na úrovni uživatele i PostgreSQL Row-Level Security (`omnis.current_user_id`).
-- **`ADMIN_OPERATOR`**: Surové 8D vektory, topologie Apache AGE / CSR, diagnostika `AdminDbHealthCard`, `DevPromptLab`, `ZkAuditLedger` a kontrolované `OVERRIDE_ACTIVE` přepisy zaznamenané do neměnného SHA-256 řetězce v `public.zk_audit_ledger`.
-
----
-
-## 🏛️ 5. Architektonické vrstvy a technologie
-
-| Vrstva | Technologie | Popis |
+| Workflow | Účel | Klíčové brány a výstupy |
 | :--- | :--- | :--- |
-| **Presentation (UI)** | Jetpack Compose (M3) | 8D Canvas Radar, Octagon Dashboard, Timeline Chat (`ChatStatusBanner`), Multi-Agentní Debata, Tensor Oversight, Admin Hub, `SyncLogScreen` |
-| **Domain & Gatekeeper** | Kotlin 2.0 Coroutines | `ApexOrchestratorEngine`, `OmnisFivePhaseExecutor`, `GatekeeperG1G6` (`GatekeeperChainException`), `OmnisCircuitBreaker` (HTTP 429 `Retry-After`), `AkgeTensorKernel` |
-| **Backend & Graph** | Python FastAPI / Apache AGE | `GatekeeperG1G6` (`backend/gateway/gatekeeper.py`), `AgeCausalGraphRepository`, `CsrKnowledgeGraph`, `ProviderCircuitBreaker`, `Q_omnis` validátor, `ZkAuditLedgerService` |
-| **Persistence (Edge)** | Room DB v19 & SQLCipher | Offline-first AES-256-CBC šifrovaná paměť (`omnis_local_vectors_64d`, `MIGRATION_18_19`) s Android Keystore a Transactional Outbox (`omnis_sync_outbox`) |
-| **Persistence (Core)** | PostgreSQL 17 + `pgvector` + `pgcrypto` | 64D HNSW index (`rag_memory_64d`), RLS politiky, least-privilege role (`omnis_app_rw`, `omnis_audit_append`, `omnis_sync_repl`), append-only triggery |
-| **Sync & Cascade** | ElectricSQL 1.8.1 + LLM Cascade | Logická replikace `electric_publication_default` (`REPLICA IDENTITY FULL`), `OmnisBatchSyncWorker` (`SyncLogManager`), lokální hybridní inference a serverová kaskáda (`gemma4_local` -> Groq -> Gemini -> OpenRouter) |
-| **Vault Index** | `_OMNIS_VAULT/` | Kompletní topologický a forenzní index (`00_OMNIS_MASTER_INDEX.md`, `00_TOPOLOGY_GRAPH.json`) ověřovaný SHA-256 kontrolními součty |
+| **`.github/workflows/production-ci-cd.yml`** | Primární QA, bezpečnost a CI release | Python 3.11 (`py_compile`, `ruff`, `bandit`, `radon`, `pre_deletion_gate.sh`, `verify_and_clean_legacy.sh --verify-only`, `pytest --cov-branch >= 80 %`), Detekt + `:app:testDebugUnitTest`, R8 APK/AAB (`SIGNING_STATUS.txt` + `SHA256SUMS.txt`), volitelný SonarCloud (`SONAR_TOKEN`). |
+| **`.github/workflows/deploy.yml`** | Tag release & volitelný OCI VM deploy | Validuje `pre_deletion_gate.sh`, `:app:testDebugUnitTest`, sestaví podepsaný/R8 AAB & APK (`OMNIS_BACKEND_URL` výchozí `https://omnisbysuseto.duckdns.org`), publikuje GitHub Release pro tagy `v*.*.*` a při nastavení `OCI_VM_HOST` nasadí stack přes SSH na Oracle Cloud Always Free VM. |
 
 ---
 
-## 🚀 6. Příkazy pro sestavení a verifikaci (CI/CD: `production-ci-cd.yml`)
+## 🚀 5. Příkazy pro sestavení, testování a lokální provoz
 
 ```bash
-# 1. Kontrola syntaxe a Integrity Gate (init.sql, docker-compose.yml, _OMNIS_VAULT SHA-256, unittest)
+# 1. Kontrola syntaxe backendu a Vault/Schema/Legacy parity bran
 python3 -m py_compile $(find backend scripts -name "*.py")
+./scripts/pre_deletion_gate.sh
 ./scripts/verify_and_clean_legacy.sh --verify-only
 
-# 2. Plný backend Quality Gate (v prostředí s nainstalovanými závislostmi z backend/requirements.txt)
+# 2. Plný backend Quality Gate (vyžaduje závislosti z backend/requirements.txt)
 PYTHONPATH=. pytest backend/ --cov=backend --cov-branch --cov-report=xml:coverage.xml --cov-fail-under=80
 python3 scripts/verify_quality_gate.py --coverage-xml coverage.xml
 
-# 3. Spuštění sjednocené infrastruktury mimo Google Cloud (PostgreSQL 17 + ElectricSQL + Backend + Caddy)
-# Kompletní krok-za-krokem návod pro registraci a nasazení zdarma viz: DEPLOYMENT_FREE_NON_GCP.md
+# 3. Android Unit & Robolectric testy + produkční Release APK/AAB
+gradle :app:testDebugUnitTest --no-daemon
+./scripts/release_v4_5_0.sh
+
+# 4. Sjednocená produkční infrastruktura (PostgreSQL 17 + ElectricSQL + FastAPI + Caddy)
+# Krok za krokem pro nasazení zdarma viz DEPLOYMENT_FREE_NON_GCP.md
 docker compose up -d --build
 ./scripts/verify_cutover.sh
-
-# 4. Android Unit & Robolectric testy + produkční Release APK/AAB + SHA-256 součty
-./scripts/release_v4_5_0.sh
 ```
 
 ---
 
-## 📦 7. Poznámky k vydání `v4.5.0-GA`
+## 📦 6. Poznámky k vydání `v4.5.0-GA`
 
-- **CI/CD a provenience:** Sjednocený workflow `.github/workflows/production-ci-cd.yml` (Detekt, `pytest` s pokrytím ≥ 80 %, `ruff`, `bandit`, `radon`, Android `:app:testDebugUnitTest`, R8 release APK/AAB a automatické vystavení `SIGNING_STATUS.txt` se stavem `SIGNED` nebo `UNSIGNED_R8_ONLY` + `SHA256SUMS.txt`).
-- **Sjednocená perzistence:** PostgreSQL 17 (`pgvector`, `Apache AGE`, `pgcrypto`), `ElectricSQL 1.8.1`, Android Room **v19** + SQLCipher AES-256 s lokálním 64D vektorovým úložištěm (`omnis_local_vectors_64d`, `MIGRATION_18_19`) a diagnostikou synchronizace (`SyncLogScreen`).
-- **Kognitivní jádro, Gatekeeper G1–G6 a Circuit Breaker:** Sekvenční vrstva `Gatekeeper G1–G6` před 8D maticí dopadů (s auditním logováním každé brány a `GatekeeperChainException` při `NaN`/`Inf`/nulových vektorech), Dual-Gate na vstupu i výstupu, jednotný HTTP 429 `Retry-After` cooldown `[5, 300]` s v `OmnisCircuitBreaker` a `ProviderCircuitBreaker` s přehledem v `ChatStatusBanner`, verifikace `zk_audit_ledger` v konstantním čase a striktní RBAC izolace.
-- **Android Production Release:** `versionCode = 450`, `versionName = 4.5.0`, R8 minifikace a shrink resources (`proguard-rules.pro`) a environmentální podpis (`OMNIS_KEYSTORE_FILE` / GitHub Secret `OMNIS_KEYSTORE_BASE64`).
+- **Opravy logiky a výstupní syntézy:** Sjednocena formule harmonického průměru 8D v `backend/omnis_pipeline.py` (penalizace úzkých hrdel místo aritmetického průměru), opravena serializace dataclass/Pydantic modelů v `engine.py` a `engine_router.py`, opraveno chybějící `await` u asynchronní 5fázové orchestrace v `gemini_service.py` a `engine_router.py`, odstraněny neexistující ID modelů (`gemini-3.6-flash` / `gemini-3.8-flash`) a synchronizován `OmnisCircuitBreaker` + `ChatStatusBanner` mezi `gateway` a `defense` vrstvou.
+- **Topologická mapa & `_OMNIS_VAULT/`:** Všechny 7 hlavních artefaktů ve Vaultu, `00_TOPOLOGY_GRAPH.json` a `00_OMNIS_MASTER_INDEX.md` jsou srovnány na verzi `v4.5.0-GA` (Room `v19`, 26 `OmnisTab` tras, aktuální SHA-256 otisky ověřované přes `pre_deletion_gate.sh`).
+- **Android Production Release:** `versionCode = 450`, `versionName = "4.5.0"`, R8 minifikace a shrink resources (`proguard-rules.pro`), volitelný produkční podpis přes `OMNIS_KEYSTORE_BASE64` / `OMNIS_KEYSTORE_FILE`.
 
----
-
-## 📤 8. Příprava a nahrání na GitHub
-
-Repozitář neobsahuje `.env`, `local.properties` ani soukromé API klíče (`.gitignore` vylučuje lokální keystore, databáze, cache i `release-artifacts/` / `release-v*/`). Pro první nahrání na GitHub a spuštění CI/CD:
-
-```bash
-git init -b main
-git add .
-git commit -m "chore: prepare O.M.N.I.S. APEX v4.5.0-GA release and docs"
-git remote add origin https://github.com/suseto-ui/OMNIS_00.git
-git push -u origin main
-```
-
-Volitelné a doporučené GitHub Actions Secrets (viz detailně `DEPLOYMENT_FREE_NON_GCP.md` Krok 8):
-- `OMNIS_BACKEND_URL`, `OCI_VM_HOST`, `OCI_VM_USER`, `OCI_SSH_PRIVATE_KEY`, `SONAR_TOKEN`
-- Pro produkčně podepsaný APK/AAB v `production-ci-cd.yml`: `OMNIS_KEYSTORE_BASE64`, `OMNIS_KEYSTORE_PASSWORD`, `OMNIS_KEY_ALIAS`, `OMNIS_KEY_PASSWORD` (bez nich CI vygeneruje nepodepsaný R8 build označený `UNSIGNED_R8_ONLY`).
+### Volitelné GitHub Actions Secrets
+- Backend & nasazení: `OMNIS_BACKEND_URL`, `OCI_VM_HOST`, `OCI_VM_USER`, `OCI_SSH_PRIVATE_KEY`, `SONAR_TOKEN`.
+- Produkční podpis APK/AAB: `OMNIS_KEYSTORE_BASE64`, `OMNIS_KEYSTORE_PASSWORD`, `OMNIS_KEY_ALIAS`, `OMNIS_KEY_PASSWORD` (při absenci CI označí výstup jako `UNSIGNED_R8_ONLY`).
 
 ---
 

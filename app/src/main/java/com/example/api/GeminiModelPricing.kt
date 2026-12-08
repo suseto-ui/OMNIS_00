@@ -23,6 +23,10 @@ object GeminiModelPricing {
     const val CZK_PER_USD = 23.50
 
     private val PRICING_MAP = mapOf(
+        "gemini-3.5-flash" to ModelPricingSpec("gemini-3.5-flash", 0.15, 0.60),
+        "gemini-3.1-flash-lite-preview" to ModelPricingSpec("gemini-3.1-flash-lite-preview", 0.075, 0.30),
+        "gemini-3.1-pro-preview" to ModelPricingSpec("gemini-3.1-pro-preview", 1.25, 5.00),
+        "gemini-2.5-pro" to ModelPricingSpec("gemini-2.5-pro", 1.25, 5.00),
         "gemini-2.5-flash" to ModelPricingSpec("gemini-2.5-flash", 0.15, 0.60),
         "gemini-2.0-flash" to ModelPricingSpec("gemini-2.0-flash", 0.10, 0.40),
         "gemini-1.5-flash" to ModelPricingSpec("gemini-1.5-flash", 0.075, 0.30),

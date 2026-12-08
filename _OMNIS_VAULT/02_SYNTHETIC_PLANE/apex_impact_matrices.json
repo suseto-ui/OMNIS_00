@@ -1,11 +1,15 @@
 {
-  "matrix_version": "7.0",
+  "matrix_version": "4.5.0-GA",
   "node_id": "NODE-SYN-001",
   "plane": "Synthetic",
   "subsystem": "SIGMA-OMEGA",
   "source_engines": [
     "app/src/main/java/com/example/engine/OmnisFivePhaseExecutor.kt",
+    "app/src/main/java/com/example/engine/AkgeTensorKernel.kt",
+    "app/src/main/java/com/example/gateway/GatekeeperG1G6.kt",
     "app/src/main/java/com/example/defense/SigmaOmegaRedTeamingEngine.kt",
+    "backend/omnis_pipeline.py",
+    "backend/gateway/gatekeeper.py",
     "backend/graph/csr_engine.py",
     "backend/schemas/akge.py"
   ],
@@ -13,34 +17,39 @@
     {
       "phase": 1,
       "id": "PHASE_I_HOLOMORPHIC_COLLECTION",
-      "name": "Holomorphic Data Collection",
-      "invariants": ["Multi-modal ingestion", "PII & injection sanitization"]
+      "name": "Holomorphic Data Collection & Semantic Deconstruction",
+      "invariants": ["Multi-modal ingestion", "PII & injection sanitization", "First-principles decomposition"]
     },
     {
       "phase": 2,
-      "id": "PHASE_II_SEMANTIC_DECONSTRUCTION",
-      "name": "Zero-Assumption Semantic Deconstruction",
-      "invariants": ["Noise elimination", "First-principles decomposition"]
+      "id": "PHASE_II_TRANSDISCIPLINARY_BRIDGE",
+      "name": "Transdisciplinary Bridging",
+      "invariants": ["8D domain cross-coupling", "CSR Apache AGE traversal", "Leverage point isolation"]
     },
     {
       "phase": 3,
-      "id": "PHASE_III_TRANSDISCIPLINARY_BRIDGE",
-      "name": "Transdisciplinary Bridging",
-      "invariants": ["8D domain cross-coupling", "CSR Apache AGE traversal"]
+      "id": "PHASE_III_IMMEDIATE_ACTION_PLAN",
+      "name": "Win-Win-Win Action Formulation",
+      "invariants": ["Effort-to-leverage 1:10 ratio", "Bounded strategic milestones"]
     },
     {
       "phase": 4,
-      "id": "PHASE_IV_SYNERGIC_CONVERGENCE",
-      "name": "Synergistic Convergence & Impact Matrix",
-      "invariants": ["Win-Win-Win weighted optimization", "SIGMA adversarial stress"]
+      "id": "PHASE_IV_DETERMINISTIC_EXECUTION",
+      "name": "Deterministic Execution & Convergence",
+      "invariants": ["Executable artifact generation", "SIGMA adversarial stress"]
     },
     {
       "phase": 5,
       "id": "PHASE_V_AUTOPOIESIS",
-      "name": "Teleological Execution & Autopoiesis",
-      "invariants": ["ZK SHA-256 commitment seal", "Self-healing sensor loop"]
+      "name": "Autopoietic Reflection, 8D Harmonic Matrix & Forensics",
+      "invariants": ["Clamped 8D harmonic mean composite", "ZK SHA-256 commitment seal", "T+1..T+N cascade forensics"]
     }
   ],
+  "composite_8d_formula": {
+    "aggregator": "clamped_harmonic_mean",
+    "expression": "8.0 / sum(1.0 / clamp(s_d, 0.01, 1.0)) - (len(vulnerabilities) * 0.02)",
+    "property": "Leontief bottleneck sensitivity across SYS, ECON, PSYCH, ECO, LAW, SEC, PHYS, SOC"
+  },
   "win_win_win_formula": {
     "weights": {
       "economic_viability": 0.25,

@@ -27,6 +27,11 @@ class UserActivityLoggerTest {
         logger = UserActivityLogger(db.userActivityLogDao(), kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined))
     }
 
+    @org.junit.After
+    fun tearDown() {
+        db.close()
+    }
+
     @Test
     fun `test logging user activity persists entry into database`() = runBlocking {
         logger.logActivity(

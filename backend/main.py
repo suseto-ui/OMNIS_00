@@ -53,7 +53,7 @@ from backend import (
 from backend.auth_router import router as auth_router, user_router, get_current_user
 from backend.config import get_settings
 from backend.models import User
-from backend.routers import inference_router
+from backend.routers import inference_router, omnis_v3_router
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("omnis.api")
@@ -425,6 +425,7 @@ app.include_router(audit_router)
 app.include_router(akge_router)
 app.include_router(apex_router)
 app.include_router(inference_router)
+app.include_router(omnis_v3_router)
 
 # ==========================================================
 # Matematický & Topologický Rámec (FÁZE 12)

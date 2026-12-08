@@ -51,10 +51,13 @@ fun ChatStatusBanner(
     var showHelpDetail by remember { mutableStateOf(false) }
     var showCascadeDialog by remember { mutableStateOf(false) }
 
-    val isTechnicalMode = userRole == com.example.auth.UserRole.ADMIN_OPERATOR || userExperienceMode == com.example.ui.UserExperienceMode.EXPERT
+    val isTechnicalRole = userRole == com.example.auth.UserRole.ADMIN_OPERATOR
+    val isExpertMode = userExperienceMode == com.example.ui.UserExperienceMode.EXPERT
+    val showFullTechnicalCard = isExpertMode
     val isDegradedActive = lastOnlineError != null || breakerTelemetry.isDegraded
+    var showStandardDiagnostics by remember { mutableStateOf(false) }
 
-    if (showCascadeDialog && isTechnicalMode) {
+    if (showCascadeDialog && (isExpertMode || isTechnicalRole)) {
         AlertDialog(
             onDismissRequest = { showCascadeDialog = false },
             title = {
@@ -127,55 +130,93 @@ fun ChatStatusBanner(
     }
 
     if (isDegradedActive) {
-        if (!isTechnicalMode) {
+        val headerTitle = when {
+            breakerTelemetry.isDegraded -> if (isEnglish) {
+                "Deterministic fallback active (${breakerTelemetry.state.name})"
+            } else {
+                "Deterministický záložní režim (${breakerTelemetry.state.name})"
+            }
+            else -> if (isEnglish) {
+                "Local fallback mode active"
+            } else {
+                "Záložní lokální režim aktivní"
+            }
+        }
+
+        val summaryText = buildString {
+            if (breakerTelemetry.isDegraded) {
+                append("Circuit Breaker: ${breakerTelemetry.state.name}")
+                breakerTelemetry.lastHttpCode?.let { append(" | HTTP $it") }
+                if (breakerTelemetry.cooldownRemainingSeconds > 0L) {
+                    append(" | Cooldown ${breakerTelemetry.cooldownRemainingSeconds}s")
+                }
+                append(if (isEnglish) " | Failures: ${breakerTelemetry.consecutiveFailures}" else " | Selhání: ${breakerTelemetry.consecutiveFailures}")
+                if (!lastOnlineError.isNullOrBlank()) append("\n")
+            }
+            if (!lastOnlineError.isNullOrBlank()) {
+                append(formatErrorMessage(lastOnlineError ?: "", isEnglish))
+            } else if (!breakerTelemetry.lastErrorReason.isNullOrBlank()) {
+                append(breakerTelemetry.lastErrorReason)
+            }
+        }
+
+        if (!showFullTechnicalCard && !showStandardDiagnostics) {
             Surface(
                 modifier = modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 2.dp)
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
+                    .then(
+                        if (isTechnicalRole) {
+                            Modifier.clickable { showStandardDiagnostics = true }
+                        } else {
+                            Modifier
+                        }
+                    )
                     .testTag("gemini_status_standard"),
-                color = Color.Transparent
+                color = OmnisStyleSheet.Colors.PanelBackground.copy(alpha = 0.6f),
+                shape = OmnisStyleSheet.Shapes.card
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(vertical = 2.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(OmnisStyleSheet.Colors.WarningAmber)
-                    )
-                    Text(
-                        text = if (isEnglish)
-                            "O.M.N.I.S. Assistant (Offline fallback active)"
-                        else
-                            "Asistent O.M.N.I.S. (Aktivní záložní režim)",
-                        color = OmnisStyleSheet.Colors.SuccessEmerald.copy(alpha = 0.9f),
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(OmnisStyleSheet.Colors.WarningAmber)
+                        )
+                        Text(
+                            text = if (isEnglish)
+                                "O.M.N.I.S. Assistant (Local fallback active)"
+                            else
+                                "Asistent O.M.N.I.S. (Záložní lokální režim)",
+                            color = OmnisStyleSheet.Colors.WarningAmber,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (isTechnicalRole) {
+                        Text(
+                            text = if (isEnglish) "Details" else "Detail",
+                            color = OmnisStyleSheet.Colors.CyanAccent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         } else {
-            val effectiveBannerText = buildString {
-                if (breakerTelemetry.isDegraded) {
-                    append("Circuit Breaker: ${breakerTelemetry.state.name}")
-                    breakerTelemetry.lastHttpCode?.let { append(" | HTTP $it") }
-                    if (breakerTelemetry.cooldownRemainingSeconds > 0L) {
-                        append(" | Cooldown ${breakerTelemetry.cooldownRemainingSeconds}s")
-                    }
-                    append(if (isEnglish) " | Failures: ${breakerTelemetry.consecutiveFailures}" else " | Selhání: ${breakerTelemetry.consecutiveFailures}")
-                    if (!lastOnlineError.isNullOrBlank()) append("\n")
-                }
-                if (!lastOnlineError.isNullOrBlank()) {
-                    append(formatErrorMessage(lastOnlineError ?: "", isEnglish))
-                } else if (!breakerTelemetry.lastErrorReason.isNullOrBlank()) {
-                    append("\n${breakerTelemetry.lastErrorReason}")
-                }
-            }
             Surface(
                 modifier = modifier
                     .fillMaxWidth()
@@ -203,15 +244,14 @@ fun ChatStatusBanner(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = if (isEnglish)
-                                    "Deterministic fallback active (${breakerTelemetry.state.name})"
-                                else
-                                    "Deterministický záložní režim aktivní (${breakerTelemetry.state.name})",
+                                text = headerTitle,
                                 color = OmnisStyleSheet.Colors.WarningAmber,
-                                style = OmnisStyleSheet.Typography.badgeText
+                                style = OmnisStyleSheet.Typography.badgeText,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             if (breakerTelemetry.isDegraded) {
                                 TextButton(
                                     onClick = { com.example.gateway.OmnisCircuitBreaker.reset() },
@@ -224,12 +264,19 @@ fun ChatStatusBanner(
                                         text = "Reset",
                                         color = OmnisStyleSheet.Colors.SuccessEmerald,
                                         fontSize = 11.sp,
-                                        fontFamily = FontFamily.Monospace
+                                        fontFamily = FontFamily.Default,
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 }
                             }
                             TextButton(
-                                onClick = { showHelpDetail = !showHelpDetail },
+                                onClick = {
+                                    if (!showFullTechnicalCard && showStandardDiagnostics && !showHelpDetail) {
+                                        showStandardDiagnostics = false
+                                    } else {
+                                        showHelpDetail = !showHelpDetail
+                                    }
+                                },
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
                                     .testTag("fallback_sop_toggle_button"),
@@ -238,24 +285,27 @@ fun ChatStatusBanner(
                                 Text(
                                     text = if (showHelpDetail) {
                                         if (isEnglish) "Hide SOP" else "Skrýt SOP"
+                                    } else if (!showFullTechnicalCard && showStandardDiagnostics) {
+                                        if (isEnglish) "Collapse" else "Skrýt"
                                     } else {
                                         if (isEnglish) "Diagnostics" else "Diagnostika"
                                     },
                                     color = OmnisStyleSheet.Colors.CyanAccent,
                                     fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace
+                                    fontFamily = FontFamily.Default,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
                     }
 
                     Text(
-                        text = effectiveBannerText,
+                        text = summaryText,
                         color = OmnisStyleSheet.Colors.TextSecondary,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.padding(top = 2.dp),
-                        lineHeight = 15.sp
+                        fontSize = 11.5.sp,
+                        fontFamily = FontFamily.Default,
+                        modifier = Modifier.padding(top = 4.dp),
+                        lineHeight = 16.sp
                     )
 
                     AnimatedVisibility(visible = showHelpDetail) {
@@ -268,44 +318,57 @@ fun ChatStatusBanner(
                                 else
                                     "SOP — OBNOVA ONLINE KASKÁDY:",
                                 color = Color.White,
-                                fontSize = 10.sp,
+                                fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace
+                                fontFamily = FontFamily.Default
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = if (isEnglish)
-                                    "1. Check internet connectivity and your OMNIS backend URL.\n" +
-                                    "2. Verify GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY on the server (.env) or in Settings.\n" +
+                                    "1. Check internet connectivity and your active OMNIS backend login session.\n" +
+                                    "2. Verify GEMMA4_API_BASE_URL, GROQ_API_KEY, GEMINI_API_KEY, or OPENROUTER_API_KEY on the server (.env) or in Settings.\n" +
                                     "3. Keys must not contain whitespace or placeholder text.\n" +
                                     "4. Use Reset to close the circuit breaker once providers recover."
                                 else
-                                    "1. Zkontrolujte připojení k internetu a dostupnost OMNIS backendu.\n" +
-                                    "2. Ověřte platnost klíčů GEMINI_API_KEY, GROQ_API_KEY nebo OPENROUTER_API_KEY na serveru (.env) či v Nastavení.\n" +
-                                    "3. Klíče nesmí obsahovat mezery ani výchozí zástupný text.\n" +
-                                    "4. Po obnově klíčů použijte Reset jističe.",
+                                    "1. Zkontrolujte připojení k internetu a aktivní přihlášení k OMNIS backendu.\n" +
+                                    "2. Ověřte platnost klíčů GEMMA4_API_BASE_URL, GROQ_API_KEY, GEMINI_API_KEY či OPENROUTER_API_KEY na serveru (.env) nebo v Nastavení.\n" +
+                                    "3. Klíče nesmí obsahovat mezery ani zástupný text.\n" +
+                                    "4. Po obnově klíčů případně použijte Reset jističe.",
                                 color = OmnisStyleSheet.Colors.TextMuted,
-                                fontSize = 9.5.sp,
-                                fontFamily = FontFamily.Monospace,
-                                lineHeight = 14.sp
+                                fontSize = 10.5.sp,
+                                fontFamily = FontFamily.Default,
+                                lineHeight = 15.sp
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             HorizontalDivider(color = OmnisStyleSheet.Colors.BorderMuted)
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = if (isEnglish) "ERROR & BREAKER DETAIL:" else "DETAIL CHYBY & JISTIČE:",
+                                text = if (isEnglish) "BREAKER TELEMETRY:" else "TELEMETRIE JISTIČE:",
                                 color = OmnisStyleSheet.Colors.WarningAmber,
-                                fontSize = 9.sp,
+                                fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace
                             )
                             Spacer(modifier = Modifier.height(4.dp))
+                            val telemetrySummary = buildString {
+                                append(
+                                    if (isEnglish) {
+                                        "State: ${breakerTelemetry.state.name} | Consecutive failures: ${breakerTelemetry.consecutiveFailures}"
+                                    } else {
+                                        "Stav: ${breakerTelemetry.state.name} | Počet selhání: ${breakerTelemetry.consecutiveFailures}"
+                                    }
+                                )
+                                breakerTelemetry.lastHttpCode?.let { append(" | HTTP $it") }
+                                if (breakerTelemetry.cooldownRemainingSeconds > 0L) {
+                                    append(" | Cooldown ${breakerTelemetry.cooldownRemainingSeconds}s")
+                                }
+                            }
                             Text(
-                                text = lastOnlineError ?: breakerTelemetry.lastErrorReason ?: "Breaker ${breakerTelemetry.state.name}",
+                                text = telemetrySummary,
                                 color = OmnisStyleSheet.Colors.TextMuted,
-                                fontSize = 9.sp,
+                                fontSize = 10.sp,
                                 fontFamily = FontFamily.Monospace,
-                                lineHeight = 13.sp
+                                lineHeight = 14.sp
                             )
                         }
                     }
@@ -317,7 +380,7 @@ fun ChatStatusBanner(
             modifier = modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 2.dp)
-                .clickable { if (isTechnicalMode) showCascadeDialog = true },
+                .clickable { if (isExpertMode || isTechnicalRole) showCascadeDialog = true },
             color = Color.Transparent
         ) {
             Row(
@@ -339,22 +402,22 @@ fun ChatStatusBanner(
                             .background(OmnisStyleSheet.Colors.SuccessEmerald)
                     )
                     Text(
-                        text = if (isTechnicalMode) {
+                        text = if (isExpertMode) {
                             if (isEnglish) "COGNITIVE GATEWAY ONLINE ($activeModel)" else "KOGNITIVNÍ BRÁNA ONLINE ($activeModel)"
                         } else {
                             if (isEnglish) "O.M.N.I.S. Assistant (Online)" else "Asistent O.M.N.I.S. (Online)"
                         },
                         color = OmnisStyleSheet.Colors.SuccessEmerald.copy(alpha = 0.9f),
-                        fontSize = 9.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        letterSpacing = 0.3.sp,
+                        fontFamily = if (isExpertMode) FontFamily.Monospace else FontFamily.Default,
+                        letterSpacing = 0.2.sp,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (isTechnicalMode) {
+                if (isExpertMode) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically

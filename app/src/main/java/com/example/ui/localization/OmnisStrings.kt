@@ -85,8 +85,8 @@ object OmnisStrings {
     fun bottomBarMatrix(lang: AppLanguage = currentLang) = if (lang == AppLanguage.EN) "Matrix" else "Matice"
     fun bottomBarAudit(lang: AppLanguage = currentLang) = "Audit"
     fun bottomBarTelemetry(isTechnical: Boolean, lang: AppLanguage = currentLang): String = when {
-        isTechnical && lang == AppLanguage.EN -> "Telemetry"
-        isTechnical -> "Telemetrie"
+        isTechnical && lang == AppLanguage.EN -> "Metrics"
+        isTechnical -> "Metriky"
         lang == AppLanguage.EN -> "Overview"
         else -> "Přehled"
     }

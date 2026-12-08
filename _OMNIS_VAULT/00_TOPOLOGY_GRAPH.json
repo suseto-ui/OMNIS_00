@@ -1,6 +1,29 @@
 {
-  "topology_version": "7.0",
+  "topology_version": "4.5.0-GA",
   "engine": "O.M.N.I.S. APEX/SIGMA/OMEGA",
+  "app_map": {
+    "application_id": "com.aistudio.omnis.app.bnndfx",
+    "version_code": 450,
+    "version_name": "4.5.0",
+    "room_version": 19,
+    "backend_url_default": "https://omnisbysuseto.duckdns.org",
+    "navigation_routes": {
+      "standard_user": [
+        "CHAT", "NEXUS", "DASHBOARD", "GUIDE", "GOALS", "SCENARIOS",
+        "ARTIFACTS", "MEMORY", "ANALYTICS", "CAUSAL_SIMULATOR", "DIALECTICS",
+        "TENSOR_OVERSIGHT", "SETTINGS", "PROFILE", "REPUTATION",
+        "MULTI_AGENT_DEBATE", "SYNC_LOGS", "CORE_TELEMETRY"
+      ],
+      "admin_operator_exclusive": [
+        "ADMIN", "NODES", "MATRIX", "TELEMETRY", "TEST_SEMANTIC",
+        "DEV_PROMPT_LAB", "PRODUCTION_AUDIT", "APEX_DASHBOARD"
+      ]
+    },
+    "consolidated_workflows": [
+      ".github/workflows/production-ci-cd.yml",
+      ".github/workflows/deploy.yml"
+    ]
+  },
   "nodes": [
     {
       "node_id": "NODE-EPI-001",
@@ -8,7 +31,7 @@
       "subsystem": "Ontology",
       "vault_path": "_OMNIS_VAULT/01_EPISTEMIC_PLANE/entities_registry.json",
       "status": "ACTIVE",
-      "integrity_hash": "366dbeac579a32f54879795217123135ba696a0cda50be67c199a65f33ec6359"
+      "integrity_hash": "553e0e323efbe0431134e7f4f008d16955276b7a42de168b44074d08909145e0"
     },
     {
       "node_id": "NODE-SYN-001",
@@ -16,7 +39,7 @@
       "subsystem": "SIGMA-OMEGA",
       "vault_path": "_OMNIS_VAULT/02_SYNTHETIC_PLANE/apex_impact_matrices.json",
       "status": "ACTIVE",
-      "integrity_hash": "8685a9138bd10b55875d4386c529a1a9a28925936a03d684a319ab84cee13bba"
+      "integrity_hash": "cf540bcfac067ddfdf3940a30586a4480843d1979291aea8883a37df25ada250"
     },
     {
       "node_id": "NODE-PRX-001",
@@ -24,7 +47,7 @@
       "subsystem": "Code",
       "vault_path": "_OMNIS_VAULT/03_PRAXEOLOGICAL_PLANE/code_artifacts/OmnisOrchestrator.kt",
       "status": "REMEDIATED",
-      "integrity_hash": "f2124eefbe8ef78209efea4de95ee24f68b06c630b0f5aa2db3118abb6a76c5b"
+      "integrity_hash": "a424697851cb0d3d31fce437e8901816793567b5443df94c4652c4a9a85f882d"
     },
     {
       "node_id": "ERR-001",
@@ -32,7 +55,7 @@
       "subsystem": "Defect",
       "vault_path": "_OMNIS_VAULT/04_AUDIT_AND_REMEDIATION/defect_registry.md",
       "status": "RESOLVED",
-      "integrity_hash": "cc604a9fd666523761ae6b461f5a67b68776065d8b75443f0681880458e639bf"
+      "integrity_hash": "57518fa47c46b5627a476013afc4ca89fda00d8b412acf04dda579df1312908f"
     },
     {
       "node_id": "FIX-001",
@@ -40,7 +63,7 @@
       "subsystem": "Blueprint",
       "vault_path": "_OMNIS_VAULT/04_AUDIT_AND_REMEDIATION/remediation_blueprints.md",
       "status": "DEFINITIVE_LOCKED",
-      "integrity_hash": "0b68329b37979826436081459541096f54bf06e129d8cf6795c184d636e61ff8"
+      "integrity_hash": "4e77971953de108d195230aa111a81ce38fbbac60a84ecc094156fa3c1ba759a"
     },
     {
       "node_id": "IMP-001",
@@ -48,7 +71,7 @@
       "subsystem": "Matrix",
       "vault_path": "_OMNIS_VAULT/04_AUDIT_AND_REMEDIATION/impact_verifications.md",
       "status": "VERIFIED",
-      "integrity_hash": "1870f29a21df21fd1b3b2675d33bf0bbb615b24a410b5ca77031e7a33e984c97"
+      "integrity_hash": "b924e1db2535ac35cd46aa36726af601e6eec377729068a4001065ddef3a8d55"
     },
     {
       "node_id": "STEP-001",
@@ -56,7 +79,7 @@
       "subsystem": "Execution",
       "vault_path": "_OMNIS_VAULT/04_AUDIT_AND_REMEDIATION/execution_roadmap.md",
       "status": "VERIFIED_READY",
-      "integrity_hash": "8c0b984bb0e51bb11555cf65c71c1d6b782ccb115d7b13f07e03fce7fdea1bec"
+      "integrity_hash": "f236ce7713b7e38742afb5722f0739cb24d38f373b1255323ccd5f0040099baa"
     }
   ],
   "edges": [
