@@ -45,6 +45,7 @@ sync_router = APIRouter(tags=["Sync Gateway"])
 async def verify_gateway_auth(
     authorization: Optional[str] = Header(None),
     x_omnis_api_key: Optional[str] = Header(None, alias="X-OMNIS-API-KEY"),
+    db: AsyncSession = Depends(get_db),
 ) -> AuthenticatedCaller:
     """
     Ověřuje volajícího přes OMNIS Gateway Guard (verify_omnis_auth)
@@ -53,6 +54,7 @@ async def verify_gateway_auth(
     return await verify_omnis_auth(
         authorization=authorization,
         x_omnis_api_key=x_omnis_api_key,
+        db=db,
     )
 
 

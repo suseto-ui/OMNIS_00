@@ -58,6 +58,7 @@ class OmnisSettings(BaseSettings):
     LLM_PROVIDER_MODE: str = os.getenv("LLM_PROVIDER_MODE", "gemma4_local")
     GEMMA4_API_BASE_URL: str = os.getenv("GEMMA4_API_BASE_URL", "http://host.docker.internal:11434/v1")
     GEMMA4_MODEL_NAME: str = os.getenv("GEMMA4_MODEL_NAME", "gemma4:e4b")
+    VAULT_MASTER_KEY: str = os.getenv("VAULT_MASTER_KEY", "")
 
     @property
     def is_production(self) -> bool:
@@ -91,21 +92,6 @@ class OmnisSettings(BaseSettings):
 
 @lru_cache(maxsize=1)
 def get_settings() -> OmnisSettings:
-    settings = OmnisSettings(
-        ENV=os.getenv("ENV", "development"),
-        SECRET_KEY=os.getenv("SECRET_KEY", ""),
-        DATABASE_URL=os.getenv("DATABASE_URL", ""),
-        GEMINI_API_KEYS=os.getenv("GEMINI_API_KEYS", os.getenv("GEMINI_API_KEY", "")),
-        AUDIT_HMAC_KEY=os.getenv("AUDIT_HMAC_KEY", ""),
-        REQUIRE_APP_CHECK=os.getenv("REQUIRE_APP_CHECK", "false").lower() in ("1", "true", "yes"),
-        OMNIS_SYNC_API_KEY=os.getenv("OMNIS_SYNC_API_KEY", ""),
-        USE_OSS_POSTGRES_SYNC=os.getenv("USE_OSS_POSTGRES_SYNC", "true").lower() in ("1", "true", "yes"),
-        AUDIT_DATABASE_URL=os.getenv("AUDIT_DATABASE_URL", ""),
-        ELECTRIC_URL=os.getenv("ELECTRIC_URL", "http://electric:3000"),
-        AGE_GRAPH_NAME=os.getenv("AGE_GRAPH_NAME", "omnis_causal_graph"),
-        LLM_PROVIDER_MODE=os.getenv("LLM_PROVIDER_MODE", "gemma4_local"),
-        GEMMA4_API_BASE_URL=os.getenv("GEMMA4_API_BASE_URL", "http://host.docker.internal:11434/v1"),
-        GEMMA4_MODEL_NAME=os.getenv("GEMMA4_MODEL_NAME", "gemma4:e4b"),
-    )
+    settings = OmnisSettings()
     settings.validate_production_secrets()
     return settings

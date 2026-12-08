@@ -33,6 +33,7 @@ import com.example.ui.localization.AppLocaleManager
 import com.example.ui.speech.SpeechSettingsManager
 import com.example.ui.speech.VoiceGender
 import com.example.ui.theme.*
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
@@ -43,6 +44,7 @@ fun SettingsView(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
     val speechRate by SpeechSettingsManager.speechRate.collectAsStateWithLifecycle()
     val speechPitch by SpeechSettingsManager.speechPitch.collectAsStateWithLifecycle()
@@ -333,7 +335,12 @@ fun SettingsView(
                     AppLanguage.values().forEach { lang ->
                         val isSelected = currentLang == lang
                         Surface(
-                            onClick = { AppLocaleManager.setLanguage(context, lang) },
+                            onClick = {
+                                AppLocaleManager.setLanguage(context, lang)
+                                coroutineScope.launch {
+                                    com.example.config.DynamicRuntimeConfigManager.syncUserPreferences(language = lang.name)
+                                }
+                            },
                             shape = RoundedCornerShape(8.dp),
                             color = if (isSelected) OmnisAmber.copy(alpha = 0.2f) else OmnisBgDark,
                             border = androidx.compose.foundation.BorderStroke(
@@ -599,26 +606,30 @@ fun SettingsView(
 
                 Button(
                     onClick = {
-                        isHealingRunning = true
-                        com.example.memory.RagMemoryCache.clear()
-                        com.example.gateway.OmnisCircuitBreaker.reset()
-                        com.example.api.OmnisGeminiClient.KeyPool.refresh()
-                        val rem = com.example.engine.AutonomousRemediationEngine.forceRemediationScan()
-                        val keyCount = com.example.api.OmnisGeminiClient.KeyPool.getAllEntries().size
-                        healingLog = if (isEnglish) {
-                            "Self-healing completed:\n" +
-                                "1. RAG Memory Cache cleared & re-indexed... OK\n" +
-                                "2. Cognitive Circuit Breaker reset (CLOSED)... OK\n" +
-                                "3. KeyPool refreshed ($keyCount active keys)... OK\n" +
-                                "4. Tensor Kernel remediation: ${rem.actionTaken}"
-                        } else {
-                            "Samooprava dokončena:\n" +
-                                "1. RAG paměťová mezipaměť pročištěna... OK\n" +
-                                "2. Kognitivní jistič resetován (CLOSED)... OK\n" +
-                                "3. KeyPool obnoven ($keyCount aktivních klíčů)... OK\n" +
-                                "4. Tenzorová remediace: ${rem.actionTaken}"
+                        coroutineScope.launch {
+                            isHealingRunning = true
+                            com.example.memory.RagMemoryCache.clear()
+                            com.example.gateway.OmnisCircuitBreaker.reset()
+                            val boot = com.example.config.DynamicRuntimeConfigManager.hydrateAfterLogin()
+                            com.example.api.OmnisGeminiClient.KeyPool.refresh()
+                            val rem = com.example.engine.AutonomousRemediationEngine.forceRemediationScan()
+                            val modelsCount = boot?.models?.size ?: com.example.config.DynamicRuntimeConfigManager.bootstrapConfig.value?.models?.size ?: 0
+                            val vaultSlots = boot?.adminVaultSummary?.count { it.isActive } ?: 0
+                            healingLog = if (isEnglish) {
+                                "Self-healing completed:\n" +
+                                    "1. RAG Memory Cache cleared & re-indexed... OK\n" +
+                                    "2. Cognitive Circuit Breaker reset (CLOSED)... OK\n" +
+                                    "3. Zero-Secret Server Config synced (models=$modelsCount, vaultSlots=$vaultSlots)... OK\n" +
+                                    "4. Tensor Kernel remediation: ${rem.actionTaken}"
+                            } else {
+                                "Samooprava dokončena:\n" +
+                                    "1. RAG paměťová mezipaměť pročištěna... OK\n" +
+                                    "2. Kognitivní jistič resetován (CLOSED)... OK\n" +
+                                    "3. Zero-Secret serverová konfigurace obnovena (modely=$modelsCount, vaultSloty=$vaultSlots)... OK\n" +
+                                    "4. Tenzorová remediace: ${rem.actionTaken}"
+                            }
+                            isHealingRunning = false
                         }
-                        isHealingRunning = false
                     },
                     enabled = !isHealingRunning,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("trigger_self_healing_button"),

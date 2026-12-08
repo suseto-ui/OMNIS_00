@@ -2,7 +2,7 @@ package com.example.data.sync
 
 import android.util.Log
 import com.example.auth.OmnisAuthService
-import com.example.data.DatabaseConfig
+import com.example.config.DynamicRuntimeConfigManager
 import com.example.data.OmnisRecord
 import com.example.data.OmnisSyncOutboxEntity
 import kotlinx.coroutines.Dispatchers
@@ -53,10 +53,6 @@ object OmnisApiGatewayClient {
 
     private fun resolveBearerToken(): String? {
         return OmnisAuthService.currentSession.value?.token?.takeIf { it.isNotBlank() }
-    }
-
-    private fun resolveSyncApiKey(): String? {
-        return DatabaseConfig.getBuildConfigValue("OMNIS_SYNC_API_KEY")?.takeIf { it.isNotBlank() }
     }
 
     /**
@@ -180,7 +176,11 @@ object OmnisApiGatewayClient {
         val opStartMs = System.currentTimeMillis()
         var syncedTotal = 0
         val bearer = resolveBearerToken()
-        val syncApiKey = resolveSyncApiKey()
+        if (bearer.isNullOrBlank()) {
+            val errMsg = "Vyžadováno přihlášení k OMNIS backendu."
+            _gatewayStatus.value = GatewayStatus.FallbackMode(errMsg, circuitOpen = false)
+            return@withContext Pair(0, errMsg)
+        }
 
         try {
             val chunks = entries.chunked(BATCH_SIZE)
@@ -208,9 +208,8 @@ object OmnisApiGatewayClient {
                 val reqBuilder = Request.Builder()
                     .url("$GATEWAY_BASE_URL/api/v1/sync/batch")
                     .header("User-Agent", "OMNIS-by-Suseto-Android/4.5")
+                    .header("Authorization", "Bearer $bearer")
                     .post(body)
-                bearer?.let { reqBuilder.header("Authorization", "Bearer $it") }
-                syncApiKey?.let { reqBuilder.header("X-OMNIS-API-KEY", it) }
 
                 httpClient.newCall(reqBuilder.build()).execute().use { response ->
                     if (response.isSuccessful) {
@@ -252,10 +251,15 @@ object OmnisApiGatewayClient {
         val opStartMs = System.currentTimeMillis()
         var syncedTotal = 0
         val token = resolveBearerToken()
-        val syncApiKey = resolveSyncApiKey()
+        if (token.isNullOrBlank()) {
+            val errMsg = "Vyžadováno přihlášení k OMNIS backendu."
+            _gatewayStatus.value = GatewayStatus.FallbackMode(errMsg, circuitOpen = false)
+            return@withContext Pair(0, errMsg)
+        }
 
         try {
             val chunks = records.chunked(BATCH_SIZE)
+            val syncMessagesUrl = DynamicRuntimeConfigManager.endpoint("sync_messages", "/api/v1/sync/messages")
             for (chunk in chunks) {
                 val jsonArray = JSONArray()
                 for (rec in chunk) {
@@ -299,16 +303,10 @@ object OmnisApiGatewayClient {
 
                 val body = payload.toString().toRequestBody("application/json".toMediaType())
                 val reqBuilder = Request.Builder()
-                    .url("$GATEWAY_BASE_URL/api/v1/sync/messages")
+                    .url(syncMessagesUrl)
                     .header("User-Agent", "OMNIS-by-Suseto-Android/4.5")
+                    .header("Authorization", "Bearer $token")
                     .post(body)
-
-                if (!token.isNullOrBlank()) {
-                    reqBuilder.header("Authorization", "Bearer $token")
-                }
-                if (!syncApiKey.isNullOrBlank()) {
-                    reqBuilder.header("X-OMNIS-API-KEY", syncApiKey)
-                }
 
                 httpClient.newCall(reqBuilder.build()).execute().use { response ->
                     if (response.isSuccessful) {

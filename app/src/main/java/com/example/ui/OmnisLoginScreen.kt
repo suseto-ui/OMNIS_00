@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -8,7 +9,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Security
@@ -31,7 +35,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.auth.OmnisAuthService
-import com.example.auth.UserRole
+import com.example.config.ClientGateState
+import com.example.config.DynamicRuntimeConfigManager
 import com.example.ui.localization.AppLanguage
 import com.example.ui.localization.AppLocaleManager
 import com.example.ui.localization.LanguageToggleChip
@@ -39,8 +44,8 @@ import com.example.ui.theme.*
 import kotlinx.coroutines.launch
 
 /**
- * Vstupní přihlašovací rozhraní O.M.N.I.S. pro přímé přihlášení a registraci
- * proti backendu O.M.N.I.S. s podporou lokálního offline režimu a přepínače CZ/EN.
+ * Vstupní přihlašovací rozhraní O.M.N.I.S. (Strict Online-Only Zero-Secret Client).
+ * Před přihlášením je dostupné pouze přihlášení/registrace a krátký úvodní přehled aplikace.
  */
 @Composable
 fun OmnisLoginScreen(
@@ -51,9 +56,11 @@ fun OmnisLoginScreen(
     val authNotice by OmnisAuthService.authNotice.collectAsStateWithLifecycle()
     val currentSession by OmnisAuthService.currentSession.collectAsStateWithLifecycle()
     val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
+    val clientGate by DynamicRuntimeConfigManager.clientGate.collectAsStateWithLifecycle()
     val isEnglish = currentLang == AppLanguage.EN
 
     var isRegisterMode by remember { mutableStateOf(false) }
+    var showIntroPreview by remember { mutableStateOf(false) }
     var username by remember { mutableStateOf(currentSession?.username ?: "") }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
@@ -64,10 +71,34 @@ fun OmnisLoginScreen(
     var pendingApprovalInfo by remember { mutableStateOf<PendingApprovalInfo?>(null) }
     var isLoading by remember { mutableStateOf(false) }
 
+    LaunchedEffect(Unit) {
+        DynamicRuntimeConfigManager.fetchClientGate()
+    }
+
     LaunchedEffect(currentSession) {
         if (username.isBlank() && !currentSession?.username.isNullOrBlank()) {
             username = currentSession?.username.orEmpty()
         }
+    }
+
+    if (showIntroPreview) {
+        OmnisIntroPreviewScreen(
+            clientGate = clientGate,
+            isEnglish = isEnglish,
+            onBackToAuth = { showIntroPreview = false }
+        )
+        return
+    }
+
+    if (clientGate.maintenanceMode || clientGate.isUpdateRequired) {
+        OmnisClientGateBlockingScreen(
+            clientGate = clientGate,
+            isEnglish = isEnglish,
+            onRetry = {
+                coroutineScope.launch { DynamicRuntimeConfigManager.fetchClientGate() }
+            }
+        )
+        return
     }
 
     pendingApprovalInfo?.let { pendingInfo ->
@@ -570,40 +601,278 @@ fun OmnisLoginScreen(
                     }
                 }
 
-                // Lokální offline režim (striktně neprivilegovaná role STANDARD_USER)
-                TextButton(
+                // Pre-auth náhled funkcí aplikace bez přístupu k funkcím (Online-only Zero-Secret Client)
+                OutlinedButton(
                     onClick = {
                         errorMessage = null
                         successMessage = null
-                        val localUser = username.trim().ifBlank { "operator" }
-                        val loggedIn = OmnisAuthService.login(
-                            context = context,
-                            username = localUser,
-                            secret = "local_offline_workspace",
-                            roleRequested = UserRole.STANDARD_USER
-                        )
-                        if (loggedIn) {
-                            onLoginSuccess()
-                        } else {
-                            errorMessage = if (isEnglish) {
-                                "Failed to start local session."
-                            } else {
-                                "Nepodařilo se spustit lokální relaci."
-                            }
-                        }
+                        showIntroPreview = true
                     },
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .testTag("auth_local_mode_button"),
+                        .testTag("auth_intro_button"),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, OmnisCyan.copy(alpha = 0.45f)),
                     enabled = !isLoading
                 ) {
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = null,
+                        tint = OmnisCyan,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (isEnglish) "LAUNCH IN LOCAL MODE (OFFLINE)" else "SPUSTIT V LOKÁLNÍM REŽIMU (OFFLINE)",
+                        text = if (isEnglish) "WHAT IS O.M.N.I.S.? • APP PREVIEW" else "CO JE O.M.N.I.S.? • ÚVODNÍ PŘEHLED",
                         color = OmnisCyan,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
+                    )
+                }
+
+                Text(
+                    text = if (isEnglish) {
+                        "Online-only mode • API keys & AI models unlock after sign-in"
+                    } else {
+                        "Pouze online režim • Klíče, modely a funkce se zpřístupní po přihlášení"
+                    },
+                    color = OmnisTextMuted,
+                    fontSize = 10.5.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OmnisIntroPreviewScreen(
+    clientGate: ClientGateState,
+    isEnglish: Boolean,
+    onBackToAuth: () -> Unit
+) {
+    BackHandler(onBack = onBackToAuth)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(OmnisBgDark)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 520.dp)
+                .testTag("omnis_intro_screen"),
+            shape = RoundedCornerShape(20.dp),
+            color = OmnisPanelDark,
+            border = androidx.compose.foundation.BorderStroke(1.dp, OmnisBorderDark)
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(20.dp)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Brush.linearGradient(listOf(OmnisCyan, OmnisViolet))),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Ω", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                        }
+                        Column {
+                            Text(
+                                text = "O.M.N.I.S. SYSTEM PREVIEW",
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 14.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Text(
+                                text = if (isEnglish) "Brief Overview • Sign-In Required" else "Stručný úvod • Přístup po přihlášení",
+                                color = OmnisCyan,
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+                    LanguageToggleChip(isCompact = true)
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = OmnisEmerald.copy(alpha = 0.12f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, OmnisEmerald.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CloudDone,
+                            contentDescription = null,
+                            tint = OmnisEmerald,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = if (isEnglish) {
+                                "O.M.N.I.S. runs strictly online with zero API keys inside this APK. Sign in or register to unlock AI reasoning, OCR, and PostgreSQL 17 memory."
+                            } else {
+                                "O.M.N.I.S. pracuje výhradně online bez jakýchkoli API klíčů v aplikaci. Pro práci s AI, OCR a databázovou pamětí se prosím přihlaste nebo zaregistrujte."
+                            },
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
+                        )
+                    }
+                }
+
+                clientGate.introHighlights.forEach { highlight ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = OmnisBgDark,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, OmnisBorderDark),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = highlight.title,
+                                color = OmnisCyan,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Text(
+                                text = highlight.subtitle,
+                                color = OmnisTextLight,
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp
+                            )
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = onBackToAuth,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("intro_back_to_login_button"),
+                    colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = null,
+                        tint = Color.Black,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (isEnglish) "BACK TO LOGIN / REGISTRATION" else "ZPĚT K PŘIHLÁŠENÍ / REGISTRACI",
+                        color = Color.Black,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OmnisClientGateBlockingScreen(
+    clientGate: ClientGateState,
+    isEnglish: Boolean,
+    onRetry: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(OmnisBgDark)
+            .padding(20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 440.dp)
+                .testTag("client_gate_blocking_card"),
+            shape = RoundedCornerShape(18.dp),
+            color = OmnisPanelDark,
+            border = androidx.compose.foundation.BorderStroke(1.dp, OmnisMagenta)
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Security,
+                    contentDescription = null,
+                    tint = OmnisMagenta,
+                    modifier = Modifier.size(36.dp)
+                )
+                Text(
+                    text = if (clientGate.isUpdateRequired) {
+                        if (isEnglish) "CLIENT UPDATE REQUIRED" else "VYŽADOVÁNA AKTUALIZACE APLIKACE"
+                    } else {
+                        if (isEnglish) "SERVER MAINTENANCE IN PROGRESS" else "PROBÍHÁ ÚDRŽBA SERVERU"
+                    },
+                    color = OmnisMagenta,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 14.sp
+                )
+                Text(
+                    text = clientGate.maintenanceMessage.ifBlank {
+                        if (clientGate.isUpdateRequired) {
+                            if (isEnglish) {
+                                "Minimum supported version is ${clientGate.minSupportedVersionCode}."
+                            } else {
+                                "Minimální podporovaná verze klienta je ${clientGate.minSupportedVersionCode}. Stáhněte prosím novější verzi."
+                            }
+                        } else {
+                            if (isEnglish) "Please try again shortly." else "Zkuste to prosím za chvíli znovu."
+                        }
+                    },
+                    color = Color.White,
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp
+                )
+                Button(
+                    onClick = onRetry,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("client_gate_retry_button"),
+                    colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan)
+                ) {
+                    Text(
+                        text = if (isEnglish) "RETRY CHECK" else "ZKUSIT ZNOVU",
+                        color = Color.Black,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }

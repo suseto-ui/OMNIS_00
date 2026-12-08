@@ -225,6 +225,7 @@ class LLMCascadeRouter:
         self.gemma_model = os.getenv("GEMMA4_MODEL_NAME", "gemma4:e4b")
         self.groq_key = os.getenv("GROQ_API_KEY", "")
         self.gemini_key = os.getenv("GEMINI_API_KEY", "")
+        self.gemini_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
         self.openrouter_key = os.getenv("OPENROUTER_API_KEY", "")
         self.mode = os.getenv("LLM_PROVIDER_MODE", "gemma4_local").lower()
         self.breakers: Dict[str, ProviderCircuitBreaker] = {
@@ -234,6 +235,28 @@ class LLMCascadeRouter:
             "openrouter": ProviderCircuitBreaker(name="openrouter"),
         }
         self._last_http_failures: Dict[str, Dict[str, Any]] = {}
+
+    def reload_from_vault(self, vault_config: Dict[str, Any]) -> None:
+        """Za běhu aktualizuje API klíče, endpointy a režim směrování z šifrovaného trezoru."""
+        if "gemini_key" in vault_config:
+            self.gemini_key = str(vault_config["gemini_key"] or "").strip()
+        if "groq_key" in vault_config:
+            self.groq_key = str(vault_config["groq_key"] or "").strip()
+        if "openrouter_key" in vault_config:
+            self.openrouter_key = str(vault_config["openrouter_key"] or "").strip()
+        if vault_config.get("gemma_base_url"):
+            self.gemma_base_url = str(vault_config["gemma_base_url"]).strip()
+        if vault_config.get("gemma_model"):
+            self.gemma_model = str(vault_config["gemma_model"]).strip()
+        if vault_config.get("gemini_model"):
+            self.gemini_model = str(vault_config["gemini_model"]).strip()
+        if vault_config.get("mode"):
+            self.mode = str(vault_config["mode"]).strip().lower()
+        for b in self.breakers.values():
+            if vault_config.get("reset_breakers"):
+                b.record_success()
+        logger.info("LLMCascadeRouter reloaded from vault (mode=%s, has_gemini=%s, has_groq=%s, has_openrouter=%s)",
+                    self.mode, bool(self.gemini_key), bool(self.groq_key), bool(self.openrouter_key))
 
     def _record_http_failure_meta(self, provider: str, status_code: int, retry_after_header: Optional[str]) -> None:
         retry_after = parse_retry_after_seconds(retry_after_header) if status_code == 429 else None
@@ -312,7 +335,7 @@ class LLMCascadeRouter:
     ) -> Optional[str]:
         if not api_key or httpx is None:
             return None
-        model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+        model = self.gemini_model or os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
 

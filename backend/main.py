@@ -54,6 +54,7 @@ from backend.auth_router import router as auth_router, user_router, get_current_
 from backend.config import get_settings
 from backend.models import User
 from backend.routers import inference_router, omnis_v3_router
+from backend.remote_config_router import remote_config_router
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("omnis.api")
@@ -327,6 +328,16 @@ async def _safe_init_db():
         logger.info("Database schema initialized successfully in background.")
     except Exception as exc:
         logger.warning(f"Initial DB connect deferred (queries will reconnect): {exc}")
+    try:
+        from backend.database import async_session_factory
+        from backend.vault_config_service import seed_defaults_and_reload_vault
+
+        if async_session_factory is not None:
+            async with async_session_factory() as session:
+                await seed_defaults_and_reload_vault(session)
+            logger.info("Encrypted secret vault and dynamic runtime configuration loaded.")
+    except Exception as vault_exc:
+        logger.warning(f"Initial vault seed deferred: {vault_exc}")
 
 
 @asynccontextmanager
@@ -373,7 +384,7 @@ app.add_middleware(
     allow_origins=_allowed_origins,
     allow_origin_regex=_allowed_origin_regex,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 
@@ -426,6 +437,7 @@ app.include_router(akge_router)
 app.include_router(apex_router)
 app.include_router(inference_router)
 app.include_router(omnis_v3_router)
+app.include_router(remote_config_router)
 
 # ==========================================================
 # Matematický & Topologický Rámec (FÁZE 12)

@@ -100,6 +100,7 @@ services:
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set in .env}
       AUDIT_HMAC_KEY: ${AUDIT_HMAC_KEY:?AUDIT_HMAC_KEY must be set in .env}
       OMNIS_SYNC_API_KEY: ${OMNIS_SYNC_API_KEY:?OMNIS_SYNC_API_KEY must be set in .env}
+      VAULT_MASTER_KEY: ${VAULT_MASTER_KEY:-}
       PORT: 8000
     ports:
       - "127.0.0.1:8000:8000"

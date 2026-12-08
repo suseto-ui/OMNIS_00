@@ -168,6 +168,9 @@ class AkgeCsrAndResilienceTest {
         val k1 = com.example.api.GeminiKeyPool.getActiveKey()
         val k2 = com.example.api.GeminiKeyPool.rotateKey("TEST_ROTATION")
         val k3 = com.example.api.GeminiKeyPool.rotateKey("TEST_ROTATION")
+        assertTrue(k1.startsWith("server-vault-slot-"))
+        assertTrue(k2.startsWith("server-vault-slot-"))
+        assertTrue(k3.startsWith("server-vault-slot-"))
         assertNotEquals(k1, k2)
         assertNotEquals(k2, k3)
 

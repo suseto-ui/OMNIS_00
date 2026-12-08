@@ -326,14 +326,14 @@ fun ChatStatusBanner(
                             Text(
                                 text = if (isEnglish)
                                     "1. Check internet connectivity and your active OMNIS backend login session.\n" +
-                                    "2. Verify GEMMA4_API_BASE_URL, GROQ_API_KEY, GEMINI_API_KEY, or OPENROUTER_API_KEY on the server (.env) or in Settings.\n" +
+                                    "2. Verify provider keys in Admin Hub -> Server Vault (Zero-Secret mode, no keys stored in APK).\n" +
                                     "3. Keys must not contain whitespace or placeholder text.\n" +
                                     "4. Use Reset to close the circuit breaker once providers recover."
                                 else
                                     "1. Zkontrolujte připojení k internetu a aktivní přihlášení k OMNIS backendu.\n" +
-                                    "2. Ověřte platnost klíčů GEMMA4_API_BASE_URL, GROQ_API_KEY, GEMINI_API_KEY či OPENROUTER_API_KEY na serveru (.env) nebo v Nastavení.\n" +
+                                    "2. Ověřte platnost klíčů poskytovatelů v Admin Hubu -> Server Vault (Zero-Secret režim bez klíčů v APK).\n" +
                                     "3. Klíče nesmí obsahovat mezery ani zástupný text.\n" +
-                                    "4. Po obnově klíčů případně použijte Reset jističe.",
+                                    "4. Po obnově serverového trezoru použijte Reset jističe.",
                                 color = OmnisStyleSheet.Colors.TextMuted,
                                 fontSize = 10.5.sp,
                                 fontFamily = FontFamily.Default,
@@ -479,13 +479,13 @@ private fun formatErrorMessage(rawError: String, isEnglish: Boolean): String {
         }
         rawError.contains("400") || rawError.contains("invalid key") || rawError.contains("API key not valid") -> {
             if (isEnglish) {
-                "ERROR: Invalid API key (HTTP 400/403).\n" +
-                "Please verify the LLM provider API key in server configuration or Settings.\n" +
-                "The app continues safely in deterministic offline mode."
+                "ERROR: Invalid provider API key on server (HTTP 400/403).\n" +
+                "Please rotate the key in Admin Hub -> Server Vault.\n" +
+                "The app continues safely in deterministic fallback mode."
             } else {
-                "CHYBA: Neplatný API klíč (HTTP 400/403).\n" +
-                "Zkontrolujte prosím správnost API klíče v konfiguraci serveru nebo v Nastavení.\n" +
-                "Aplikace běží bezpečně v lokálním offline režimu."
+                "CHYBA: Neplatný API klíč poskytovatele na serveru (HTTP 400/403).\n" +
+                "Rotujte prosím klíč v Admin Hubu -> Server Vault.\n" +
+                "Aplikace běží bezpečně v deterministickém záložním režimu."
             }
         }
         else -> rawError

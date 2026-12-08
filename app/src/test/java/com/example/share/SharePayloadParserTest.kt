@@ -122,13 +122,19 @@ class SharePayloadParserTest {
     }
 
     @Test
-    fun `KeyPool refresh updates activeKeyName accurately when empty or populated`() {
+    fun `KeyPool refresh reflects Zero-Secret Server Vault state without storing client keys`() {
+        com.example.auth.OmnisAuthService.cleanup()
         com.example.api.OmnisGeminiClient.KeyPool.refresh(
             custom1 = "AIzaTestCustomKeyForRotationPool12345"
         )
-        assertTrue(com.example.api.OmnisGeminiClient.KeyPool.hasAnyKey())
-        assertTrue(com.example.api.OmnisGeminiClient.activeKeyName.value.contains("Slot 1"))
+        org.junit.Assert.assertFalse(com.example.api.OmnisGeminiClient.KeyPool.hasAnyKey())
+        assertTrue(com.example.api.OmnisGeminiClient.KeyPool.getOrderedKeysForCall().isEmpty())
+        assertTrue(com.example.api.OmnisGeminiClient.activeKeyName.value.contains("přihlášení"))
 
+        com.example.auth.OmnisAuthService.setRoleForTesting(com.example.auth.UserRole.ADMIN_OPERATOR)
         com.example.api.OmnisGeminiClient.KeyPool.refresh()
+        assertTrue(com.example.api.OmnisGeminiClient.KeyPool.hasAnyKey())
+        assertTrue(com.example.api.OmnisGeminiClient.activeKeyName.value.contains("Backend"))
+        com.example.auth.OmnisAuthService.cleanup()
     }
 }

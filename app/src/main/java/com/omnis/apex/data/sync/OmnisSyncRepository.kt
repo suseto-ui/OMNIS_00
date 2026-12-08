@@ -4,7 +4,6 @@ import android.content.Context
 import android.util.Log
 import com.example.BuildConfig
 import com.example.auth.OmnisAuthService
-import com.example.data.DatabaseConfig
 import com.example.data.OmnisDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -57,7 +56,17 @@ class OmnisSyncRepository(private val context: Context) {
         if (pendingItems.isEmpty()) return@withContext 0
 
         val bearer = resolveBearerToken()
-        val syncApiKey = DatabaseConfig.getBuildConfigValue("OMNIS_SYNC_API_KEY")?.takeIf { it.isNotBlank() }
+        if (bearer.isNullOrBlank()) {
+            com.example.data.SyncLogManager.logSync(
+                taskType = "ElectricSQL / Outbox Repository",
+                success = false,
+                syncedCount = 0,
+                payloadSizeBytes = 0L,
+                durationMs = 0L,
+                message = "Vyžadováno přihlášení k OMNIS backendu."
+            )
+            return@withContext 0
+        }
 
         var attemptPayloadBytes = 0L
         val startMs = System.currentTimeMillis()
@@ -87,9 +96,8 @@ class OmnisSyncRepository(private val context: Context) {
             val body = payloadBytes.toRequestBody(mediaType)
             val reqBuilder = Request.Builder()
                 .url("$backendUrl/api/v1/sync/batch")
+                .header("Authorization", "Bearer $bearer")
                 .post(body)
-            bearer?.let { reqBuilder.header("Authorization", "Bearer $it") }
-            syncApiKey?.let { reqBuilder.header("X-OMNIS-API-KEY", it) }
 
             okHttpClient.newCall(reqBuilder.build()).execute().use { response ->
                 val durationMs = System.currentTimeMillis() - startMs

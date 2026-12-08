@@ -65,6 +65,7 @@ object OmnisAuthService {
         _currentUserRole.value = UserRole.STANDARD_USER
         _isAuthenticated.value = false
         _authNotice.value = null
+        com.example.config.DynamicRuntimeConfigManager.clearOnLogout()
     }
 
     fun init(context: Context) {
@@ -173,6 +174,7 @@ object OmnisAuthService {
         val appContext = context.applicationContext
         UserAuthService.instance.logout(appContext)
         authManager.logout(appContext)
+        com.example.config.DynamicRuntimeConfigManager.clearOnLogout()
         serviceScope?.let { scope ->
         }
         _currentSession.value = null

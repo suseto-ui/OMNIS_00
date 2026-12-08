@@ -59,6 +59,8 @@ async def submit_feedback(
                 metric.composite_score = payload.adjusted_matrix.composite_score
                 metric.reasoning = payload.adjusted_matrix.reasoning
                 await db.commit()
+    except HTTPException:
+        raise
     except Exception as exc:
         # Graceful handling for mock sessions or transient state
         pass

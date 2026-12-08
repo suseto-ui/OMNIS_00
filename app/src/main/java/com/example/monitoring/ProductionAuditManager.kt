@@ -197,16 +197,21 @@ object ProductionAuditManager {
             )
         )
 
-        val apiKey = com.example.data.DatabaseConfig.getBuildConfigValue("GEMINI_API_KEY") ?: ""
-        val isKeyValid = apiKey.isNotBlank() && !apiKey.contains("PLACEHOLDER") && !apiKey.contains("TODO")
+        val clientGeminiKey = com.example.data.DatabaseConfig.getBuildConfigValue("GEMINI_API_KEY") ?: ""
+        val clientSyncKey = com.example.data.DatabaseConfig.getBuildConfigValue("OMNIS_SYNC_API_KEY") ?: ""
+        val isZeroSecretApk = clientGeminiKey.isBlank() && clientSyncKey.isBlank()
         checks.add(
             AuditCheckItem(
                 category = "LEGAL",
-                title = "OWASP MASVS: Správa tajemství a API klíčů",
-                description = if (isKeyValid) "Gemini API klíč je bezpečně nainjektován přes BuildConfig z .env" else "API klíč nebyl detekován nebo je prázdný",
-                isPassed = isKeyValid,
+                title = "OWASP MASVS: Zero-Secret APK & Serverový Trezor",
+                description = if (isZeroSecretApk) {
+                    "APK neobsahuje žádné pevně zakódované LLM ani sync klíče; veškerá tajemství jsou šifrována v Server Vaultu na backendu."
+                } else {
+                    "Detekován lokální klíč v BuildConfig APK – porušení Zero-Secret politiky."
+                },
+                isPassed = isZeroSecretApk,
                 severity = "CRITICAL",
-                recommendation = if (!isKeyValid) "Zadejte platný GEMINI_API_KEY do konfigurace (.env) nebo nastavení" else null
+                recommendation = if (!isZeroSecretApk) "Odstraňte klientské tajné klíče z BuildConfig a přesuňte je do PostgreSQL Server Vaultu." else null
             )
         )
 

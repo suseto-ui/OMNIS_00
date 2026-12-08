@@ -1,13 +1,18 @@
 from dataclasses import asdict
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
 from datetime import datetime, timezone
 from .omnis_pipeline import assemble_omnis_cognitive_cycle
 from .dev_router import track_token_usage
+from backend.auth_router import get_current_user
+from backend.models import User
 
 router = APIRouter(prefix="/api", tags=["Engine"])
 
 @router.post("/process")
-async def process_query(payload: dict = Body(...)):
+async def process_query(
+    payload: dict = Body(...),
+    _current_user: User = Depends(get_current_user),
+):
     """
     Hlavní endpoint pro zpracování dotazu.
     V lokálním režimu simuluje volání LLM a využívá deterministickou pipeline.

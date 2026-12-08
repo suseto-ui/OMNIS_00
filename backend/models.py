@@ -371,3 +371,75 @@ class ZkAuditLedgerEntry(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+# ==========================================================
+# Server Vault & Dynamic Remote Configuration (Zero-Secret Client)
+# ==========================================================
+
+class SecretVaultEntry(Base):
+    """Obálkově šifrované API a servisní klíče uložené v PostgreSQL 17."""
+    __tablename__ = "secret_vault"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    slot_name = Column(String(100), unique=True, nullable=False, index=True)
+    provider = Column(String(50), nullable=False, index=True)
+    encrypted_value = Column(Text, nullable=False)
+    masked_preview = Column(String(64), nullable=False)
+    is_active = Column(Boolean, nullable=False, default=True)
+    priority = Column(Integer, nullable=False, default=100)
+    status = Column(String(40), nullable=False, default="ACTIVE")
+    fail_count = Column(Integer, nullable=False, default=0)
+    success_count = Column(Integer, nullable=False, default=0)
+    last_error = Column(Text, nullable=True)
+    rotated_by = Column(String(255), nullable=True)
+    last_tested_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class RuntimeConfigEntry(Base):
+    """Centrální dynamická konfigurace (feature flagy, minimální verze, kvóty, mapa endpointů)."""
+    __tablename__ = "runtime_config"
+
+    key = Column(String(128), primary_key=True)
+    value_json = Column(JSON, nullable=False, default=dict)
+    description = Column(Text, nullable=False, default="")
+    is_public_preauth = Column(Boolean, nullable=False, default=False)
+    updated_by = Column(String(255), nullable=True)
+    version = Column(Integer, nullable=False, default=1)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class ModelRegistryEntry(Base):
+    """Katalog AI modelů, schopností a směrovacích pravidel řízený ze serveru."""
+    __tablename__ = "model_registry"
+
+    model_id = Column(String(128), primary_key=True)
+    provider = Column(String(50), nullable=False, index=True)
+    display_name = Column(String(128), nullable=False)
+    tier = Column(String(32), nullable=False, default="eco")
+    capabilities_json = Column(JSON, nullable=False, default=list)
+    allowed_roles_json = Column(JSON, nullable=False, default=list)
+    priority = Column(Integer, nullable=False, default=100)
+    max_tokens = Column(Integer, nullable=False, default=4096)
+    is_enabled = Column(Boolean, nullable=False, default=True)
+    is_default_eco = Column(Boolean, nullable=False, default=False)
+    is_default_pro = Column(Boolean, nullable=False, default=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class PromptPolicyEntry(Base):
+    """Verzované systémové prompty, 8D persony a bezpečnostní/OCR politiky."""
+    __tablename__ = "prompt_policies"
+
+    policy_key = Column(String(128), primary_key=True)
+    category = Column(String(50), nullable=False, index=True)
+    title = Column(String(255), nullable=False)
+    content_text = Column(Text, nullable=False, default="")
+    config_json = Column(JSON, nullable=False, default=dict)
+    version = Column(Integer, nullable=False, default=1)
+    is_active = Column(Boolean, nullable=False, default=True)
+    min_role = Column(String(50), nullable=False, default="STANDARD_USER")
+    updated_by = Column(String(255), nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+

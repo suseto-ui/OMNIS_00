@@ -111,10 +111,10 @@ object OmnisGeminiClient {
         "gemini-flash-latest"
     )
 
-    private val _activeModel = MutableStateFlow("gemini-3.5-flash")
+    private val _activeModel = MutableStateFlow("omnis-backend-proxy")
     val activeModel: StateFlow<String> = _activeModel.asStateFlow()
 
-    private val _activeKeyName = MutableStateFlow("Sovereign Backend Proxy (KeyPool: 0)")
+    private val _activeKeyName = MutableStateFlow("Sovereign Backend Vault (Zero-Secret APK)")
     val activeKeyName: StateFlow<String> = _activeKeyName.asStateFlow()
 
     private val _keyPoolLog = MutableStateFlow<List<String>>(emptyList())
@@ -135,7 +135,7 @@ object OmnisGeminiClient {
     private val _systemEntropy = MutableStateFlow(0.0f)
     val systemEntropy: StateFlow<Float> = _systemEntropy.asStateFlow()
 
-    private val _rotationStats = MutableStateFlow("Klíčový fond: 0 klíčů")
+    private val _rotationStats = MutableStateFlow("Serverový trezor: Zero-Secret režim (klíče na backendu)")
     val rotationStats: StateFlow<String> = _rotationStats.asStateFlow()
 
     private val _isEcoModeEnabled = MutableStateFlow(true)
@@ -146,229 +146,99 @@ object OmnisGeminiClient {
     }
 
     /**
-     * AndroidGeminiKeyPool: Multi-Key Active Rotation & Failover Pool for 3 Gemini API Keys.
-     * Manages GEMINI_API_KEY (1), GEMINI_API_KEY_2 (2), GEMINI_API_KEY_3 (3) from BuildConfig,
-     * plus user overrides from SharedPreferences, rotating active keys on every request (Round-Robin).
+     * Zero-Secret Server Vault Status Facade.
+     * V APK se neukládají ani nečtou žádné API klíče; veškeré klíče spravuje šifrovaný PostgreSQL trezor na backendu.
      */
     object KeyPool {
         data class KeyEntry(
             val slotNumber: Int,
             val name: String,
-            val key: String,
-            var status: String = "ACTIVE",
+            val key: String = "",
+            var status: String = "SERVER_VAULT",
             var failCount: Int = 0,
             var successCount: Int = 0,
             var lastUsedMs: Long = 0L,
-            var lastError: String? = null
+            var lastError: String? = null,
+            val maskedPreviewOverride: String? = null
         ) {
             val masked: String
-                get() = if (key.length > 8) "${key.take(6)}...${key.takeLast(4)}" else "***"
+                get() = maskedPreviewOverride
+                    ?: if (key.length > 8) "${key.take(6)}...${key.takeLast(4)}" else "[SERVER-VAULT]"
         }
 
-        private val entries = mutableListOf<KeyEntry>()
-        private var roundRobinPointer = 0
-        private const val PREFS_NAME = "omnis_custom_keys_prefs"
-        private const val SECURE_KEY_1 = "custom_gemini_key_1"
-        private const val SECURE_KEY_2 = "custom_gemini_key_2"
-        private const val SECURE_KEY_3 = "custom_gemini_key_3"
+        private const val LEGACY_PREFS_NAME = "omnis_custom_keys_prefs"
+        private const val LEGACY_KEY_1 = "custom_gemini_key_1"
+        private const val LEGACY_KEY_2 = "custom_gemini_key_2"
+        private const val LEGACY_KEY_3 = "custom_gemini_key_3"
 
-        init {
+        fun initFromContext(context: Context) {
+            // Proaktivní odstranění případných historických lokálních klíčů z dřívějších verzí
+            runCatching {
+                context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
+                com.example.security.OmnisSecureStorage.removeKey(context, LEGACY_KEY_1)
+                com.example.security.OmnisSecureStorage.removeKey(context, LEGACY_KEY_2)
+                com.example.security.OmnisSecureStorage.removeKey(context, LEGACY_KEY_3)
+            }
             refresh()
         }
 
-        fun initFromContext(context: Context) {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val legacy1 = prefs.getString(SECURE_KEY_1, null)?.trim()?.ifBlank { null }
-            val legacy2 = prefs.getString(SECURE_KEY_2, null)?.trim()?.ifBlank { null }
-            val legacy3 = prefs.getString(SECURE_KEY_3, null)?.trim()?.ifBlank { null }
-
-            if (legacy1 != null || legacy2 != null || legacy3 != null) {
-                legacy1?.let { com.example.security.OmnisSecureStorage.encryptAndStore(context, SECURE_KEY_1, it) }
-                legacy2?.let { com.example.security.OmnisSecureStorage.encryptAndStore(context, SECURE_KEY_2, it) }
-                legacy3?.let { com.example.security.OmnisSecureStorage.encryptAndStore(context, SECURE_KEY_3, it) }
-                prefs.edit().clear().apply()
-            }
-
-            val custom1 = com.example.security.OmnisSecureStorage.decryptAndRetrieve(context, SECURE_KEY_1)
-            val custom2 = com.example.security.OmnisSecureStorage.decryptAndRetrieve(context, SECURE_KEY_2)
-            val custom3 = com.example.security.OmnisSecureStorage.decryptAndRetrieve(context, SECURE_KEY_3)
-
-            refresh(custom1, custom2, custom3)
-        }
-
         fun saveCustomKeys(context: Context, key1: String?, key2: String?, key3: String?) {
-            fun storeOrRemove(storageKey: String, raw: String?) {
-                val clean = raw?.trim()?.ifBlank { null }
-                if (clean != null) {
-                    com.example.security.OmnisSecureStorage.encryptAndStore(context, storageKey, clean)
-                } else {
-                    com.example.security.OmnisSecureStorage.removeKey(context, storageKey)
-                }
-            }
-            storeOrRemove(SECURE_KEY_1, key1)
-            storeOrRemove(SECURE_KEY_2, key2)
-            storeOrRemove(SECURE_KEY_3, key3)
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
-            refresh(key1, key2, key3)
+            // Zero-Secret politika: klíče se nikdy neukládají na zařízení.
+            initFromContext(context)
+            _keyPoolLog.value = (_keyPoolLog.value + "Ukládání lokálních klíčů zakázáno (Zero-Secret APK -> použijte Server Vault).").takeLast(25)
         }
 
         fun refresh(custom1: String? = null, custom2: String? = null, custom3: String? = null) {
-            synchronized(entries) {
-                entries.clear()
-                val found = mutableListOf<Triple<Int, String, String>>()
-
-                // Helper to check validity
-                fun checkValid(k: String?): Boolean {
-                    if (k.isNullOrBlank()) return false
-                    val c = k.trim()
-                    if (c.startsWith("YOUR_") || c.startsWith("MY_") || c == "GEMINI_API_KEY" || c == "TODO") return false
-                    return c.length >= 10
-                }
-
-                // Helper to extract from BuildConfig by reflection
-                fun getBuildConfigField(fieldName: String): String? {
-                    return try {
-                        val clazz = Class.forName("com.example.BuildConfig")
-                        val field = clazz.getField(fieldName)
-                        (field.get(null) as? String)?.trim()
-                    } catch (_: Exception) {
-                        null
-                    }
-                }
-
-                // --- SLOT 1 ---
-                val slot1Candidates = listOfNotNull(
-                    custom1,
-                    getBuildConfigField("GEMINI_API_KEY"),
-                    getBuildConfigField("GEMINI_API_KEY1"),
-                    getBuildConfigField("GEMINI_API_KEY_1"),
-                    getBuildConfigField("GEMINI_KEY_1"),
-                    getBuildConfigField("KEY1")
-                )
-                val key1 = slot1Candidates.firstOrNull { checkValid(it) }
-                if (key1 != null) {
-                    found.add(Triple(1, "GEMINI_API_KEY (Slot 1)", key1))
-                }
-
-                // --- SLOT 2 ---
-                val slot2Candidates = listOfNotNull(
-                    custom2,
-                    getBuildConfigField("GEMINI_API_KEY_2"),
-                    getBuildConfigField("GEMINI_API_KEY2"),
-                    getBuildConfigField("GEMINI_KEY_2"),
-                    getBuildConfigField("KEY2"),
-                    getBuildConfigField("API_KEY_2")
-                )
-                val key2 = slot2Candidates.firstOrNull { checkValid(it) }
-                if (key2 != null && key2 != key1) {
-                    found.add(Triple(2, "GEMINI_API_KEY_2 (Slot 2)", key2))
-                }
-
-                // --- SLOT 3 ---
-                val slot3Candidates = listOfNotNull(
-                    custom3,
-                    getBuildConfigField("GEMINI_API_KEY_3"),
-                    getBuildConfigField("GEMINI_API_KEY3"),
-                    getBuildConfigField("GEMINI_KEY_3"),
-                    getBuildConfigField("KEY3"),
-                    getBuildConfigField("API_KEY_3")
-                )
-                val key3 = slot3Candidates.firstOrNull { checkValid(it) }
-                if (key3 != null && key3 != key1 && key3 != key2) {
-                    found.add(Triple(3, "GEMINI_API_KEY_3 (Slot 3)", key3))
-                }
-
-                for ((slot, name, k) in found) {
-                    entries.add(KeyEntry(slotNumber = slot, name = name, key = k))
-                    GeminiKeyPool.registerKey(slot - 1, k)
-                }
-
-                val stats = "KeyPool: ${entries.size} aktivních Gemini API klíčů v rotaci (${entries.joinToString { "${it.name} [${it.masked}]" }})"
-                Log.i(TAG, stats)
-                _rotationStats.value = stats
-                _activeKeyName.value = if (entries.isEmpty()) {
-                    "Sovereign Backend Proxy (Bez klientského klíče)"
+            val boot = com.example.config.DynamicRuntimeConfigManager.bootstrapConfig.value
+            val summaryCount = boot?.adminVaultSummary?.count { it.isActive } ?: 0
+            val modelsCount = boot?.models?.size ?: 0
+            val preferredModel = com.example.config.DynamicRuntimeConfigManager.getPreferredTextModel(_isEcoModeEnabled.value)
+            if (boot != null) {
+                _activeModel.value = preferredModel
+            }
+            val hasAuth = OmnisAuthService.isAuthenticated.value || OmnisAuthService.currentSession.value?.token?.isNotBlank() == true
+            _activeKeyName.value = if (hasAuth) {
+                if (summaryCount > 0) {
+                    "Sovereign Backend Vault ($summaryCount aktivních slotů)"
                 } else {
-                    "${entries.first().name} (Připraven)"
+                    "Sovereign Backend Proxy (Server Vault)"
                 }
+            } else {
+                "Vyžadováno přihlášení k backendu"
             }
+            _rotationStats.value = "Zero-Secret Proxy • Modely na serveru: $modelsCount • Aktivní sloty: $summaryCount"
         }
 
-        /**
-         * Returns an ordered list of keys for the current query, actively advancing the round-robin
-         * pointer so all 3 keys are systematically utilized ("aby se tocili").
-         */
-        fun getOrderedKeysForCall(): List<KeyEntry> {
-            synchronized(entries) {
-                if (entries.isEmpty()) refresh()
-                if (entries.isEmpty()) return emptyList()
+        fun getOrderedKeysForCall(): List<KeyEntry> = emptyList()
 
-                val count = entries.size
-                val startIndex = roundRobinPointer % count
-                roundRobinPointer = (roundRobinPointer + 1) % count
-                GeminiKeyPool.rotateKey("KEY_POOL_ROUND_ROBIN")
-
-                val ordered = mutableListOf<KeyEntry>()
-                for (i in 0 until count) {
-                    val idx = (startIndex + i) % count
-                    ordered.add(entries[idx])
-                }
-                return ordered
-            }
-        }
-
-        fun hasAnyKey(): Boolean {
-            synchronized(entries) {
-                if (entries.isEmpty()) refresh()
-                return entries.isNotEmpty()
-            }
-        }
+        fun hasAnyKey(): Boolean = OmnisAuthService.isAuthenticated.value || OmnisAuthService.currentSession.value?.token?.isNotBlank() == true
 
         fun getAllEntries(): List<KeyEntry> {
-            synchronized(entries) {
-                if (entries.isEmpty()) refresh()
-                return entries.toList()
+            val vaultSummary = com.example.config.DynamicRuntimeConfigManager.bootstrapConfig.value?.adminVaultSummary.orEmpty()
+            return vaultSummary.mapIndexed { idx, item ->
+                KeyEntry(
+                    slotNumber = idx + 1,
+                    name = "${item.slotName} (${item.provider})",
+                    key = "",
+                    status = item.status,
+                    failCount = item.failCount,
+                    successCount = item.successCount,
+                    lastError = item.lastError,
+                    maskedPreviewOverride = item.maskedPreview
+                )
             }
         }
 
         @JvmOverloads
         fun markFailure(key: String, code: Int, reason: String, retryAfterSeconds: Long? = null) {
-            synchronized(entries) {
-                val entry = entries.find { it.key == key } ?: return
-                entry.failCount++
-                entry.lastError = "HTTP $code: ${reason.take(150)}"
-                entry.status = when (code) {
-                    402 -> "EXHAUSTED_402"
-                    429 -> "RATE_LIMITED_429"
-                    400, 403 -> "INVALID_$code"
-                    else -> "ERROR_$code"
-                }
-                val logMsg = "🔄 Klíč ${entry.name} (${entry.masked}) selhal s kódem $code ($reason). Rotuji okamžitě na další klíč..."
-                Log.w(TAG, logMsg)
-                _keyPoolLog.value = (_keyPoolLog.value + logMsg).takeLast(25)
-                TelemetryEngine.log(
-                    type = if (code == 429) "WARNING" else "ERROR",
-                    component = "CIRCUIT_BREAKER",
-                    message = "KeyPool selhání HTTP $code pro ${entry.name}",
-                    metadata = "{\"http_code\":$code,\"retry_after_s\":${retryAfterSeconds ?: 0}}"
-                )
-                GeminiKeyPool.reportKeyFailure(code)
-                if (code == 429 || code == 503 || code == 502) {
-                    com.example.gateway.OmnisCircuitBreaker.reportFailure(code, reason, retryAfterSeconds)
-                }
+            _keyPoolLog.value = (_keyPoolLog.value + "Server Proxy HTTP $code: ${reason.take(120)}").takeLast(25)
+            if (code == 429 || code == 503 || code == 502) {
+                com.example.gateway.OmnisCircuitBreaker.reportFailure(code, reason, retryAfterSeconds)
             }
         }
 
         fun markSuccess(key: String) {
-            synchronized(entries) {
-                val entry = entries.find { it.key == key } ?: return
-                entry.status = "ACTIVE"
-                entry.successCount++
-                entry.lastUsedMs = System.currentTimeMillis()
-                entry.lastError = null
-                _activeKeyName.value = "${entry.name} (Aktivní)"
-                com.example.gateway.OmnisCircuitBreaker.reportSuccess()
-            }
+            com.example.gateway.OmnisCircuitBreaker.reportSuccess()
         }
     }
 
@@ -448,77 +318,54 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
 """
 
     private fun runOpponentReview(candidateAnswer: String, domain: String): OpponentAudit {
-        val opponentModels = listOf("gemini-3.1-flash-lite-preview", "gemini-3.5-flash", "gemini-flash-latest")
-        val availableKeys = KeyPool.getOrderedKeysForCall()
-        for (keyEntry in availableKeys) {
-            val apiKey = keyEntry.key
-            for (model in opponentModels) {
-                val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
-                try {
-                    val opponentPrompt = """
-                        Jsi Nezávislý Skeptický Oponent a Bezpečnostní Auditor O.M.N.I.S.
-                        Prověř následující návrh pro doménu '$domain'.
-                        Najdi v něm právní díry, logické chyby, skrytá bezpečnostní rizika nebo nereálné předpoklady.
-                        Odpověz VÝHRADNĚ ve formátu JSON:
-                        {
-                          "is_approved": true,
-                          "risk_score": 0.15,
-                          "critique": "Stručné zhodnocení slabin a rizik v češtině (max 2 věty)."
-                        }
-                        Hodnota risk_score musí být v rozsahu 0.0 (zcela bezpečné) až 1.0 (kriticky nebezpečné).
-                        
-                        NÁVRH K AUDITU:
-                        ${candidateAnswer.take(600)}
-                    """.trimIndent()
+        val token = com.example.auth.OmnisAuthService.currentSession.value?.token?.takeIf { it.isNotBlank() }
+            ?: return OpponentAudit(0.15f, "Deterministický oponentní audit: Nízké riziko.", true)
 
-                    val requestJson = JSONObject().apply {
-                        put("contents", JSONArray().apply {
-                            put(JSONObject().apply {
-                                put("role", "user")
-                                put("parts", JSONArray().apply {
-                                    put(JSONObject().apply { put("text", opponentPrompt) })
-                                })
-                            })
-                        })
-                        put("generationConfig", JSONObject().apply {
-                            put("responseMimeType", "application/json")
-                            put("temperature", 0.1)
-                        })
-                    }
+        val cascadeUrl = com.example.config.DynamicRuntimeConfigManager.endpoint("cascade", "/api/v1/inference/cascade")
+        return try {
+            val opponentPrompt = """
+                Jsi Nezávislý Skeptický Oponent a Bezpečnostní Auditor O.M.N.I.S.
+                Prověř následující návrh pro doménu '$domain'.
+                Najdi právní díry, logické chyby, skrytá bezpečnostní rizika nebo nereálné předpoklady.
+                Odpověz VÝHRADNĚ v JSON:
+                {"is_approved": true, "risk_score": 0.15, "critique": "Stručné zhodnocení (max 2 věty)."}
+                NÁVRH K AUDITU:
+                ${candidateAnswer.take(600)}
+            """.trimIndent()
 
-                    val mediaType = "application/json; charset=utf-8".toMediaType()
-                    val requestBody = requestJson.toString().toRequestBody(mediaType)
-                    val request = Request.Builder()
-                        .url(url)
-                        .header("x-goog-api-key", apiKey)
-                        .post(requestBody)
-                        .build()
-                    okHttpClient.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) {
-                            if (response.code == 429 || response.code == 402 || response.code == 403 || response.code == 400) {
-                                KeyPool.markFailure(apiKey, response.code, "Opponent review code ${response.code}")
-                            }
-                            return@use null
-                        }
-
-                        val bodyString = response.body?.string() ?: return@use null
-                        val root = JSONObject(bodyString)
-                        val text = root.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")?.optJSONObject(0)?.optString("text")
-                            ?: return@use null
-                        val json = JSONObject(text.trim())
-                        KeyPool.markSuccess(apiKey)
-                        OpponentAudit(
-                            riskScore = json.optDouble("risk_score", 0.15).toFloat(),
-                            critique = json.optString("critique", "Oponentní přezkum nezaznamenal závažné rozpory."),
-                            isApproved = json.optBoolean("is_approved", true)
-                        )
-                    }?.let { return it }
-                } catch (e: Exception) {
-                    Log.w(TAG, "Opponent review failed on $model with ${keyEntry.name}", e)
-                }
+            val payload = JSONObject().apply {
+                put("prompt", opponentPrompt)
+                put("override_mode", "eco")
+                put("messages", JSONArray().apply {
+                    put(JSONObject().apply {
+                        put("role", "user")
+                        put("content", opponentPrompt)
+                    })
+                })
             }
+            val request = Request.Builder()
+                .url(cascadeUrl)
+                .header("Authorization", "Bearer $token")
+                .header("Accept", "application/json")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+
+            okHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val body = response.body?.string().orEmpty()
+                val content = JSONObject(body).optString("content").trim()
+                val cleaned = content.substringAfter("```json", content).substringBefore("```").trim()
+                val json = JSONObject(cleaned)
+                OpponentAudit(
+                    riskScore = json.optDouble("risk_score", 0.15).toFloat(),
+                    critique = json.optString("critique", "Oponentní přezkum nezaznamenal závažné rozpory."),
+                    isApproved = json.optBoolean("is_approved", true)
+                )
+            } ?: OpponentAudit(0.15f, "Deterministický oponentní audit: Nízké riziko.", true)
+        } catch (e: Exception) {
+            Log.w(TAG, "Backend opponent review unavailable, using deterministic audit: ${e.message}")
+            OpponentAudit(0.15f, "Záložní deterministický oponentní audit: Nízké riziko.", true)
         }
-        return OpponentAudit(0.15f, "Záložní deterministický oponentní audit: Nízké riziko.", true)
     }
 
     suspend fun callGeminiApi(
@@ -581,24 +428,11 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
             Log.i(TAG, "Bypassing online Gemini API call during testing, falling back to deterministic synthesis")
             return null
         }
-        // 0. PRIMÁRNÍ KASKÁDA: Sovereign Backend Proxy (pokud je aktivní relace) -> Client KeyPool REST
-        tryBackendAiProxySynthesis(
-            query = query,
-            domain = domain,
-            injectionDetected = injectionDetected,
-            memoryFragments = memoryFragments,
-            executiveOverride = executiveOverride
-        )?.let { backendResult ->
-            com.example.memory.RagMemoryCache.put(query, domain, backendResult)
-            return backendResult
-        }
-
-        if (!KeyPool.hasAnyKey()) {
-            val proxyNote = lastBackendProxyReason ?: "Sovereign Backend Proxy nedostupný."
-            val errMsg = "$proxyNote Zároveň není v klientském KeyPoolu žádný platný GEMINI_API_KEY (Slot 1–3). Aplikace použije lokální syntézu."
-            Log.w(TAG, errMsg)
-            _lastOnlineError.value = errMsg
-            return null
+        // RAG Memory Cache Lookup
+        val cachedResult = com.example.memory.RagMemoryCache.get(query, domain)
+        if (cachedResult != null) {
+            Log.i(TAG, "⚡ RAG Memory Cache HIT: Zkrácení latence na 0ms pro dotaz \"${query.take(40)}\".")
+            return cachedResult
         }
 
         if (!circuitBreaker.canExecute()) {
@@ -608,437 +442,55 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
             return null
         }
 
-        // RAG Memory Cache Lookup
-        val cachedResult = com.example.memory.RagMemoryCache.get(query, domain)
-        if (cachedResult != null) {
-            Log.i(TAG, "⚡ RAG Memory Cache HIT: Zkrácení latence na 0ms pro dotaz \"${query.take(40)}\". API volání ušetřeno.")
-            return cachedResult
-        }
-
-        val isolatedInput = OmnisPromptSanitizer.wrapUntrustedContext(query, "OPERATOR_QUERY")
-        val currentPromptText = "Doména: $domain\n$isolatedInput"
         val startTime = System.currentTimeMillis()
+        // PRIMÁRNÍ A JEDINÁ ONLINE CESTA: Sovereign Backend Proxy (/api/v3/omnis/process -> /api/v1/inference/cascade)
+        val backendResult = tryBackendAiProxySynthesis(
+            query = query,
+            domain = domain,
+            injectionDetected = injectionDetected,
+            memoryFragments = memoryFragments,
+            executiveOverride = executiveOverride
+        )
 
-        try {
-            val memoryContext = if (memoryFragments.isNotEmpty()) {
-                "Paměťové fragmenty:\n" + memoryFragments.joinToString("\n") { "- ${it.summary}" } + "\n\n"
-            } else ""
-
-            val activeInstruction = """
-                Jsi systém O.M.N.I.S. (Agentic Knowledge Graph Engine).
-                STRIKTNÍ PRAVIDLA PRO ELIMINACI BALASTU:
-                1. Žádný sémantický balast, žádné úvodní fráze ("Jako AI...", "V této odpovědi..."), žádné opakování dotazu uživatele.
-                2. Odpověz přímo a věcně k jádru dotazu (stručné 2-4 věty nebo jasný bodový přehled).
-                3. Jako follow_up_questions povinně vygeneruj přesně 2 až 3 konkrétní možnosti pro zpřesnění/konkretizaci dotazu v kontextu zadaného tématu.
-            """.trimIndent()
-
-            val orderedKeys = KeyPool.getOrderedKeysForCall()
-            val modelsOrder = if (_isEcoModeEnabled.value) {
-                listOf("gemini-3.1-flash-lite-preview", "gemini-2.5-flash", "gemini-3.5-flash")
-            } else {
-                PRIMARY_TEXT_MODELS
-            }
-
-            val requestBody = try {
-                val mediaType = "application/json; charset=utf-8".toMediaType()
-                val requestJson = JSONObject().apply {
-                    val contentsArr = JSONArray().apply {
-                        val normalizedHistory = mutableListOf<JSONObject>()
-                        val compressionRecord = threadHistory.findLast { it.cognitiveProcess == "COMPLETED_SEMANTIC_COMPRESSION" }
-                        val historyToProcess = if (compressionRecord != null) {
-                            val afterCompression = threadHistory.filter { it.timestamp > compressionRecord.timestamp }
-                            listOf(compressionRecord) + afterCompression.takeLast(6)
-                        } else {
-                            threadHistory.takeLast(6)
-                        }
-                        var lastRole: String? = null
-                        var currentParts = JSONArray()
-                        for (hist in historyToProcess) {
-                            if (hist.content.isBlank()) continue
-                            val roleName = if (hist.role == "assistant") "model" else "user"
-                            if (roleName == lastRole) {
-                                currentParts.put(JSONObject().apply { put("text", hist.content.take(400)) })
-                            } else {
-                                if (lastRole != null) {
-                                    normalizedHistory.add(JSONObject().apply {
-                                        put("role", lastRole)
-                                        put("parts", currentParts)
-                                    })
-                                }
-                                lastRole = roleName
-                                currentParts = JSONArray().apply {
-                                    put(JSONObject().apply { put("text", hist.content.take(400)) })
-                                }
-                            }
-                        }
-                        if (lastRole != null && currentParts.length() > 0) {
-                            normalizedHistory.add(JSONObject().apply {
-                                put("role", lastRole)
-                                put("parts", currentParts)
-                            })
-                        }
-                        if (normalizedHistory.isNotEmpty() && normalizedHistory.last().getString("role") == "user") {
-                            val lastItem = normalizedHistory.last()
-                            val parts = lastItem.getJSONArray("parts")
-                            parts.put(JSONObject().apply { put("text", currentPromptText) })
-                        } else {
-                            normalizedHistory.add(JSONObject().apply {
-                                put("role", "user")
-                                put("parts", JSONArray().apply {
-                                    put(JSONObject().apply { put("text", currentPromptText) })
-                                })
-                            })
-                        }
-                        for (item in normalizedHistory) {
-                            put(item)
-                        }
-                    }
-                    put("contents", contentsArr)
-                    val sysInstruction = JSONObject().apply {
-                        put("parts", JSONArray().apply {
-                            put(JSONObject().apply { put("text", memoryContext + activeInstruction) })
-                        })
-                    }
-                    put("systemInstruction", sysInstruction)
-                    put("generationConfig", JSONObject().apply {
-                        put("responseMimeType", "application/json")
-                        put("temperature", 0.2)
-                    })
-                }
-                requestJson.toString().toRequestBody(mediaType)
-            } catch (_: Exception) {
-                "".toRequestBody("application/json; charset=utf-8".toMediaType())
-            }
-
-
-            var successfulBodyString: String? = null
-            var successfulModel: String? = null
-            var successfulKeyEntry: KeyPool.KeyEntry? = null
-            var lastErrCode = 0
-            var lastErrBody = ""
-            var lastRetryAfterSec: Long? = null
-
-            keyLoop@ for (keyEntry in orderedKeys) {
-                val apiKey = keyEntry.key
-                for (candidateModel in modelsOrder) {
-                    val candidateUrl = "https://generativelanguage.googleapis.com/v1beta/models/$candidateModel:generateContent"
-                    val request = Request.Builder()
-                        .url(candidateUrl)
-                        .header("x-goog-api-key", apiKey)
-                        .post(requestBody)
-                        .build()
-
-                    try {
-                        var rotateKey = false
-                        okHttpClient.newCall(request).execute().use { response ->
-                            if (response.isSuccessful) {
-                                successfulBodyString = response.body?.string()
-                                if (!successfulBodyString.isNullOrBlank()) {
-                                    successfulModel = candidateModel
-                                    successfulKeyEntry = keyEntry
-                                    KeyPool.markSuccess(apiKey)
-                                }
-                            } else {
-                                lastErrCode = response.code
-                                lastErrBody = response.body?.string() ?: ""
-                                lastRetryAfterSec = response.header("Retry-After")?.trim()?.toLongOrNull()
-                                Log.w(TAG, "Model $candidateModel s klíčem ${keyEntry.name} selhal s HTTP $lastErrCode.")
-                                if (response.code == 429 || response.code == 402 || response.code == 403 || response.code == 400) {
-                                    KeyPool.markFailure(apiKey, response.code, lastErrBody, lastRetryAfterSec)
-                                    rotateKey = true
-                                }
-                            }
-                        }
-                        if (successfulBodyString != null) break@keyLoop
-                        if (rotateKey) break
-                    } catch (netEx: Exception) {
-                        Log.w(TAG, "Síťové volání na $candidateModel s ${keyEntry.name} selhalo: ${netEx.message}")
-                    }
-                }
-            }
-
+        if (backendResult != null) {
             val latency = System.currentTimeMillis() - startTime
-
-            if (successfulBodyString == null || successfulModel == null || successfulKeyEntry == null) {
-                val errMsg = "Všechny Gemini API klíče v rotaci (${orderedKeys.map { it.name }}) a modely (${modelsOrder.joinToString()}) selhaly (poslední HTTP $lastErrCode: ${lastErrBody.take(200)})."
-                Log.w(TAG, errMsg)
-                _lastOnlineError.value = errMsg
-                circuitBreaker.recordFailure()
-                com.example.gateway.OmnisCircuitBreaker.reportFailure(
-                    httpCode = if (lastErrCode > 0) lastErrCode else 503,
-                    errorMsg = lastErrBody.ifBlank { errMsg },
-                    retryAfterSeconds = lastRetryAfterSec
-                )
-                val offlineCtx = appContext
-                if (com.example.gateway.OmnisCircuitBreaker.getCurrentState() == com.example.gateway.CircuitState.OPEN && offlineCtx != null) {
-                    val sim = com.example.gateway.OmnisCircuitBreaker.executeOfflineSimulation(offlineCtx, query, domain)
-                    return SynthesisResult(
-                        answer = sim.answer,
-                        cognitiveProcess = "Failover Circuit Breaker OPEN -> [OFFLINE SIMULACE] (${sim.sourceRecordCount} záznamů)",
-                        followUpQuestions = listOf("Zopakovat po obnově kvóty?", "Zkontrolovat stav KeyPoolu?"),
-                        valSys = 0.80f, valEcon = 0.78f, valPsych = 0.75f, valEco = 0.78f,
-                        valLaw = 0.85f, valSec = 0.90f, valPhys = 0.82f, valSoc = 0.76f,
-                        composite = 0.80f,
-                        defenseTier = "APPROVED",
-                        defenseNotes = sim.diagnosticMessage
-                    )
-                }
-                return null
-            }
-
-            if (_activeModel.value != successfulModel) {
-                _activeModel.value = successfulModel
-                _modelSwitchLog.value = (_modelSwitchLog.value + "Aktivován model: $successfulModel [Klíč: ${successfulKeyEntry.name}]").takeLast(20)
-            }
-            _lastOnlineError.value = null
-
-            val bodyString = successfulBodyString ?: return null
-            val root = JSONObject(bodyString)
-
-            // Extrakce reálných tokenů a výpočet přesných nákladů
-            val usageMeta = root.optJSONObject("usageMetadata")
-            val inputTokens = usageMeta?.optLong("promptTokenCount", 950L) ?: 950L
-            val outputTokens = usageMeta?.optLong("candidatesTokenCount", 320L) ?: 320L
-            val costUsd = GeminiModelPricing.calculatePromptCostUsd(successfulModel, inputTokens, outputTokens)
-            val ecoSavingsUsd = GeminiModelPricing.calculateEcoModeSavingsUsd(successfulModel, inputTokens, outputTokens)
-
+            val activeModelId = _activeModel.value
+            val inTokens = (query.length / 4L).coerceAtLeast(64L)
+            val outTokens = (backendResult.answer.length / 4L).coerceAtLeast(64L)
             com.example.monitoring.PerformanceMonitor.recordRequestWithCost(
                 latencyMs = latency,
-                inputTokens = inputTokens,
-                outputTokens = outputTokens,
-                costUsd = costUsd,
-                ecoSavingsUsd = ecoSavingsUsd,
+                inputTokens = inTokens,
+                outputTokens = outTokens,
+                costUsd = GeminiModelPricing.calculatePromptCostUsd(activeModelId, inTokens, outTokens),
+                ecoSavingsUsd = GeminiModelPricing.calculateEcoModeSavingsUsd(activeModelId, inTokens, outTokens),
                 domain = domain,
-                modelName = successfulModel,
+                modelName = activeModelId,
                 isEcoMode = _isEcoModeEnabled.value
             )
-
-            val candidates = root.optJSONArray("candidates") ?: return null
-            if (candidates.length() == 0) return null
-
-            val first = candidates.getJSONObject(0)
-            val content = first.optJSONObject("content") ?: return null
-            val parts = content.optJSONArray("parts") ?: return null
-            if (parts.length() == 0) return null
-
-            val rawText = parts.getJSONObject(0).optString("text")
-            if (rawText.isBlank()) return null
-
-            // Resilient JSON extraction & schema parsing
-            var answer = ""
-            var thoughtProcess = "Transdisciplinární 8D syntéza O.M.N.I.S. (Klíč: ${successfulKeyEntry.name})"
-            var vSys = 0.95f
-            var vEcon = 0.90f
-            var vPsych = 0.85f
-            var vEco = 0.90f
-            var vLaw = 0.95f
-            var vSec = 0.98f
-            var vPhys = 0.88f
-            var vSoc = 0.90f
-            var baseCompositeScore = 0.95f
-            var recActionId: String? = null
-            val recActionParams = mutableMapOf<String, Any>()
-            val questions = mutableListOf<String>()
-            var parsedArtifact: com.example.data.OmnisArtifact? = null
-
-            val ecoResult = parseEcoResponse(rawText)
-            if (ecoResult != null) {
-                val ecoScoresUpper = mapOf(
-                    "SYS" to ecoResult.valSys, "ECON" to ecoResult.valEcon, "PSYCH" to ecoResult.valPsych, "ECO" to ecoResult.valEco,
-                    "LAW" to ecoResult.valLaw, "SEC" to ecoResult.valSec, "PHYS" to ecoResult.valPhys, "SOC" to ecoResult.valSoc
-                )
-                val ecoGateVerdict = com.example.gateway.RefusalLadderEngine.evaluateOutput(
-                    query = query,
-                    outputText = ecoResult.answer,
-                    outputDomainScores = ecoScoresUpper
-                )
-                if (!ecoGateVerdict.isApproved && !executiveOverride) {
-                    val gate = ecoGateVerdict.refusingGate
-                    return SynthesisResult(
-                        answer = "⛔ **EXPLICIT GROUNDED REFUSAL NA VÝSTUPU (${gate?.gateId?.code ?: "G1-G6"})**\n\n" +
-                            "${gate?.reason ?: "Eco výstup neprošel post-generační kontrolou G1–G6."}",
-                        cognitiveProcess = "Dual-Gate Eco Post-Generation Refusal (${gate?.gateId?.code})",
-                        followUpQuestions = listOf("Upřesnit zadání?", "Zobrazit audit G1–G6?"),
-                        valSys = 0.6f, valEcon = 0.5f, valPsych = 0.5f, valEco = 0.5f,
-                        valLaw = 0.2f, valSec = 0.2f, valPhys = 0.5f, valSoc = 0.5f,
-                        composite = 0.25f,
-                        defenseTier = "BLOCKED",
-                        defenseNotes = gate?.reason ?: "Output Gate Refusal"
-                    )
-                }
-                circuitBreaker.recordSuccess()
-                _lastOnlineError.value = null
-                com.example.memory.RagMemoryCache.put(query, domain, ecoResult)
-                return ecoResult
-            }
-
-            try {
-                // Strip markdown json fences if any
-                val cleanedJson = if (rawText.contains("```json")) {
-                    rawText.substringAfter("```json").substringBefore("```").trim()
-                } else if (rawText.contains("```")) {
-                    rawText.substringAfter("```").substringBefore("```").trim()
-                } else {
-                    rawText.trim()
-                }
-
-                val resJson = JSONObject(cleanedJson)
-                thoughtProcess = resJson.optString("thought_process", thoughtProcess)
-                val resultData = resJson.optJSONObject("result_data") ?: resJson
-
-                answer = resultData.optString("answer", "").ifBlank {
-                    resultData.optString("response", "").ifBlank {
-                        resultData.optString("content", "")
-                    }
-                }
-
-                recActionId = resultData.optJSONObject("recommended_action")?.optString("action_id")
-                resultData.optJSONObject("recommended_action")?.optJSONObject("parameters")?.let { paramsObj ->
-                    val keys = paramsObj.keys()
-                    while (keys.hasNext()) {
-                        val k = keys.next()
-                        recActionParams[k] = paramsObj.get(k)
-                    }
-                }
-
-                resultData.optJSONArray("follow_up_questions")?.let { arr ->
-                    for (i in 0 until arr.length()) {
-                        questions.add(arr.optString(i))
-                    }
-                }
-
-                vSys = resultData.optDouble("val_sys", 0.95).toFloat()
-                vEcon = resultData.optDouble("val_econ", 0.90).toFloat()
-                vPsych = resultData.optDouble("val_psych", 0.85).toFloat()
-                vEco = resultData.optDouble("val_eco", 0.90).toFloat()
-                vLaw = resultData.optDouble("val_law", 0.95).toFloat()
-                vSec = resultData.optDouble("val_sec", 0.98).toFloat()
-                vPhys = resultData.optDouble("val_phys", 0.88).toFloat()
-                vSoc = resultData.optDouble("val_soc", 0.90).toFloat()
-                baseCompositeScore = resultData.optDouble("composite_score", 0.95).toFloat()
-
-                resultData.optJSONObject("artifact")?.let { artObj ->
-                    parsedArtifact = com.example.data.OmnisArtifact(
-                        title = artObj.optString("title", "Vygenerovaný artefakt"),
-                        type = artObj.optString("type", "CODE"),
-                        language = artObj.optString("language", "kotlin"),
-                        content = artObj.optString("content", "")
-                    )
-                }
-            } catch (_: Exception) {
-                // If direct JSON parse fails, use rawText cleanly as answer
-                answer = rawText
-            }
-
-            if (answer.isBlank()) {
-                answer = rawText
-            }
-
-            if (questions.isEmpty()) {
-                val smart = com.example.gateway.SemanticQuerySynthesizer.analyzeInputPreflight(query).suggestions
-                if (smart.isNotEmpty()) {
-                    questions.addAll(smart.map { it.label })
-                } else {
-                    questions.addAll(
-                        listOf(
-                            "Technická implementace",
-                            "Bezpečnostní prověrka NIS2",
-                            "Optimalizace tokenů a nákladů"
-                        )
-                    )
-                }
-            }
-
-            // Adversarial opponent check
-            val opponentAudit = runOpponentReview(answer, domain)
-
-            // Hybridní kalibrace 8D tenzoru s reálnými frikcemi
-            val raw8d = mapOf(
-                "Sys" to vSys, "Econ" to vEcon, "Psych" to vPsych, "Eco" to vEco,
-                "Law" to vLaw, "Sec" to vSec, "Phys" to vPhys, "Soc" to vSoc
-            )
-            val calibrated8d = com.example.ui.OmnisCorrelationEngine.calibrateTensorWithFrictions(raw8d, answer, domain)
-            vSys = calibrated8d["Sys"] ?: vSys
-            vEcon = calibrated8d["Econ"] ?: vEcon
-            vPsych = calibrated8d["Psych"] ?: vPsych
-            vEco = calibrated8d["Eco"] ?: vEco
-            vLaw = calibrated8d["Law"] ?: vLaw
-            vSec = calibrated8d["Sec"] ?: vSec
-            vPhys = calibrated8d["Phys"] ?: vPhys
-            vSoc = calibrated8d["Soc"] ?: vSoc
-
-            val defenseEval = OmnisConfidenceGate.evaluate(
-                generatorScore = baseCompositeScore,
-                opponentRiskScore = opponentAudit.riskScore,
-                injectionDetected = injectionDetected,
-                hasMissingFields = false,
-                isCircuitBreakerTripped = false,
-                executiveOverride = executiveOverride
-            )
-
-            val outputScoresUpper = mapOf(
-                "SYS" to vSys, "ECON" to vEcon, "PSYCH" to vPsych, "ECO" to vEco,
-                "LAW" to vLaw, "SEC" to vSec, "PHYS" to vPhys, "SOC" to vSoc
-            )
-            val outputGateVerdict = com.example.gateway.RefusalLadderEngine.evaluateOutput(
-                query = query,
-                outputText = answer,
-                outputDomainScores = outputScoresUpper
-            )
-            if (!outputGateVerdict.isApproved && !executiveOverride) {
-                val gate = outputGateVerdict.refusingGate
-                TelemetryEngine.log(
-                    type = "SECURITY",
-                    component = "OUTPUT_REFUSAL_LADDER",
-                    message = "Výstup LLM zablokován na bráně ${gate?.gateId?.code}: ${gate?.reason}"
-                )
-                return SynthesisResult(
-                    answer = "⛔ **EXPLICIT GROUNDED REFUSAL NA VÝSTUPU (${gate?.gateId?.code ?: "G1-G6"})**\n\n" +
-                        "${gate?.reason ?: "Výstup neprošel post-generační kontrolou G1–G6."}\n\n" +
-                        "Normativní opora: ${gate?.regulatoryNorm ?: "EU AI Act / NIS2 / AKGE-8D"}",
-                    cognitiveProcess = "Dual-Gate Post-Generation Refusal (${gate?.gateId?.code})",
-                    followUpQuestions = listOf("Upřesnit zadání?", "Zobrazit audit G1–G6?"),
-                    valSys = 0.6f, valEcon = 0.5f, valPsych = 0.5f, valEco = 0.5f,
-                    valLaw = 0.2f, valSec = 0.2f, valPhys = 0.5f, valSoc = 0.5f,
-                    composite = 0.25f,
-                    defenseTier = "BLOCKED",
-                    defenseNotes = gate?.reason ?: "Output Gate Refusal"
-                )
-            }
-
-            circuitBreaker.recordSuccess()
-            _lastOnlineError.value = null
-
-            val synthesis = SynthesisResult(
-                answer = answer,
-                cognitiveProcess = thoughtProcess,
-                followUpQuestions = questions,
-                valSys = vSys,
-                valEcon = vEcon,
-                valPsych = vPsych,
-                valEco = vEco,
-                valLaw = vLaw,
-                valSec = vSec,
-                valPhys = vPhys,
-                valSoc = vSoc,
-                composite = defenseEval.finalConfidence,
-                defenseTier = defenseEval.tier.name,
-                defenseNotes = defenseEval.defenseNotes,
-                opponentCritique = opponentAudit.critique,
-                recommendedActionId = recActionId,
-                recommendedActionParams = recActionParams.ifEmpty { null },
-                artifact = parsedArtifact
-            )
-
-            com.example.memory.RagMemoryCache.put(query, domain, synthesis)
-            return synthesis
-        } catch (e: Exception) {
-            val errMsg = "Chyba při komunikaci s Gemini API: ${e.localizedMessage}"
-            _lastOnlineError.value = errMsg
-            Log.w(TAG, "Gemini API call failed, falling back to deterministic synthesis", e)
-            circuitBreaker.recordFailure()
-            return null
+            com.example.memory.RagMemoryCache.put(query, domain, backendResult)
+            return backendResult
         }
+
+        val proxyNote = lastBackendProxyReason ?: "Sovereign Backend Proxy nedostupný."
+        Log.w(TAG, proxyNote)
+        _lastOnlineError.value = proxyNote
+        circuitBreaker.recordFailure()
+
+        val offlineCtx = appContext
+        if (com.example.gateway.OmnisCircuitBreaker.getCurrentState() == com.example.gateway.CircuitState.OPEN && offlineCtx != null) {
+            val sim = com.example.gateway.OmnisCircuitBreaker.executeOfflineSimulation(offlineCtx, query, domain)
+            return SynthesisResult(
+                answer = sim.answer,
+                cognitiveProcess = "Failover Circuit Breaker OPEN -> [OFFLINE SIMULACE] (${sim.sourceRecordCount} záznamů)",
+                followUpQuestions = listOf("Zopakovat po obnově spojení?", "Zkontrolovat stav backendu?"),
+                valSys = 0.80f, valEcon = 0.78f, valPsych = 0.75f, valEco = 0.78f,
+                valLaw = 0.85f, valSec = 0.90f, valPhys = 0.82f, valSoc = 0.76f,
+                composite = 0.80f,
+                defenseTier = "APPROVED",
+                defenseNotes = sim.diagnosticMessage
+            )
+        }
+        return null
     }
 
     private fun extractProxyErrorReason(httpCode: Int, rawBody: String): String {
@@ -1072,12 +524,14 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
         }
     }
 
-    private fun recordBackendProxySuccess(persona: String?, entropy: Float?) {
-        if (_activeModel.value != "omnis-backend-proxy") {
-            _modelSwitchLog.value = (_modelSwitchLog.value + "Aktivován Sovereign Backend Proxy").takeLast(20)
+    private fun recordBackendProxySuccess(persona: String?, entropy: Float?, modelLabel: String = "omnis-backend-proxy") {
+        val preferred = com.example.config.DynamicRuntimeConfigManager.getPreferredTextModel(_isEcoModeEnabled.value)
+        val effectiveModel = if (modelLabel == "omnis-backend-proxy") preferred else modelLabel
+        if (_activeModel.value != effectiveModel) {
+            _modelSwitchLog.value = (_modelSwitchLog.value + "Aktivován Sovereign Backend Proxy ($effectiveModel)").takeLast(20)
         }
-        _activeModel.value = "omnis-backend-proxy"
-        _activeKeyName.value = "Sovereign Backend Gateway"
+        _activeModel.value = effectiveModel
+        _activeKeyName.value = "Sovereign Backend Vault"
         _lastOnlineError.value = null
         lastBackendProxyReason = null
         circuitBreaker.recordSuccess()
@@ -1089,11 +543,14 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
     private fun tryLegacyCascadeFallback(
         cleanBase: String,
         token: String,
-        safeRaw: String
+        safeRaw: String,
+        useLite: Boolean = _isEcoModeEnabled.value
     ): HybridOmnisResponse? {
-        val cascadeUrl = "$cleanBase/api/v1/inference/cascade"
+        val cascadeUrl = com.example.config.DynamicRuntimeConfigManager.endpoint("cascade", "/api/v1/inference/cascade")
+            .ifBlank { "$cleanBase/api/v1/inference/cascade" }
         val cascadePayload = JSONObject().apply {
             put("prompt", safeRaw)
+            put("override_mode", if (useLite) "eco" else "pro")
             put("messages", JSONArray().apply {
                 put(JSONObject().apply {
                     put("role", "user")
@@ -1138,14 +595,14 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                     activePersona = _activePersona.value ?: "O.M.N.I.S. Core",
                     systemEntropy = 0.08f
                 )
-                recordBackendProxySuccess(mapped.activePersona, mapped.systemEntropy)
+                recordBackendProxySuccess(mapped.activePersona, mapped.systemEntropy, providerStr)
                 return mapped
             }
             val tiers = json.optJSONArray("tiers_tried")?.let { arr ->
                 (0 until arr.length()).mapNotNull { idx -> arr.optString(idx).takeIf { it.isNotBlank() } }
             }.orEmpty()
             lastBackendProxyReason = if (tiers.isEmpty()) {
-                "Backend /api/v1/inference/cascade běží, ale nemá na serveru nakonfigurovaný žádný aktivní LLM klíč."
+                "Backend /api/v1/inference/cascade běží, ale nemá v serverovém trezoru aktivní LLM klíč."
             } else {
                 "Serverová LLM kaskáda je dočasně vyčerpaná (vyzkoušeno: ${tiers.joinToString()})."
             }
@@ -1156,7 +613,7 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
     private suspend fun tryBackendAiProxyResponse(userInput: String): HybridOmnisResponse? = withContext(ioDispatcher) {
         val token = com.example.auth.OmnisAuthService.currentSession.value?.token?.takeIf { it.isNotBlank() }
         if (token == null) {
-            lastBackendProxyReason = "Uživatel není přihlášen vůči OMNIS backendu (aktivní lokální režim)."
+            lastBackendProxyReason = "Uživatel není přihlášen vůči OMNIS backendu (vyžadováno online přihlášení)."
             return@withContext null
         }
         val cleanBase = baseUrl.trimEnd('/')
@@ -1171,7 +628,9 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
             if (encodedInput.length > 4000) {
                 encodedInput = java.net.URLEncoder.encode(safeRaw.take(1200), "UTF-8")
             }
-            val url = "$cleanBase/api/v3/omnis/process?user_input=$encodedInput"
+            val processEndpoint = com.example.config.DynamicRuntimeConfigManager.endpoint("omnis_process", "/api/v3/omnis/process")
+                .ifBlank { "$cleanBase/api/v3/omnis/process" }
+            val url = "$processEndpoint?user_input=$encodedInput"
             val mediaType = "application/json; charset=utf-8".toMediaType()
             val bodyJson = JSONObject().apply { put("user_input", safeRaw) }.toString().toRequestBody(mediaType)
             val request = Request.Builder()
@@ -1184,8 +643,8 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
             okHttpClient.newCall(request).execute().use { response ->
                 val bodyString = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    if (response.code == 404 || response.code == 405) {
-                        Log.d(TAG, "Endpoint /api/v3/omnis/process nedostupný (HTTP ${response.code}); zkouším /api/v1/inference/cascade.")
+                    if (response.code == 404 || response.code == 405 || response.code >= 500) {
+                        Log.d(TAG, "Endpoint /api/v3/omnis/process vrátil HTTP ${response.code}; zkouším /api/v1/inference/cascade.")
                         return@use tryLegacyCascadeFallback(cleanBase, token, safeRaw)
                     }
                     lastBackendProxyReason = extractProxyErrorReason(response.code, bodyString)
@@ -1193,21 +652,19 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                     return@use null
                 }
                 if (bodyString.isBlank()) {
-                    lastBackendProxyReason = "Sovereign Backend Proxy vrátil prázdnou odpověď."
-                    return@use null
+                    return@use tryLegacyCascadeFallback(cleanBase, token, safeRaw)
                 }
                 val parsed = moshi.adapter(HybridOmnisResponse::class.java).fromJson(bodyString)
                 if (parsed != null && (!parsed.immediateResponse.isNullOrBlank() || parsed.executionPlan.isNotEmpty())) {
                     recordBackendProxySuccess(parsed.activePersona, parsed.systemEntropy)
                     parsed
                 } else {
-                    lastBackendProxyReason = "Sovereign Backend Proxy nevrátil použitelnou syntézu."
-                    null
+                    tryLegacyCascadeFallback(cleanBase, token, safeRaw)
                 }
             }
         } catch (e: Exception) {
             lastBackendProxyReason = "Síťové spojení s OMNIS backendem ($cleanBase) selhalo: ${e.localizedMessage ?: e.javaClass.simpleName}."
-            Log.d(TAG, "Sovereign Backend AI proxy nedostupný, přecházím na KeyPool: ${e.message}")
+            Log.d(TAG, "Sovereign Backend AI proxy nedostupný: ${e.message}")
             null
         }
     }
@@ -1269,9 +726,9 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
     }
 
     /**
-     * Univerzální textová kaskáda O.M.N.I.S.:
+     * Univerzální textová kaskáda O.M.N.I.S. (Zero-Secret Backend Proxy Only):
      * 1. Sovereign Backend Proxy (/api/v3/omnis/process)
-     * 2. Client Gemini KeyPool REST s rotací klíčů a modelů
+     * 2. Sovereign Cascade (/api/v1/inference/cascade)
      */
     suspend fun generateCascadeText(
         prompt: String,
@@ -1281,100 +738,31 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
             return@withContext Result.failure(IllegalStateException("Online cascade bypassed during testing"))
         }
 
-        tryBackendAiProxyResponse(prompt)?.let { proxyRes ->
-            val proxyText = proxyRes.immediateResponse?.takeIf { it.isNotBlank() }
-                ?: proxyRes.executionPlan.joinToString("\n") { "${it.stepNumber}. ${it.actionDescription}" }
-            if (proxyText.isNotBlank()) {
-                return@withContext Result.success(proxyText)
-            }
-        }
-
-        val orderedKeys = KeyPool.getOrderedKeysForCall()
-        if (orderedKeys.isEmpty()) {
-            val proxyNote = lastBackendProxyReason ?: "Sovereign Backend Proxy nedostupný."
-            val errMsg = "$proxyNote Žádný klientský klíč GEMINI_API_KEY není v KeyPoolu."
+        val token = com.example.auth.OmnisAuthService.currentSession.value?.token?.takeIf { it.isNotBlank() }
+        if (token == null) {
+            val errMsg = "Uživatel není přihlášen vůči OMNIS backendu (Zero-Secret režim vyžaduje relaci)."
             _lastOnlineError.value = errMsg
             return@withContext Result.failure(IllegalStateException(errMsg))
         }
 
-        val modelsOrder = if (useLite) {
-            listOf("gemini-3.1-flash-lite-preview", "gemini-2.5-flash", "gemini-3.5-flash")
-        } else {
-            PRIMARY_TEXT_MODELS
+        val cleanBase = baseUrl.trimEnd('/')
+        val cascadeFirst = if (useLite) {
+            runCatching { tryLegacyCascadeFallback(cleanBase, token, prompt.take(4000), useLite = true) }.getOrNull()
+        } else null
+
+        val proxyRes = cascadeFirst ?: tryBackendAiProxyResponse(prompt)
+        val proxyText = proxyRes?.immediateResponse?.takeIf { it.isNotBlank() }
+            ?: proxyRes?.executionPlan?.joinToString("\n") { "${it.stepNumber}. ${it.actionDescription}" }
+
+        if (!proxyText.isNullOrBlank()) {
+            return@withContext Result.success(proxyText)
         }
 
-        val mediaType = "application/json; charset=utf-8".toMediaType()
-        val requestJson = JSONObject().apply {
-            put("contents", JSONArray().apply {
-                put(JSONObject().apply {
-                    put("role", "user")
-                    put("parts", JSONArray().apply {
-                        put(JSONObject().apply { put("text", prompt) })
-                    })
-                })
-            })
-            put("generationConfig", JSONObject().apply {
-                put("temperature", 0.25)
-            })
-        }
-        val requestBody = requestJson.toString().toRequestBody(mediaType)
-
-        var lastCode = 0
-        var lastBody = ""
-        for (keyEntry in orderedKeys) {
-            val apiKey = keyEntry.key
-            var rotateKey = false
-            for (candidateModel in modelsOrder) {
-                val candidateUrl = "https://generativelanguage.googleapis.com/v1beta/models/$candidateModel:generateContent"
-                val request = Request.Builder()
-                    .url(candidateUrl)
-                    .header("x-goog-api-key", apiKey)
-                    .post(requestBody)
-                    .build()
-                try {
-                    okHttpClient.newCall(request).execute().use { response ->
-                        if (response.isSuccessful) {
-                            val bodyStr = response.body?.string() ?: ""
-                            val text = JSONObject(bodyStr)
-                                .optJSONArray("candidates")
-                                ?.optJSONObject(0)
-                                ?.optJSONObject("content")
-                                ?.optJSONArray("parts")
-                                ?.optJSONObject(0)
-                                ?.optString("text")
-                                ?.trim()
-                            if (!text.isNullOrBlank()) {
-                                KeyPool.markSuccess(apiKey)
-                                if (_activeModel.value != candidateModel) {
-                                    _activeModel.value = candidateModel
-                                    _modelSwitchLog.value = (_modelSwitchLog.value + "Aktivován model: $candidateModel [Klíč: ${keyEntry.name}]").takeLast(20)
-                                }
-                                _lastOnlineError.value = null
-                                circuitBreaker.recordSuccess()
-                                return@withContext Result.success(text)
-                            }
-                        } else {
-                            lastCode = response.code
-                            lastBody = response.body?.string() ?: ""
-                            val retryAfter = response.header("Retry-After")?.trim()?.toLongOrNull()
-                            if (response.code == 429 || response.code == 402 || response.code == 403 || response.code == 400) {
-                                KeyPool.markFailure(apiKey, response.code, lastBody, retryAfter)
-                                rotateKey = true
-                            }
-                        }
-                    }
-                    if (rotateKey) break
-                } catch (e: Exception) {
-                    Log.w(TAG, "Cascade text failed on $candidateModel (${keyEntry.name}): ${e.message}")
-                }
-            }
-        }
-
-        val errMsg = "Kaskáda Backend/KeyPool selhala (HTTP $lastCode: ${lastBody.take(150)})"
+        val errMsg = lastBackendProxyReason ?: "Serverová LLM kaskáda je momentálně nedostupná."
         _lastOnlineError.value = errMsg
         circuitBreaker.recordFailure()
         com.example.gateway.OmnisCircuitBreaker.reportFailure(
-            httpCode = if (lastCode > 0) lastCode else 503,
+            httpCode = 503,
             errorMsg = errMsg
         )
         return@withContext Result.failure(IllegalStateException(errMsg))
@@ -1454,9 +842,9 @@ V rámci komponenty $domain byla identifikována anomálie v kognitivní propust
 - **SEC:** Perimetr je stabilní, integrita dat nebyla narušena.
 - **ECON:** Dočasné zvýšení výpočetní režie pro hloubkovou diagnostiku.
 
-### 4. Následné Kroky
-- Aktivujte 'Eco Mode' pro snížení zátěže na Gemini API klíče.
-- Proveďte sémantickou konsolidaci historie v záložce 'Paměť'.
+        ### 4. Následné Kroky
+        - Aktivujte 'Eco Mode' pro optimalizaci spotřeby tokenů v serverové kaskádě.
+        - Proveďte sémantickou konsolidaci historie v záložce 'Paměť'.
             """.trimIndent()
         } else {
             val isRecursive = qClean.contains("znovu", ignoreCase = true) ||
@@ -1567,98 +955,73 @@ Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D ka
     }
 
     suspend fun callGeminiBatchApi(items: List<BatchItem>): Map<String, SynthesisResult> = withContext(ioDispatcher) {
-        if (!KeyPool.hasAnyKey() || items.isEmpty()) return@withContext emptyMap()
+        if (items.isEmpty() || com.example.defense.DatabaseConfig.isTesting) return@withContext emptyMap()
+        val token = com.example.auth.OmnisAuthService.currentSession.value?.token?.takeIf { it.isNotBlank() }
+            ?: return@withContext emptyMap()
 
         val batchPrompt = StringBuilder("Jsi O.M.N.I.S. Batch Orchestrator. Zpracuj následující nezávislé dotazy do jednoho JSON objektu.\n\n")
         items.forEach { item ->
             batchPrompt.append("ID: ${item.id}\nDOMÉNA: ${item.domain}\nDOTAZ: ${item.query}\n---\n")
         }
-        batchPrompt.append("\nOdpověz ve formátu JSON: { \"responses\": { \"ID\": { \"answer\": \"...\", \"thought_process\": \"...\" } } }")
+        batchPrompt.append("\nOdpověz VÝHRADNĚ ve formátu JSON: { \"responses\": { \"ID\": { \"answer\": \"...\", \"thought_process\": \"...\" } } }")
         val startTime = System.currentTimeMillis()
+        val cascadeUrl = com.example.config.DynamicRuntimeConfigManager.endpoint("cascade", "/api/v1/inference/cascade")
 
-        val orderedKeys = KeyPool.getOrderedKeysForCall()
-
-        for (keyEntry in orderedKeys) {
-            val apiKey = keyEntry.key
-            for (candidateModel in PRIMARY_TEXT_MODELS) {
-                val url = "https://generativelanguage.googleapis.com/v1beta/models/$candidateModel:generateContent"
-                try {
-                    val requestJson = JSONObject().apply {
-                        put("contents", JSONArray().apply {
-                            put(JSONObject().apply {
-                                put("role", "user")
-                                put("parts", JSONArray().apply {
-                                    put(JSONObject().apply { put("text", batchPrompt.toString()) })
-                                })
-                            })
-                        })
-                        put("systemInstruction", JSONObject().apply {
-                            put("parts", JSONArray().apply {
-                                put(JSONObject().apply { put("text", GEMINI_SYSTEM_INSTRUCTION.trimIndent()) })
-                            })
-                        })
-                        put("generationConfig", JSONObject().apply {
-                            put("responseMimeType", "application/json")
-                            put("temperature", 0.1)
-                        })
-                    }
-
-                    val mediaType = "application/json; charset=utf-8".toMediaType()
-                    val request = Request.Builder().url(url).header("x-goog-api-key", apiKey).post(requestJson.toString().toRequestBody(mediaType)).build()
-                    var rotateKey = false
-                    var parsedBatchMap: Map<String, SynthesisResult>? = null
-                    okHttpClient.newCall(request).execute().use { response ->
-                        val latency = System.currentTimeMillis() - startTime
-                        if (!response.isSuccessful) {
-                            if (response.code == 429 || response.code == 402 || response.code == 403 || response.code == 400) {
-                                KeyPool.markFailure(apiKey, response.code, "Batch code ${response.code}")
-                                rotateKey = true
-                            }
-                            return@use
-                        }
-
-                        val bodyString = response.body?.string() ?: return@use
-                        KeyPool.markSuccess(apiKey)
-
-                        val tokensSaved = (items.size - 1) * 400L
-                        com.example.monitoring.PerformanceMonitor.recordRequest(latency, tokensSaved = tokensSaved, isBatch = true)
-                        val root = JSONObject(bodyString)
-                        val text = root.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")?.optJSONObject(0)?.optString("text")
-                            ?: return@use
-
-                        val resJson = JSONObject(text)
-                        val responsesObj = resJson.optJSONObject("responses") ?: return@use
-
-                        val resultMap = mutableMapOf<String, SynthesisResult>()
-                        items.forEach { item ->
-                            responsesObj.optJSONObject(item.id)?.let { resultData ->
-                                resultMap[item.id] = SynthesisResult(
-                                    answer = resultData.optString("answer", "Žádná odpověď v batchi."),
-                                    cognitiveProcess = resultData.optString("thought_process", "Batch processing."),
-                                    followUpQuestions = emptyList(),
-                                    valSys = resultData.optDouble("val_sys", 0.9).toFloat(),
-                                    valEcon = resultData.optDouble("val_econ", 0.8).toFloat(),
-                                    valPsych = resultData.optDouble("val_psych", 0.8).toFloat(),
-                                    valEco = resultData.optDouble("val_eco", 0.8).toFloat(),
-                                    valLaw = resultData.optDouble("val_law", 0.8).toFloat(),
-                                    valSec = resultData.optDouble("val_sec", 0.8).toFloat(),
-                                    valPhys = resultData.optDouble("val_phys", 0.8).toFloat(),
-                                    valSoc = resultData.optDouble("val_soc", 0.8).toFloat(),
-                                    composite = resultData.optDouble("composite_score", 0.85).toFloat(),
-                                    defenseTier = "APPROVED"
-                                )
-                            }
-                        }
-                        parsedBatchMap = resultMap
-                    }
-                    if (parsedBatchMap != null) return@withContext parsedBatchMap!!
-                    if (rotateKey) break
-                } catch (e: Exception) {
-                    Log.e(TAG, "Batch API failed on $candidateModel with ${keyEntry.name}", e)
-                }
+        return@withContext try {
+            val payload = JSONObject().apply {
+                put("prompt", batchPrompt.toString())
+                put("override_mode", if (_isEcoModeEnabled.value) "eco" else "pro")
+                put("messages", JSONArray().apply {
+                    put(JSONObject().apply {
+                        put("role", "user")
+                        put("content", batchPrompt.toString())
+                    })
+                })
             }
+            val req = Request.Builder()
+                .url(cascadeUrl)
+                .header("Authorization", "Bearer $token")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+
+            okHttpClient.newCall(req).execute().use { response ->
+                val latency = System.currentTimeMillis() - startTime
+                if (!response.isSuccessful) return@use emptyMap()
+                val bodyString = response.body?.string() ?: return@use emptyMap()
+                val rawContent = JSONObject(bodyString).optString("content").trim()
+                val cleaned = rawContent.substringAfter("```json", rawContent).substringBefore("```").trim()
+                val resJson = JSONObject(cleaned)
+                val responsesObj = resJson.optJSONObject("responses") ?: return@use emptyMap()
+
+                val tokensSaved = (items.size - 1) * 400L
+                com.example.monitoring.PerformanceMonitor.recordRequest(latency, tokensSaved = tokensSaved, isBatch = true)
+
+                val resultMap = mutableMapOf<String, SynthesisResult>()
+                items.forEach { item ->
+                    responsesObj.optJSONObject(item.id)?.let { resultData ->
+                        resultMap[item.id] = SynthesisResult(
+                            answer = resultData.optString("answer", "Žádná odpověď v batchi."),
+                            cognitiveProcess = resultData.optString("thought_process", "Server batch processing."),
+                            followUpQuestions = emptyList(),
+                            valSys = resultData.optDouble("val_sys", 0.9).toFloat(),
+                            valEcon = resultData.optDouble("val_econ", 0.8).toFloat(),
+                            valPsych = resultData.optDouble("val_psych", 0.8).toFloat(),
+                            valEco = resultData.optDouble("val_eco", 0.8).toFloat(),
+                            valLaw = resultData.optDouble("val_law", 0.8).toFloat(),
+                            valSec = resultData.optDouble("val_sec", 0.8).toFloat(),
+                            valPhys = resultData.optDouble("val_phys", 0.8).toFloat(),
+                            valSoc = resultData.optDouble("val_soc", 0.8).toFloat(),
+                            composite = resultData.optDouble("composite_score", 0.85).toFloat(),
+                            defenseTier = "APPROVED"
+                        )
+                    }
+                }
+                resultMap
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Backend batch API failed", e)
+            emptyMap()
         }
-        return@withContext emptyMap()
     }
 
     suspend fun synthesize(
@@ -1829,7 +1192,7 @@ Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D ka
             cleanQuery
         }
 
-        // 3. Vyzkoušet online Gemini API s rotací všech 3 klíčů přes KeyPool & GeminiKeyPool
+        // 3. Vyzkoušet online AI syntézu výhradně přes Sovereign Backend Proxy
         var geminiResult = callGeminiApi(effectiveQuery, domain, injectionDetected, memoryFragments, threadHistory, userExperienceMode, executiveOverride)
 
         // Self-Refine Reflection Loop: Pouze v plném režimu (pokud není aktivní Eco Mode)
@@ -1862,343 +1225,205 @@ Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D ka
     }
 
     suspend fun synthesizeDeepDialecticDebate(thesis: String): String? = withContext(ioDispatcher) {
-        val orderedKeys = KeyPool.getOrderedKeysForCall()
-        if (orderedKeys.isEmpty()) {
-            Log.w(TAG, "KeyPool je prázdný pro hlubokou dialektickou syntézu.")
+        if (com.example.defense.DatabaseConfig.isTesting) return@withContext null
+        val token = com.example.auth.OmnisAuthService.currentSession.value?.token?.takeIf { it.isNotBlank() }
+        if (token == null) {
+            Log.w(TAG, "Dialectic debate vyžaduje aktivní přihlášení k OMNIS backendu.")
             return@withContext null
         }
 
-        val prompt = """
-            Jsi O.M.N.I.S. Dialectic Moderator & Cognitive Reasoner.
-            TVŮJ ÚKOL: Podrob níže uvedenou tezi hluboké, sémanticky povýšené 3-fázové oponentní analýze za účasti 4 agentů:
-            - Architekt (Arch-Omega): 8D Tenzorová architektura
-            - Skeptik (Skept-Beta): Antiteze, zranitelnosti, Černé labutě, kaskádové rizikové smyčky
-            - Regulátor (Regul-Gamma): NIS2, EU AI Act čl. 14, etika, právo VETA
-            - Inženýr (Engine-Delta): Antifragilní exekuce v Kotlin 2.0 / Room
-
-            ANALÝZA MUSÍ REÁLNĚ ZAHRNOVAT:
-            1. Dopady 1. řádu (přímé technické následky)
-            2. Dopady 2. řádu (sekundární kaskádové smyčky v ekonomice a bezpečnosti)
-            3. Dopady 3. řádu (terciární strukturální posuny v 8D prostoru)
-            4. Krajní meze, výjimky z pravidel a scenáře Černých labutí (Black Swans)
-
-            TEZE OPERÁTORA: "$thesis"
-
-            VYŽADOVANÝ STRUKTUROVANÝ JSON VÝSTUP (Vrať POUZE čilý validní JSON bez markdown obalu ```json):
-            {
-              "architekt_viewpoint": "Stanovisko Architekta k 8D architektuře a propustnosti (max 3 věty).",
-              "architekt_divergence": 0.55,
-              "skeptik_viewpoint": "Ostrá oponentura Skeptika poukazující na dopady 2./3. řádu a Černou labuť (max 3 věty).",
-              "skeptik_divergence": 0.85,
-              "regulator_viewpoint": "Normativní audit Regulátora k NIS2/AI Act a zhodnocení rizika (max 3 věty).",
-              "regulator_divergence": 0.40,
-              "inzener_viewpoint": "Inženýrská antifragilní syntéza reagující na všechny výhrady (max 3 věty).",
-              "inzener_divergence": 0.30,
-              "final_validated_decision": "VYSELEKTOVANÉ FAKTICKY PODLOŽENÉ ROZHODNUTÍ: Detailní schválené řešení eliminující rizika.",
-              "systemic_resilience": 0.92,
-              "epistemic_uncertainty": 0.08,
-              "consensus_index": 0.88
+        val dialecticUrl = com.example.config.DynamicRuntimeConfigManager.endpoint("dialectic", "/api/v1/inference/dialectic")
+        return@withContext try {
+            val payload = JSONObject().apply {
+                put("thesis", thesis.take(11500))
+                put("domain", "SYSTEMS_INTELLIGENCE")
+                put("mode", if (_isEcoModeEnabled.value) "eco" else "pro")
             }
-        """.trimIndent()
+            val request = Request.Builder()
+                .url(dialecticUrl)
+                .header("Authorization", "Bearer $token")
+                .header("Accept", "application/json")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
 
-        val candidateModel = "gemini-2.5-flash"
-
-        for (keyEntry in orderedKeys) {
-            val apiKey = keyEntry.key
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/$candidateModel:generateContent"
-            try {
-                val requestJson = JSONObject().apply {
-                    val contentsArr = JSONArray().apply {
-                        val userContent = JSONObject().apply {
-                            put("role", "user")
-                            val partsArr = JSONArray().apply {
-                                put(JSONObject().apply { put("text", prompt) })
-                            }
-                            put("parts", partsArr)
-                        }
-                        put(userContent)
-                    }
-                    put("contents", contentsArr)
-
-                    val genConfig = JSONObject().apply {
-                        put("temperature", 0.2)
-                        put("responseMimeType", "application/json")
-                    }
-                    put("generationConfig", genConfig)
+            okHttpClient.newCall(request).execute().use { response ->
+                val rawBody = response.body?.string().orEmpty()
+                if (!response.isSuccessful || rawBody.isBlank()) return@use null
+                val root = JSONObject(rawBody)
+                val modelUsed = root.optString("model_used", "server-vault")
+                if (_activeModel.value != modelUsed && modelUsed.isNotBlank()) {
+                    _activeModel.value = modelUsed
                 }
 
-                val mediaType = "application/json; charset=utf-8".toMediaType()
-                val requestBody = requestJson.toString().toRequestBody(mediaType)
-                val request = Request.Builder().url(url).header("x-goog-api-key", apiKey).post(requestBody).build()
-
-                val dialecticText = okHttpClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        if (response.code == 429 || response.code == 402 || response.code == 403 || response.code == 400) {
-                            KeyPool.markFailure(apiKey, response.code, "Dialectic code ${response.code}")
+                // Namapujeme odpověď backendu (/api/v1/inference/dialectic) do formátu očekávaného DialecticEngine
+                val perspectivesArr = root.optJSONArray("perspectives") ?: JSONArray()
+                fun findViewpoint(keyword: String, fallbackIdx: Int, defaultText: String): String {
+                    for (i in 0 until perspectivesArr.length()) {
+                        val p = perspectivesArr.optJSONObject(i) ?: continue
+                        if (p.optString("agent").contains(keyword, ignoreCase = true)) {
+                            return p.optString("argument", defaultText)
                         }
-                        return@use null
                     }
-
-                    val bodyString = response.body?.string() ?: return@use null
-                    val root = JSONObject(bodyString)
-                    val candidates = root.optJSONArray("candidates") ?: return@use null
-                    if (candidates.length() == 0) return@use null
-                    val first = candidates.getJSONObject(0)
-                    val content = first.optJSONObject("content") ?: return@use null
-                    val parts = content.optJSONArray("parts") ?: return@use null
-                    if (parts.length() == 0) return@use null
-
-                    KeyPool.markSuccess(apiKey)
-                    parts.getJSONObject(0).optString("text")?.trim()
+                    return perspectivesArr.optJSONObject(fallbackIdx)?.optString("argument", defaultText) ?: defaultText
                 }
-                if (!dialecticText.isNullOrBlank()) return@withContext dialecticText
-            } catch (e: Exception) {
-                Log.e(TAG, "Deep dialectic synthesis failed on $candidateModel with ${keyEntry.name}", e)
+
+                val resilience = root.optDouble("resilience_score", 0.88).toFloat().coerceIn(0.05f, 1.0f)
+                val mapped = JSONObject().apply {
+                    put("architekt_viewpoint", findViewpoint("Architekt", 0, "Strukturální analýza 8D tenzoru potvrzena na serveru."))
+                    put("architekt_divergence", 0.55)
+                    put("skeptik_viewpoint", findViewpoint("Skeptik", 1, "Identifikována rizika 2. a 3. řádu vyžadující ošetření."))
+                    put("skeptik_divergence", 0.80)
+                    put("regulator_viewpoint", findViewpoint("Regul", 2, "Soulad s NIS2 a EU AI Act čl. 14 ověřen bez porušení."))
+                    put("regulator_divergence", 0.40)
+                    put("inzener_viewpoint", findViewpoint("Inž", 3, root.optString("leverage_point", "Antifragilní nasazení přes serverovou orchestraci.")))
+                    put("inzener_divergence", 0.30)
+                    put("final_validated_decision", root.optString("synthesis", "Syntéza schválena přes Sovereign Backend Vault."))
+                    put("systemic_resilience", resilience)
+                    put("epistemic_uncertainty", (1.0 - resilience).coerceIn(0.02, 0.95))
+                    put("consensus_index", (resilience - 0.04f).coerceIn(0.1f, 0.99f))
+                }
+                _lastOnlineError.value = null
+                mapped.toString()
             }
+        } catch (e: Exception) {
+            Log.e(TAG, "Backend dialectic synthesis failed: ${e.message}", e)
+            null
         }
-        return@withContext null
     }
 
     suspend fun extractTextFromImage(base64Image: String): String? = withContext(ioDispatcher) {
-        val orderedKeys = KeyPool.getOrderedKeysForCall()
-        if (orderedKeys.isEmpty()) {
-            Log.w(TAG, "No GEMINI_API_KEY available in KeyPool for OCR.")
+        if (com.example.defense.DatabaseConfig.isTesting) return@withContext null
+        val token = com.example.auth.OmnisAuthService.currentSession.value?.token?.takeIf { it.isNotBlank() }
+        if (token == null) {
+            Log.w(TAG, "Vision OCR vyžaduje aktivní přihlášení k OMNIS backendu.")
             return@withContext null
         }
 
-        for (keyEntry in orderedKeys) {
-            val apiKey = keyEntry.key
-            for (candidateModel in VISION_MODELS) {
-                val url = "https://generativelanguage.googleapis.com/v1beta/models/$candidateModel:generateContent"
-                try {
-                    val requestJson = JSONObject().apply {
-                        val contentsArr = JSONArray().apply {
-                            val userContent = JSONObject().apply {
-                                put("role", "user")
-                                val partsArr = JSONArray().apply {
-                                    put(JSONObject().apply {
-                                        put("inlineData", JSONObject().apply {
-                                            put("mimeType", "image/jpeg")
-                                            put("data", base64Image)
-                                        })
-                                    })
-                                    put(JSONObject().apply {
-                                        put("text", "Extrahuj veškerý text z tohoto obrázku přesně tak, jak je napsán. Nepřidávej žádný dodatečný kontext, vysvětlování ani úvod. Pokud na obrázku není text, vrať prázdný řetězec.")
-                                    })
-                                }
-                                put("parts", partsArr)
-                            }
-                            put(userContent)
-                        }
-                        put("contents", contentsArr)
-
-                        val genConfig = JSONObject().apply {
-                            put("temperature", 0.0)
-                        }
-                        put("generationConfig", genConfig)
-                    }
-
-                    val mediaType = "application/json; charset=utf-8".toMediaType()
-                    val requestBody = requestJson.toString().toRequestBody(mediaType)
-                    val request = Request.Builder().url(url).header("x-goog-api-key", apiKey).post(requestBody).build()
-
-                    var rotateKey = false
-                    val extracted = okHttpClient.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) {
-                            if (response.code == 429 || response.code == 402 || response.code == 403 || response.code == 400) {
-                                KeyPool.markFailure(apiKey, response.code, "Vision code ${response.code}")
-                                rotateKey = true
-                            }
-                            return@use null
-                        }
-
-                        val bodyString = response.body?.string() ?: return@use null
-                        val root = JSONObject(bodyString)
-                        val candidates = root.optJSONArray("candidates") ?: return@use null
-                        if (candidates.length() == 0) return@use null
-                        val first = candidates.getJSONObject(0)
-                        val content = first.optJSONObject("content") ?: return@use null
-                        val parts = content.optJSONArray("parts") ?: return@use null
-                        if (parts.length() == 0) return@use null
-                        KeyPool.markSuccess(apiKey)
-                        if (_activeModel.value != candidateModel) {
-                            _activeModel.value = candidateModel
-                            _modelSwitchLog.value = (_modelSwitchLog.value + "Vision OCR model: $candidateModel [Klíč: ${keyEntry.name}]").takeLast(20)
-                        }
-                        _lastOnlineError.value = null
-                        parts.getJSONObject(0).optString("text")?.trim()
-                    }
-                    if (!extracted.isNullOrBlank()) return@withContext extracted
-                    if (rotateKey) break
-                } catch (e: Exception) {
-                    Log.e(TAG, "Vision extraction failed on $candidateModel with ${keyEntry.name}", e)
-                }
+        val ocrUrl = com.example.config.DynamicRuntimeConfigManager.endpoint("vision_ocr", "/api/v1/inference/vision-ocr")
+        return@withContext try {
+            val payload = JSONObject().apply {
+                put("image_base64", base64Image)
+                put("mime_type", "image/jpeg")
+                put("mode", "general")
             }
+            val request = Request.Builder()
+                .url(ocrUrl)
+                .header("Authorization", "Bearer $token")
+                .header("Accept", "application/json")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+
+            okHttpClient.newCall(request).execute().use { response ->
+                val bodyString = response.body?.string().orEmpty()
+                if (!response.isSuccessful || bodyString.isBlank()) {
+                    _lastOnlineError.value = extractProxyErrorReason(response.code, bodyString)
+                    return@use null
+                }
+                val root = JSONObject(bodyString)
+                val extracted = root.optString("text", "").trim()
+                val modelUsed = root.optString("model_used", "gemini-vision-server")
+                if (_activeModel.value != modelUsed && modelUsed.isNotBlank()) {
+                    _activeModel.value = modelUsed
+                    _modelSwitchLog.value = (_modelSwitchLog.value + "Vision OCR model (Server Vault): $modelUsed").takeLast(20)
+                }
+                _lastOnlineError.value = null
+                extracted.takeIf { it.isNotBlank() }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Backend Vision OCR failed: ${e.message}", e)
+            null
         }
-        return@withContext null
     }
 
     suspend fun extractTextFromDocument(base64Data: String, mimeType: String): String? = withContext(ioDispatcher) {
-        val orderedKeys = KeyPool.getOrderedKeysForCall()
-        if (orderedKeys.isEmpty()) {
-            Log.w(TAG, "No GEMINI_API_KEY available in KeyPool for document extraction.")
+        if (com.example.defense.DatabaseConfig.isTesting) return@withContext null
+        val token = com.example.auth.OmnisAuthService.currentSession.value?.token?.takeIf { it.isNotBlank() }
+        if (token == null) {
+            Log.w(TAG, "Extrakce dokumentu vyžaduje aktivní přihlášení k OMNIS backendu.")
             return@withContext null
         }
 
-        for (keyEntry in orderedKeys) {
-            val apiKey = keyEntry.key
-            for (candidateModel in PRIMARY_TEXT_MODELS) {
-                val url = "https://generativelanguage.googleapis.com/v1beta/models/$candidateModel:generateContent"
-                try {
-                    val requestJson = JSONObject().apply {
-                        val contentsArr = JSONArray().apply {
-                            val userContent = JSONObject().apply {
-                                put("role", "user")
-                                val partsArr = JSONArray().apply {
-                                    put(JSONObject().apply {
-                                        put("inlineData", JSONObject().apply {
-                                            put("mimeType", mimeType)
-                                            put("data", base64Data)
-                                        })
-                                    })
-                                    put(JSONObject().apply {
-                                        put("text", "Extrahuj veškerý text z tohoto dokumentu přesně tak, jak je napsán. Nepřidávej žádný dodatečný kontext, vysvětlování ani úvod. Pokud v dokumentu není text, vrať prázdný řetězec.")
-                                    })
-                                }
-                                put("parts", partsArr)
-                            }
-                            put(userContent)
-                        }
-                        put("contents", contentsArr)
-
-                        val genConfig = JSONObject().apply {
-                            put("temperature", 0.0)
-                        }
-                        put("generationConfig", genConfig)
-                    }
-
-                    val mediaType = "application/json; charset=utf-8".toMediaType()
-                    val requestBody = requestJson.toString().toRequestBody(mediaType)
-                    val request = Request.Builder().url(url).header("x-goog-api-key", apiKey).post(requestBody).build()
-
-                    var rotateKey = false
-                    val extracted = okHttpClient.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) {
-                            if (response.code == 429 || response.code == 402 || response.code == 403 || response.code == 400) {
-                                KeyPool.markFailure(apiKey, response.code, "Document code ${response.code}")
-                                rotateKey = true
-                            }
-                            return@use null
-                        }
-
-                        val bodyString = response.body?.string() ?: return@use null
-                        val root = JSONObject(bodyString)
-                        val candidates = root.optJSONArray("candidates") ?: return@use null
-                        if (candidates.length() == 0) return@use null
-                        val first = candidates.getJSONObject(0)
-                        val content = first.optJSONObject("content") ?: return@use null
-                        val parts = content.optJSONArray("parts") ?: return@use null
-                        if (parts.length() == 0) return@use null
-                        KeyPool.markSuccess(apiKey)
-                        if (_activeModel.value != candidateModel) {
-                            _activeModel.value = candidateModel
-                            _modelSwitchLog.value = (_modelSwitchLog.value + "Dokumentový model: $candidateModel [Klíč: ${keyEntry.name}]").takeLast(20)
-                        }
-                        _lastOnlineError.value = null
-                        parts.getJSONObject(0).optString("text")?.trim()
-                    }
-                    if (!extracted.isNullOrBlank()) return@withContext extracted
-                    if (rotateKey) break
-                } catch (e: Exception) {
-                    Log.e(TAG, "Document extraction failed on $candidateModel with ${keyEntry.name}", e)
-                }
+        val docUrl = com.example.config.DynamicRuntimeConfigManager.endpoint("document_extract", "/api/v1/inference/document-extract")
+        return@withContext try {
+            val payload = JSONObject().apply {
+                put("data_base64", base64Data)
+                put("mime_type", mimeType)
             }
+            val request = Request.Builder()
+                .url(docUrl)
+                .header("Authorization", "Bearer $token")
+                .header("Accept", "application/json")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+
+            okHttpClient.newCall(request).execute().use { response ->
+                val bodyString = response.body?.string().orEmpty()
+                if (!response.isSuccessful || bodyString.isBlank()) {
+                    _lastOnlineError.value = extractProxyErrorReason(response.code, bodyString)
+                    return@use null
+                }
+                val root = JSONObject(bodyString)
+                val extracted = root.optString("text", "").trim()
+                val modelUsed = root.optString("model_used", "gemini-document-server")
+                if (_activeModel.value != modelUsed && modelUsed.isNotBlank()) {
+                    _activeModel.value = modelUsed
+                    _modelSwitchLog.value = (_modelSwitchLog.value + "Dokumentový model (Server Vault): $modelUsed").takeLast(20)
+                }
+                _lastOnlineError.value = null
+                extracted.takeIf { it.isNotBlank() }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Backend Document extraction failed: ${e.message}", e)
+            null
         }
-        return@withContext null
     }
 
     suspend fun synthesizeComparison(records: List<com.example.data.OmnisRecord>): ComparisonResult? = withContext(ioDispatcher) {
-        val orderedKeys = KeyPool.getOrderedKeysForCall()
-        if (orderedKeys.isEmpty()) {
+        if (records.size < 2 || com.example.defense.DatabaseConfig.isTesting) {
             return@withContext generateLocalComparisonSynthesis(records)
         }
+        val token = com.example.auth.OmnisAuthService.currentSession.value?.token?.takeIf { it.isNotBlank() }
+            ?: return@withContext generateLocalComparisonSynthesis(records)
 
-        for (keyEntry in orderedKeys) {
-            val apiKey = keyEntry.key
-            for (candidateModel in PRIMARY_TEXT_MODELS) {
-                val url = "https://generativelanguage.googleapis.com/v1beta/models/$candidateModel:generateContent"
-
-                try {
-                    var recordsData = ""
-                    records.forEachIndexed { index, record ->
-                        recordsData += "Záznam ${index + 1} (ID #${record.id}):\nDotaz/Odpověď: ${record.content.take(300)}...\n"
-                        recordsData += "8D Matice: Sys=${record.valSys}, Econ=${record.valEcon}, Psych=${record.valPsych}, Eco=${record.valEco}, Law=${record.valLaw}, Sec=${record.valSec}, Phys=${record.valPhys}, Soc=${record.valSoc}\n\n"
-                    }
-
-                    val prompt = """
-                        Jsi O.M.N.I.S. 8D Impact Synthesis Core. Proveď hloubkovou analýzu a harmonizační syntézu vybraných ${records.size} 8D záznamů.
-                        
-                        Úkol:
-                        1. comparisonText: Identifikuj klíčové synergie, protiklady a odchylky v 8 dimenzích.
-                        2. harmonizedStrategy: Formuluj konkrétní, vyváženou a sjednocenou strategii řešící kompromisy mezi vstupy.
-                        
-                        Odpověz striktně v platném JSON formátu:
-                        {
-                            "comparisonText": "Text analýzy odchylek a synergických bodů napříč 8 dimenzemi...",
-                            "harmonizedStrategy": "Formulace jednotné harmonizované strategie a doporučených kroků..."
-                        }
-                        
-                        Vstupní data:
-                        $recordsData
-                    """.trimIndent()
-
-                    val requestJson = JSONObject().apply {
-                        put("contents", JSONArray().apply {
-                            put(JSONObject().apply {
-                                put("role", "user")
-                                put("parts", JSONArray().apply {
-                                    put(JSONObject().apply { put("text", prompt) })
-                                })
-                            })
-                        })
-                        put("generationConfig", JSONObject().apply {
-                            put("responseMimeType", "application/json")
-                            put("temperature", 0.2)
-                        })
-                    }
-
-                    val mediaType = "application/json; charset=utf-8".toMediaType()
-                    val requestBody = requestJson.toString().toRequestBody(mediaType)
-                    val request = Request.Builder().url(url).header("x-goog-api-key", apiKey).post(requestBody).build()
-                    var rotateKey = false
-                    val compResult = okHttpClient.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) {
-                            if (response.code == 429 || response.code == 402 || response.code == 403 || response.code == 400) {
-                                KeyPool.markFailure(apiKey, response.code, "Comparison code ${response.code}")
-                                rotateKey = true
-                            }
-                            return@use null
-                        }
-
-                        val bodyStr = response.body?.string() ?: return@use null
-                        val root = JSONObject(bodyStr)
-                        val text = root.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")?.optJSONObject(0)?.optString("text")
-                            ?: return@use null
-                        val resJson = JSONObject(text.trim())
-                        KeyPool.markSuccess(apiKey)
-                        ComparisonResult(
-                            resJson.optString("comparisonText", "Syntéza 8D odchylek dokončena."),
-                            resJson.optString("harmonizedStrategy", "Harmonizovaný plán byl sestaven.")
-                        )
-                    }
-                    if (compResult != null) return@withContext compResult
-                    if (rotateKey) break
-                } catch (e: Exception) {
-                    Log.e(TAG, "Comparison synthesis error on $candidateModel with ${keyEntry.name}", e)
-                }
+        val compareUrl = com.example.config.DynamicRuntimeConfigManager.endpoint("compare", "/api/v1/inference/compare")
+        return@withContext try {
+            val recordsArray = JSONArray()
+            records.take(12).forEach { rec ->
+                recordsArray.put(JSONObject().apply {
+                    put("id", rec.id.toString())
+                    put("title", rec.threadTitle.ifBlank { "Záznam #${rec.id}" })
+                    put("content", rec.content.take(1400))
+                    put("domain", rec.domain)
+                    put("composite_score", rec.compositeScore.toDouble())
+                })
             }
+            val payload = JSONObject().apply { put("records", recordsArray) }
+            val request = Request.Builder()
+                .url(compareUrl)
+                .header("Authorization", "Bearer $token")
+                .header("Accept", "application/json")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+
+            okHttpClient.newCall(request).execute().use { response ->
+                val bodyStr = response.body?.string().orEmpty()
+                if (!response.isSuccessful || bodyStr.isBlank()) return@use null
+                val root = JSONObject(bodyStr)
+                val synthesisText = root.optString("synthesis", "").trim()
+                val modelUsed = root.optString("model_used", "server-vault")
+                if (synthesisText.isBlank()) return@use null
+                if (_activeModel.value != modelUsed && modelUsed.isNotBlank()) {
+                    _activeModel.value = modelUsed
+                }
+                ComparisonResult(
+                    comparisonText = synthesisText,
+                    harmonizedStrategy = "Sovereign Backend 8D Harmonie ($modelUsed): Závěry sjednoceny napříč ${records.size} záznamy."
+                )
+            } ?: generateLocalComparisonSynthesis(records)
+        } catch (e: Exception) {
+            Log.e(TAG, "Backend comparison synthesis failed: ${e.message}", e)
+            generateLocalComparisonSynthesis(records)
         }
-        return@withContext generateLocalComparisonSynthesis(records)
     }
 
     private fun generateLocalComparisonSynthesis(records: List<com.example.data.OmnisRecord>): ComparisonResult {
@@ -2229,25 +1454,33 @@ Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D ka
     }
 
     suspend fun summarizeConversation(records: List<com.example.data.OmnisRecord>): String? = withContext(ioDispatcher) {
-        if (records.size < 5) return@withContext null
+        if (records.size < 5 || com.example.defense.DatabaseConfig.isTesting) return@withContext null
+        val token = com.example.auth.OmnisAuthService.currentSession.value?.token?.takeIf { it.isNotBlank() }
+            ?: return@withContext null
 
-        val historyText = records.takeLast(20).joinToString("\n") { "[${it.role}]: ${it.content.take(500)}" }
-
-        val prompt = """
-            Jsi O.M.N.I.S. Semantic Compressor. Tvým úkolem je vytvořit hustou sémantickou kompresi (souhrn) dosavadní konverzace.
-            
-            Požadavky:
-            1. Zachovej klíčová fakta, rozhodnutí a technické parametry.
-            2. Piš v první osobě plurálu (my/systém) nebo neutrálně.
-            3. Výstup musí být stručný, ale informačně bohatý.
-            4. Odpověz POUZE výsledným souhrnem v češtině, žádný úvod ani vysvětlování.
-            
-            Konverzace k zahuštění:
-            $historyText
-        """.trimIndent()
-
-        // Deleguje na univerzální kaskádu (Sovereign Backend Proxy -> KeyPool REST s Eco lite prioritou)
-        return@withContext generateCascadeText(prompt, useLite = true).getOrNull()
+        val summarizeUrl = com.example.config.DynamicRuntimeConfigManager.endpoint("summarize", "/api/v1/inference/summarize")
+        val lines = JSONArray().apply {
+            records.takeLast(20).forEach { put("[${it.role}]: ${it.content.take(500)}") }
+        }
+        val payload = JSONObject().apply {
+            put("records", lines)
+            put("thread_title", records.lastOrNull()?.threadTitle ?: "Vlákno")
+        }
+        return@withContext runCatching {
+            val req = Request.Builder()
+                .url(summarizeUrl)
+                .header("Authorization", "Bearer $token")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            okHttpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val body = resp.body?.string().orEmpty()
+                JSONObject(body).optString("summary", "").takeIf { it.isNotBlank() }
+            }
+        }.getOrNull() ?: run {
+            val historyText = records.takeLast(20).joinToString("\n") { "[${it.role}]: ${it.content.take(500)}" }
+            generateCascadeText("Stručně shrň konverzaci v češtině:\n$historyText", useLite = true).getOrNull()
+        }
     }
 
     fun parseEcoResponse(rawText: String): SynthesisResult? {

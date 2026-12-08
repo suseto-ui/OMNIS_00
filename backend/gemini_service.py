@@ -234,6 +234,32 @@ class GeminiKeyPool:
         entry.success_count += 1
         entry.error_reason = None
 
+    def reload_from_vault(self, vault_entries: List[Tuple[str, str]]) -> None:
+        """
+        Atomicky aktualizuje aktivní fond Gemini API klíčů z šifrovaného serverového trezoru.
+        Při vyprázdnění trezoru zachová klíče z environmentu pouze pokud trezor neobsahuje žádný aktivní záznam.
+        """
+        new_entries: List[GeminiKeyEntry] = []
+        seen_keys = set()
+        for slot_name, raw_key in vault_entries:
+            cleaned = (raw_key or "").strip()
+            if not cleaned or cleaned in seen_keys:
+                continue
+            seen_keys.add(cleaned)
+            masked = f"{cleaned[:6]}...{cleaned[-4:]}" if len(cleaned) > 10 else "***"
+            new_entries.append(GeminiKeyEntry(name=slot_name, raw_key=cleaned, masked=masked))
+
+        self.entries = new_entries
+        self.active_index = 0
+        self._clients.clear()
+
+        all_raw_keys = [e.raw_key for e in self.entries if e.raw_key]
+        if all_raw_keys:
+            masker = SecretMasker(all_raw_keys)
+            logger.addFilter(masker)
+            logging.getLogger().addFilter(masker)
+        logger.info("GeminiKeyPool hot-reloaded from server vault: %d active keys", len(self.entries))
+
     def get_pool_status(self) -> List[Dict[str, Any]]:
         return [
             {
@@ -251,7 +277,7 @@ class GeminiKeyPool:
 
 key_pool = GeminiKeyPool()
 
-# Bezpečnostní maskování všech klíčů v logách
+# Bezpečnostní filtr pro všechny klíče v logách
 all_raw_keys = [e.raw_key for e in key_pool.entries if e.raw_key]
 if all_raw_keys:
     masker = SecretMasker(all_raw_keys)
@@ -1017,6 +1043,93 @@ class GeminiCognitiveService:
             flagged_issues = ["Saturační riziko", "Zastaralá governance"]
 
         return vulnerabilities, critic_summary, adversarial_score, flagged_issues
+
+    async def generate_raw_text(
+        self,
+        prompt: str,
+        system_instruction: str = "",
+        models: Optional[List[str]] = None,
+        temperature: float = 0.25,
+        inline_data_b64: Optional[str] = None,
+        inline_mime: Optional[str] = None,
+    ) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+        """
+        Obecné serverové volání Gemini SDK s failoverem napříč všemi klíči ve Vault fondu.
+        Podporuje čistý text i multimodální (obrázky, PDF) vstupy bez jakéhokoli API klíče v APK.
+        Vrací (text, model_used, error_detail).
+        """
+        candidate_models = models or [
+            MODEL_NAME,
+            "gemini-3.5-flash",
+            "gemini-2.5-flash",
+            "gemini-flash-latest",
+        ]
+        unique_models: List[str] = []
+        for m in candidate_models:
+            if m and m not in unique_models:
+                unique_models.append(m)
+
+        parts: List[Dict[str, Any]] = []
+        full_prompt = f"{system_instruction.strip()}\n\n{prompt}" if system_instruction.strip() else prompt
+        parts.append({"text": full_prompt})
+        if inline_data_b64:
+            clean_b64 = inline_data_b64.split(",", 1)[1] if "," in inline_data_b64 else inline_data_b64
+            parts.append({
+                "inline_data": {
+                    "mime_type": inline_mime or "image/jpeg",
+                    "data": clean_b64,
+                }
+            })
+
+        contents = [{"role": "user", "parts": parts}]
+        last_error: Optional[str] = None
+
+        async with RATE_LIMIT_SEMAPHORE:
+            max_rotations = len(self.key_pool.entries) or 0
+            if max_rotations == 0:
+                return None, None, "V serverovém trezoru není aktivní žádný Gemini API klíč."
+
+            for _ in range(max_rotations):
+                active_entry = self.key_pool.get_active_entry()
+                if not active_entry:
+                    break
+                client = self.key_pool.get_client_for_entry(active_entry)
+                if not client:
+                    self.key_pool.mark_exhausted(active_entry, "Nelze inicializovat Google GenAI SDK klienta.")
+                    continue
+
+                key_exhausted = False
+                for current_model in unique_models:
+                    try:
+                        loop = asyncio.get_running_loop()
+                        response = await loop.run_in_executor(
+                            None,
+                            lambda m=current_model, c=client: c.models.generate_content(
+                                model=m,
+                                contents=contents,
+                                config={"temperature": temperature},
+                            ),
+                        )
+                        txt = (getattr(response, "text", None) or "").strip()
+                        if txt:
+                            self.key_pool.mark_success(active_entry)
+                            return txt, current_model, None
+                    except Exception as exc:
+                        exc_str = str(exc)
+                        last_error = exc_str
+                        exc_lower = exc_str.lower()
+                        if any(k in exc_lower for k in ["429", "402", "quota", "exhausted", "depleted", "prepayment"]):
+                            self.key_pool.mark_exhausted(active_entry, exc_str)
+                            key_exhausted = True
+                            break
+                        if any(k in exc_lower for k in ["404", "not_found", "no longer available", "not supported"]):
+                            continue
+                        logger.warning("Gemini generate_raw_text (%s) failed: %s", current_model, exc_str)
+                        continue
+                if not key_exhausted:
+                    break
+
+        return None, None, last_error or "Všichni poskytovatelé Gemini API na serveru jsou nedostupní."
 
 
 # Singleton service instance

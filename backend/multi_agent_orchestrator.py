@@ -17,7 +17,8 @@ from backend.schemas import (
     MultiAgentDeliberationResponse,
     AgentPerspective,
 )
-from backend.gemini_service import key_pool
+from backend.gemini_service import cognitive_service
+from backend.app.llm_cascade import get_llm_cascade
 
 logger = logging.getLogger("omnis.multi_agent")
 multi_agent_router = APIRouter(prefix="/api/multi-agent", tags=["Multi-Agent Deliberation"])
@@ -149,11 +150,20 @@ async def conduct_multi_agent_deliberation(
     deliberation_summary = "Agenti provedli křížové posouzení návrhu."
 
     try:
-        raw_resp = await key_pool.generate_content(
+        raw_resp, _used_model, _err = await cognitive_service.generate_raw_text(
             prompt=user_prompt,
             system_instruction=sys_instruction,
             temperature=0.3,
         )
+        if not raw_resp:
+            cascade_res = await get_llm_cascade().generate_completion([
+                {"role": "system", "content": sys_instruction},
+                {"role": "user", "content": user_prompt},
+            ])
+            if cascade_res.get("status") == "success":
+                raw_resp = str(cascade_res.get("content") or "")
+        if not raw_resp:
+            raise RuntimeError(_err or "Žádný LLM poskytovatel nevrátil odpověď.")
 
         cleaned_resp = raw_resp.strip()
         if cleaned_resp.startswith("```json"):

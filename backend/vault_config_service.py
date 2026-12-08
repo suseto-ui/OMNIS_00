@@ -1,0 +1,1395 @@
+"""
+O.M.N.I.S. Sovereign Vault & Dynamic Remote Configuration Service
+Centralizuje šifrované API/servisní klíče (PostgreSQL 17 `secret_vault`),
+katalog modelů (`model_registry`), systémové prompty/persony/pravidla (`prompt_policies`)
+a feature flagy / verze APK / kvóty / mapu endpointů (`runtime_config`).
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional, Tuple
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.app.llm_cascade import get_llm_cascade
+from backend.database import is_mock_session
+from backend.gemini_service import key_pool
+from backend.models import (
+    AuditLog,
+    ModelRegistryEntry,
+    PromptPolicyEntry,
+    RuntimeConfigEntry,
+    SecretVaultEntry,
+    User,
+    UserProfile,
+)
+from backend.security.gateway_guard import set_vault_sync_keys
+from backend.security.in_memory_store import (
+    fs_delete_doc,
+    fs_get_doc,
+    fs_list_collection,
+    fs_set_doc,
+)
+from backend.security.vault_crypto import decrypt_secret, encrypt_secret, mask_secret
+
+logger = logging.getLogger("omnis.vault_config")
+
+ROLE_RANK = {
+    "STANDARD_USER": 1,
+    "AUDITOR": 2,
+    "ADMIN_OPERATOR": 3,
+}
+
+# ==========================================================
+# Default Seeds (migrated from client hardcoded definitions)
+# ==========================================================
+
+DEFAULT_RUNTIME_CONFIGS: List[Dict[str, Any]] = [
+    {
+        "key": "client_gate",
+        "is_public_preauth": True,
+        "description": "Minimální podporovaná verze APK a stav údržby dostupný před přihlášením.",
+        "value_json": {
+            "min_supported_version_code": 450,
+            "recommended_version_code": 450,
+            "maintenance_mode": False,
+            "maintenance_message": "",
+            "online_only": True,
+            "intro_highlights": [
+                {
+                    "id": "8d_matrix",
+                    "title": "8D Matice dopadů & AKGE",
+                    "subtitle": "Víceúrovňová analýza napříč systémy, ekonomikou, právem a bezpečností.",
+                },
+                {
+                    "id": "server_vault",
+                    "title": "Zero-Secret Cloud Orchestrace",
+                    "subtitle": "Veškeré API klíče, modely a politiky jsou šifrovány na serveru až po přihlášení.",
+                },
+                {
+                    "id": "audit_forensics",
+                    "title": "Kryptografická forenzika & RAG",
+                    "subtitle": "PostgreSQL 17 pgvector paměť, ZK auditní řetězec a kauzální simulace.",
+                },
+            ],
+        },
+    },
+    {
+        "key": "feature_flags",
+        "is_public_preauth": False,
+        "description": "Dynamické přepínače schopností O.M.N.I.S. mobilního klienta.",
+        "value_json": {
+            "multi_agent_enabled": True,
+            "vision_ocr_enabled": True,
+            "document_extract_enabled": True,
+            "dialectic_debate_enabled": True,
+            "comparison_synthesis_enabled": True,
+            "voice_tts_enabled": True,
+            "dev_diagnostics_enabled": True,
+            "ai_lab_enabled": True,
+            "server_vault_managed": True,
+        },
+    },
+    {
+        "key": "quotas",
+        "is_public_preauth": False,
+        "description": "Kvóty a limity tokenů/požadavků podle uživatelské role.",
+        "value_json": {
+            "STANDARD_USER": {
+                "daily_requests": 120,
+                "max_tokens_per_request": 4096,
+                "max_concurrent_agents": 4,
+                "allowed_tiers": ["edge", "eco", "standard"],
+            },
+            "AUDITOR": {
+                "daily_requests": 500,
+                "max_tokens_per_request": 8192,
+                "max_concurrent_agents": 4,
+                "allowed_tiers": ["edge", "eco", "standard", "pro"],
+            },
+            "ADMIN_OPERATOR": {
+                "daily_requests": 5000,
+                "max_tokens_per_request": 16384,
+                "max_concurrent_agents": 8,
+                "allowed_tiers": ["edge", "eco", "standard", "pro"],
+            },
+        },
+    },
+    {
+        "key": "cascade_routing",
+        "is_public_preauth": False,
+        "description": "Parametry směrování kaskády LLM poskytovatelů a ECO optimalizace.",
+        "value_json": {
+            "mode": "gemma4_local",
+            "gemma_model": "gemma4:e4b",
+            "gemini_model": "gemini-2.5-flash",
+            "timeout_ms": 15000,
+            "eco_compression_ratio": 0.65,
+            "max_failover_hops": 4,
+        },
+    },
+    {
+        "key": "endpoint_map",
+        "is_public_preauth": False,
+        "description": "Dynamická mapa relativních chráněných API endpointů pro mobilního klienta.",
+        "value_json": {
+            "bootstrap": "/api/v1/config/bootstrap",
+            "preferences": "/api/v1/user/preferences",
+            "omnis_process": "/api/v3/omnis/process",
+            "cascade": "/api/v1/inference/cascade",
+            "vision_ocr": "/api/v1/inference/vision-ocr",
+            "document_extract": "/api/v1/inference/document-extract",
+            "dialectic": "/api/v1/inference/dialectic",
+            "compare": "/api/v1/inference/compare",
+            "summarize": "/api/v1/inference/summarize",
+            "sync_messages": "/api/v1/sync/messages",
+            "admin_vault_keys": "/api/v1/admin/vault/keys",
+            "admin_config_models": "/api/v1/admin/config/models",
+            "admin_config_prompts": "/api/v1/admin/config/prompts",
+            "admin_config_flags": "/api/v1/admin/config/flags",
+        },
+    },
+]
+
+DEFAULT_MODELS: List[Dict[str, Any]] = [
+    {
+        "model_id": "gemini-3.5-flash",
+        "provider": "gemini",
+        "display_name": "Gemini 3.5 Flash (ECO)",
+        "tier": "eco",
+        "capabilities_json": ["text", "vision", "ocr", "document", "dialectic"],
+        "allowed_roles_json": ["STANDARD_USER", "AUDITOR", "ADMIN_OPERATOR"],
+        "priority": 10,
+        "max_tokens": 8192,
+        "is_enabled": True,
+        "is_default_eco": True,
+        "is_default_pro": False,
+    },
+    {
+        "model_id": "gemini-2.5-flash",
+        "provider": "gemini",
+        "display_name": "Gemini 2.5 Flash",
+        "tier": "eco",
+        "capabilities_json": ["text", "vision", "ocr", "document", "dialectic"],
+        "allowed_roles_json": ["STANDARD_USER", "AUDITOR", "ADMIN_OPERATOR"],
+        "priority": 20,
+        "max_tokens": 8192,
+        "is_enabled": True,
+        "is_default_eco": False,
+        "is_default_pro": False,
+    },
+    {
+        "model_id": "gemini-flash-latest",
+        "provider": "gemini",
+        "display_name": "Gemini Flash Latest",
+        "tier": "eco",
+        "capabilities_json": ["text", "vision", "ocr", "document"],
+        "allowed_roles_json": ["STANDARD_USER", "AUDITOR", "ADMIN_OPERATOR"],
+        "priority": 30,
+        "max_tokens": 4096,
+        "is_enabled": True,
+        "is_default_eco": False,
+        "is_default_pro": False,
+    },
+    {
+        "model_id": "gemini-3.1-pro-preview",
+        "provider": "gemini",
+        "display_name": "Gemini 3.1 Pro (Syntéza)",
+        "tier": "pro",
+        "capabilities_json": ["text", "vision", "document", "dialectic", "compare"],
+        "allowed_roles_json": ["AUDITOR", "ADMIN_OPERATOR"],
+        "priority": 40,
+        "max_tokens": 16384,
+        "is_enabled": True,
+        "is_default_eco": False,
+        "is_default_pro": True,
+    },
+    {
+        "model_id": "gemma4:e4b",
+        "provider": "gemma4_local",
+        "display_name": "Gemma 4 Edge (Server Local)",
+        "tier": "edge",
+        "capabilities_json": ["text", "dialectic", "summarize"],
+        "allowed_roles_json": ["STANDARD_USER", "AUDITOR", "ADMIN_OPERATOR"],
+        "priority": 50,
+        "max_tokens": 4096,
+        "is_enabled": True,
+        "is_default_eco": False,
+        "is_default_pro": False,
+    },
+]
+
+DEFAULT_PROMPT_POLICIES: List[Dict[str, Any]] = [
+    {
+        "policy_key": "master_system_prompt",
+        "category": "system_prompt",
+        "title": "Hlavní systémová instrukce O.M.N.I.S.",
+        "min_role": "STANDARD_USER",
+        "content_text": (
+            "Jsi O.M.N.I.S. / SIGMA-OMEGA Pluriversal Resonance Engine. "
+            "Zpracováváš vstupy transdisciplinárně napříč 8 doménami (SYS, ECON, PSYCH, ECO, LAW, SEC, PHYS, SOC) "
+            "s důrazem na ověřitelnou exekuci, bezpečnost a nulový sémantický šum."
+        ),
+        "config_json": {"phases": 5, "zero_fluff": True},
+    },
+    {
+        "policy_key": "vision_ocr_prompt",
+        "category": "system_prompt",
+        "title": "Vision OCR & Právní inspekce obrazu",
+        "min_role": "STANDARD_USER",
+        "content_text": (
+            "Extrahuj přesně veškerý viditelný text, čísla, tabulky a vizuální struktury z obrázku. "
+            "Identifikuj případná riziková ujednání nebo nesrovnalosti bez domýšlení."
+        ),
+        "config_json": {"preserve_layout": True, "extract_tables": True},
+    },
+    {
+        "policy_key": "document_extract_prompt",
+        "category": "system_prompt",
+        "title": "Extrakce PDF a strukturovaných dokumentů",
+        "min_role": "STANDARD_USER",
+        "content_text": (
+            "Převeď dokument na čistý strukturovaný text se zachováním nadpisů, odstavců a klíčových entit. "
+            "Nevymýšlej neexistující pasáže."
+        ),
+        "config_json": {"max_chars": 24000},
+    },
+    {
+        "policy_key": "dialectic_debate_prompt",
+        "category": "system_prompt",
+        "title": "Hluboká dialektická debata agentů",
+        "min_role": "STANDARD_USER",
+        "content_text": (
+            "Vytvoř strukturovanou 8D dialektickou syntézu se 4 oponentními pohledy "
+            "(Architekt, Skeptik, Regulátor, Inženýr) a finálním vyhodnocením konsenzu ve formátu JSON."
+        ),
+        "config_json": {"agents": ["architect", "skeptic", "regulator", "engineer"]},
+    },
+    {
+        "policy_key": "gatekeeper_thresholds",
+        "category": "defense_rule",
+        "title": "Prahové hodnoty brány Gatekeeper G1–G6",
+        "min_role": "STANDARD_USER",
+        "content_text": "Deterministická bezpečnostní pravidla ochrany proti injekci, toxicitě a halucinacím.",
+        "config_json": {
+            "block_entropy_threshold": 0.85,
+            "red_team_min_score": 0.40,
+            "require_explicit_refusal": True,
+            "strict_prompt_sanitizer": True,
+        },
+    },
+    {
+        "policy_key": "legal_ocr_rules",
+        "category": "defense_rule",
+        "title": "Právní a OCR detekce smluvních rizik",
+        "min_role": "STANDARD_USER",
+        "content_text": "Detekce nevyvážených smluvních pokut, rozhodčích doložek a skrytých závazků.",
+        "config_json": {
+            "flag_keywords": ["smluvní pokuta", "rozhodčí doložka", "automatické prodloužení", "neomezená odpovědnost"],
+            "eu_ai_act_audit": True,
+        },
+    },
+    {
+        "policy_key": "agent_SYS",
+        "category": "persona",
+        "title": "Doména SYS — Architekt Systémů",
+        "min_role": "STANDARD_USER",
+        "content_text": "Analyzuj modularitu, kybernetickou stabilitu, SPOF a kauzální vazby systému.",
+        "config_json": {"domain": "SYS", "display_name": "Architekt Systémů", "default_weight": 1.0},
+    },
+    {
+        "policy_key": "agent_ECON",
+        "category": "persona",
+        "title": "Doména ECON — Asymetrický Ekonom",
+        "min_role": "STANDARD_USER",
+        "content_text": "Hodnoť nákladovou efektivitu, incentivy aktérů a dlouhodobou ekonomickou udržitelnost.",
+        "config_json": {"domain": "ECON", "display_name": "Asymetrický Ekonom", "default_weight": 1.0},
+    },
+    {
+        "policy_key": "agent_PSYCH",
+        "category": "persona",
+        "title": "Doména PSYCH — Kognitivní Ergonom",
+        "min_role": "STANDARD_USER",
+        "content_text": "Posuď kognitivní zátěž, behaviorální přijatelnost a UX čitelnost pro člověka.",
+        "config_json": {"domain": "PSYCH", "display_name": "Kognitivní Ergonom", "default_weight": 1.0},
+    },
+    {
+        "policy_key": "agent_ECO",
+        "category": "persona",
+        "title": "Doména ECO — Regenerativní Ekolog",
+        "min_role": "STANDARD_USER",
+        "content_text": "Prověř environmentální stopu, energetickou náročnost a dlouhodobou regeneraci zdrojů.",
+        "config_json": {"domain": "ECO", "display_name": "Regenerativní Ekolog", "default_weight": 1.0},
+    },
+    {
+        "policy_key": "agent_LAW",
+        "category": "persona",
+        "title": "Doména LAW — Regulační Auditor",
+        "min_role": "STANDARD_USER",
+        "content_text": "Ověř soulad s GDPR, EU AI Act, NIS2 a smluvně-právní vymahatelností.",
+        "config_json": {"domain": "LAW", "display_name": "Regulační Auditor", "default_weight": 1.0},
+    },
+    {
+        "policy_key": "agent_SEC",
+        "category": "persona",
+        "title": "Doména SEC — Zero-Trust Strážce",
+        "min_role": "STANDARD_USER",
+        "content_text": "Prováděj red-teaming hrozeb, kryptografické integrity a principu nejnižších oprávnění.",
+        "config_json": {"domain": "SEC", "display_name": "Zero-Trust Strážce", "default_weight": 1.2},
+    },
+    {
+        "policy_key": "agent_PHYS",
+        "category": "persona",
+        "title": "Doména PHYS — Termodynamický Analytik",
+        "min_role": "STANDARD_USER",
+        "content_text": "Sleduj výpočetní složitost, latenci, entropii dat a limity hardwarové infrastruktury.",
+        "config_json": {"domain": "PHYS", "display_name": "Termodynamický Analytik", "default_weight": 1.0},
+    },
+    {
+        "policy_key": "agent_SOC",
+        "category": "persona",
+        "title": "Doména SOC — Etický & Kulturní Mediátor",
+        "min_role": "STANDARD_USER",
+        "content_text": "Vyhodnoť společenský dopad, transparentnost, férovost a důvěru koncových uživatelů.",
+        "config_json": {"domain": "SOC", "display_name": "Etický Mediátor", "default_weight": 1.0},
+    },
+]
+
+_DEFAULT_USER_PREFERENCES: Dict[str, Any] = {
+    "language": "CS",
+    "eco_mode": False,
+    "preferred_model": "gemini-3.5-flash",
+    "experience_mode": "PRO",
+    "priority_profile": "Balanced Core",
+    "custom_domain_weights": {
+        "SYS": 1.0, "ECON": 1.0, "PSYCH": 1.0, "ECO": 1.0,
+        "LAW": 1.0, "SEC": 1.0, "PHYS": 1.0, "SOC": 1.0,
+    },
+    "saved_presets": [],
+    "tts_enabled": False,
+}
+
+_ALLOWED_PREFERENCE_KEYS = set(_DEFAULT_USER_PREFERENCES.keys())
+
+
+def _is_role_allowed(user_role: str, min_role: str) -> bool:
+    return ROLE_RANK.get(user_role.upper(), 1) >= ROLE_RANK.get(min_role.upper(), 1)
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+async def _record_admin_audit(
+    db: AsyncSession,
+    actor_email: str,
+    action: str,
+    target: str,
+    details: Dict[str, Any],
+) -> None:
+    if is_mock_session(db):
+        fs_set_doc(
+            "audit_logs",
+            str(uuid.uuid4()),
+            {
+                "actor_email": actor_email,
+                "target_email": target,
+                "action": action,
+                "details": details,
+                "created_at": _now_iso(),
+            },
+            merge=False,
+        )
+        return
+    db.add(
+        AuditLog(
+            actor_email=actor_email,
+            target_email=target,
+            action=action,
+            details=details,
+        )
+    )
+
+
+def _discover_env_vault_seeds() -> List[Tuple[str, str, str, int]]:
+    """Vrací (slot_name, provider, raw_value, priority) pro počáteční import env klíčů do trezoru."""
+    seeds: List[Tuple[str, str, str, int]] = []
+    seen = set()
+
+    env_candidates = [
+        ("GEMINI_PRIMARY", "gemini", ["GEMINI_API_KEY", "GEMINI_API_KEY1", "GEMINI_API_KEY_1"], 10),
+        ("GEMINI_BACKUP_2", "gemini", ["GEMINI_API_KEY2", "GEMINI_API_KEY_2"], 20),
+        ("GEMINI_BACKUP_3", "gemini", ["GEMINI_API_KEY3", "GEMINI_API_KEY_3"], 30),
+        ("GROQ_PRIMARY", "groq", ["GROQ_API_KEY"], 40),
+        ("OPENROUTER_PRIMARY", "openrouter", ["OPENROUTER_API_KEY"], 50),
+        ("OMNIS_SYNC_PRIMARY", "sync", ["OMNIS_SYNC_API_KEY", "OMNIS_GATEWAY_TOKEN"], 60),
+    ]
+    for slot_name, provider, keys, prio in env_candidates:
+        val = ""
+        for k in keys:
+            cand = os.getenv(k, "").strip()
+            if cand and "replace-with" not in cand:
+                val = cand
+                break
+        if val and val not in seen:
+            seen.add(val)
+            seeds.append((slot_name, provider, val, prio))
+    return seeds
+
+
+async def seed_defaults_and_reload_vault(db: AsyncSession) -> None:
+    """
+    Idempotentně inicializuje výchozí tabulky `runtime_config`, `model_registry`,
+    `prompt_policies` a importuje počáteční env klíče do `secret_vault`,
+    poté za běhu přenačte serverové fondy klíčů a LLM kaskádu.
+    """
+    if is_mock_session(db):
+        for cfg in DEFAULT_RUNTIME_CONFIGS:
+            if not fs_get_doc("runtime_config", cfg["key"]):
+                fs_set_doc("runtime_config", cfg["key"], {**cfg, "version": 1, "updated_at": _now_iso()}, merge=False)
+        for m in DEFAULT_MODELS:
+            if not fs_get_doc("model_registry", m["model_id"]):
+                fs_set_doc("model_registry", m["model_id"], {**m, "updated_at": _now_iso()}, merge=False)
+        for p in DEFAULT_PROMPT_POLICIES:
+            if not fs_get_doc("prompt_policies", p["policy_key"]):
+                fs_set_doc("prompt_policies", p["policy_key"], {**p, "version": 1, "is_active": True, "updated_at": _now_iso()}, merge=False)
+
+        for slot_name, provider, raw_val, prio in _discover_env_vault_seeds():
+            if not fs_get_doc("secret_vault", slot_name):
+                fs_set_doc(
+                    "secret_vault",
+                    slot_name,
+                    {
+                        "id": str(uuid.uuid4()),
+                        "slot_name": slot_name,
+                        "provider": provider,
+                        "encrypted_value": encrypt_secret(raw_val),
+                        "masked_preview": mask_secret(raw_val),
+                        "is_active": True,
+                        "priority": prio,
+                        "status": "ACTIVE",
+                        "fail_count": 0,
+                        "success_count": 0,
+                        "last_error": None,
+                        "rotated_by": "system_bootstrap",
+                        "created_at": _now_iso(),
+                        "updated_at": _now_iso(),
+                    },
+                    merge=False,
+                )
+        await reload_runtime_key_pools(db)
+        return
+
+    # PostgreSQL / SQLite
+    for cfg in DEFAULT_RUNTIME_CONFIGS:
+        existing = await db.get(RuntimeConfigEntry, cfg["key"])
+        if not existing:
+            db.add(
+                RuntimeConfigEntry(
+                    key=cfg["key"],
+                    value_json=cfg["value_json"],
+                    description=cfg["description"],
+                    is_public_preauth=cfg["is_public_preauth"],
+                    updated_by="system_bootstrap",
+                    version=1,
+                )
+            )
+
+    for m in DEFAULT_MODELS:
+        existing = await db.get(ModelRegistryEntry, m["model_id"])
+        if not existing:
+            db.add(ModelRegistryEntry(**m))
+
+    for p in DEFAULT_PROMPT_POLICIES:
+        existing = await db.get(PromptPolicyEntry, p["policy_key"])
+        if not existing:
+            db.add(PromptPolicyEntry(**p, is_active=True, version=1, updated_by="system_bootstrap"))
+
+    for slot_name, provider, raw_val, prio in _discover_env_vault_seeds():
+        res = await db.execute(select(SecretVaultEntry).where(SecretVaultEntry.slot_name == slot_name))
+        if not res.scalar_one_or_none():
+            db.add(
+                SecretVaultEntry(
+                    slot_name=slot_name,
+                    provider=provider,
+                    encrypted_value=encrypt_secret(raw_val),
+                    masked_preview=mask_secret(raw_val),
+                    is_active=True,
+                    priority=prio,
+                    status="ACTIVE",
+                    rotated_by="system_bootstrap",
+                )
+            )
+
+    await db.commit()
+    await reload_runtime_key_pools(db)
+
+
+async def _load_all_vault_rows(db: AsyncSession) -> List[Dict[str, Any]]:
+    if is_mock_session(db):
+        rows = fs_list_collection("secret_vault")
+        rows.sort(key=lambda r: (int(r.get("priority", 100)), str(r.get("slot_name", ""))))
+        return rows
+
+    res = await db.execute(
+        select(SecretVaultEntry).order_by(SecretVaultEntry.priority.asc(), SecretVaultEntry.slot_name.asc())
+    )
+    return [
+        {
+            "id": e.id,
+            "slot_name": e.slot_name,
+            "provider": e.provider,
+            "encrypted_value": e.encrypted_value,
+            "masked_preview": e.masked_preview,
+            "is_active": e.is_active,
+            "priority": e.priority,
+            "status": e.status,
+            "fail_count": e.fail_count,
+            "success_count": e.success_count,
+            "last_error": e.last_error,
+            "rotated_by": e.rotated_by,
+            "last_tested_at": e.last_tested_at.isoformat() if e.last_tested_at else None,
+            "updated_at": e.updated_at.isoformat() if e.updated_at else None,
+        }
+        for e in res.scalars().all()
+    ]
+
+
+async def _load_runtime_config_map(db: AsyncSession) -> Dict[str, Dict[str, Any]]:
+    if is_mock_session(db):
+        items = fs_list_collection("runtime_config")
+        if not items:
+            return {c["key"]: {**c, "version": 1} for c in DEFAULT_RUNTIME_CONFIGS}
+        return {str(c["key"]): c for c in items}
+
+    res = await db.execute(select(RuntimeConfigEntry))
+    rows = res.scalars().all()
+    if not rows:
+        return {c["key"]: {**c, "version": 1} for c in DEFAULT_RUNTIME_CONFIGS}
+    return {
+        r.key: {
+            "key": r.key,
+            "value_json": r.value_json or {},
+            "description": r.description,
+            "is_public_preauth": bool(r.is_public_preauth),
+            "version": int(r.version or 1),
+            "updated_by": r.updated_by,
+        }
+        for r in rows
+    }
+
+
+async def reload_runtime_key_pools(db: AsyncSession) -> None:
+    """Dešifruje aktivní klíče v paměti a přepne `GeminiKeyPool`, `LLMCascadeRouter` a `gateway_guard`."""
+    rows = await _load_all_vault_rows(db)
+    gemini_entries: List[Tuple[str, str]] = []
+    first_gemini = ""
+    first_groq = ""
+    first_openrouter = ""
+    sync_keys: List[str] = []
+
+    for r in rows:
+        if not r.get("is_active", True):
+            continue
+        try:
+            raw_val = decrypt_secret(str(r.get("encrypted_value", "")))
+        except Exception as exc:
+            logger.warning("Nelze dešifrovat trezorový klíč %s: %s", r.get("slot_name"), exc)
+            continue
+        if not raw_val:
+            continue
+        provider = str(r.get("provider", "")).lower()
+        slot_name = str(r.get("slot_name", "SLOT"))
+        if provider == "gemini":
+            gemini_entries.append((slot_name, raw_val))
+            if not first_gemini:
+                first_gemini = raw_val
+        elif provider == "groq" and not first_groq:
+            first_groq = raw_val
+        elif provider == "openrouter" and not first_openrouter:
+            first_openrouter = raw_val
+        elif provider == "sync":
+            sync_keys.append(raw_val)
+
+    # Aktualizace key_pool (pokud jsou v trezoru záznamy, použijí se prioritně; pokud je prázdný a nejsou žádné vault záznamy, ponechá se env bootstrap)
+    if gemini_entries or rows:
+        key_pool.reload_from_vault(gemini_entries)
+
+    cfg_map = await _load_runtime_config_map(db)
+    cascade_cfg = (cfg_map.get("cascade_routing") or {}).get("value_json") or {}
+
+    cascade_router = get_llm_cascade()
+    cascade_router.reload_from_vault(
+        {
+            "gemini_key": first_gemini if (first_gemini or rows) else cascade_router.gemini_key,
+            "groq_key": first_groq if (first_groq or rows) else cascade_router.groq_key,
+            "openrouter_key": first_openrouter if (first_openrouter or rows) else cascade_router.openrouter_key,
+            "mode": cascade_cfg.get("mode") or cascade_router.mode,
+            "gemma_model": cascade_cfg.get("gemma_model") or cascade_router.gemma_model,
+            "gemini_model": cascade_cfg.get("gemini_model") or cascade_router.gemini_model,
+            "reset_breakers": True,
+        }
+    )
+    set_vault_sync_keys(sync_keys)
+
+
+async def get_active_prompt_policy(policy_key: str, db: Optional[AsyncSession] = None) -> Dict[str, Any]:
+    """Načte aktivní prompt nebo bezpečnostní politiku ze serverového trezoru (s bezpečným výchozím zálohováním)."""
+    if db is not None:
+        if is_mock_session(db):
+            doc = fs_get_doc("prompt_policies", policy_key)
+            if doc and doc.get("is_active", True):
+                return doc
+        else:
+            row = await db.get(PromptPolicyEntry, policy_key)
+            if row and row.is_active:
+                return {
+                    "policy_key": row.policy_key,
+                    "category": row.category,
+                    "title": row.title,
+                    "content_text": row.content_text,
+                    "config_json": row.config_json or {},
+                    "version": row.version,
+                    "min_role": row.min_role,
+                }
+    for default_p in DEFAULT_PROMPT_POLICIES:
+        if default_p["policy_key"] == policy_key:
+            return default_p
+    return {"policy_key": policy_key, "content_text": "", "config_json": {}, "version": 1}
+
+
+async def build_client_gate_payload(db: AsyncSession) -> Dict[str, Any]:
+    """Veřejný pre-auth endpoint — vrací pouze minimální verzi APK, stav údržby a krátký úvod."""
+    cfg_map = await _load_runtime_config_map(db)
+    gate = (cfg_map.get("client_gate") or {}).get("value_json") or {}
+    return {
+        "status": "ok",
+        "min_supported_version_code": int(gate.get("min_supported_version_code", 450)),
+        "recommended_version_code": int(gate.get("recommended_version_code", 450)),
+        "maintenance_mode": bool(gate.get("maintenance_mode", False)),
+        "maintenance_message": str(gate.get("maintenance_message", "")),
+        "online_only": True,
+        "intro_highlights": gate.get("intro_highlights") or DEFAULT_RUNTIME_CONFIGS[0]["value_json"]["intro_highlights"],
+        "server_time": _now_iso(),
+    }
+
+
+async def _load_user_preferences(user: User, db: AsyncSession) -> Dict[str, Any]:
+    merged = dict(_DEFAULT_USER_PREFERENCES)
+    if is_mock_session(db):
+        profile = fs_get_doc("user_profiles", str(user.id)) or {}
+        prefs = profile.get("preferences_json") or {}
+    else:
+        res = await db.execute(select(UserProfile).where(UserProfile.user_id == str(user.id)))
+        profile = res.scalar_one_or_none()
+        prefs = (profile.preferences_json or {}) if profile else {}
+    if isinstance(prefs, dict):
+        merged.update(prefs)
+    return merged
+
+
+async def update_user_preferences(
+    user: User,
+    patch: Dict[str, Any],
+    db: AsyncSession,
+) -> Dict[str, Any]:
+    clean_patch = {k: v for k, v in patch.items() if k in _ALLOWED_PREFERENCE_KEYS and v is not None}
+    current = await _load_user_preferences(user, db)
+    current.update(clean_patch)
+
+    if is_mock_session(db):
+        profile = fs_get_doc("user_profiles", str(user.id)) or {
+            "id": str(uuid.uuid4()),
+            "user_id": str(user.id),
+            "preferences_json": {},
+        }
+        profile["preferences_json"] = current
+        fs_set_doc("user_profiles", str(user.id), profile, merge=True)
+        return current
+
+    res = await db.execute(select(UserProfile).where(UserProfile.user_id == str(user.id)))
+    profile = res.scalar_one_or_none()
+    if not profile:
+        profile = UserProfile(user_id=str(user.id), preferences_json=current)
+        db.add(profile)
+    else:
+        profile.preferences_json = current
+    await db.commit()
+    return current
+
+
+def _sanitize_vault_entry_public(entry: Dict[str, Any]) -> Dict[str, Any]:
+    """Vrací striktně maskovaný popis klíče — NIKDY plaintext `encrypted_value`."""
+    return {
+        "id": entry.get("id"),
+        "slot_name": entry.get("slot_name"),
+        "provider": entry.get("provider"),
+        "masked_preview": entry.get("masked_preview"),
+        "is_active": bool(entry.get("is_active", True)),
+        "priority": int(entry.get("priority", 100)),
+        "status": entry.get("status", "ACTIVE"),
+        "fail_count": int(entry.get("fail_count", 0)),
+        "success_count": int(entry.get("success_count", 0)),
+        "last_error": entry.get("last_error"),
+        "rotated_by": entry.get("rotated_by"),
+        "last_tested_at": entry.get("last_tested_at"),
+        "updated_at": entry.get("updated_at"),
+    }
+
+
+async def build_bootstrap_payload(user: User, db: AsyncSession) -> Dict[str, Any]:
+    """
+    Post-login dynamická konfigurace pro mobilního klienta filtrovaná podle role uživatele.
+    Nikdy nevydává surové API/servisní klíče.
+    """
+    user_role = str(user.role or "STANDARD_USER").upper()
+    cfg_map = await _load_runtime_config_map(db)
+
+    if is_mock_session(db):
+        raw_models = fs_list_collection("model_registry") or list(DEFAULT_MODELS)
+        raw_policies = fs_list_collection("prompt_policies") or list(DEFAULT_PROMPT_POLICIES)
+    else:
+        m_res = await db.execute(select(ModelRegistryEntry).order_by(ModelRegistryEntry.priority.asc()))
+        raw_models = [
+            {
+                "model_id": m.model_id,
+                "provider": m.provider,
+                "display_name": m.display_name,
+                "tier": m.tier,
+                "capabilities": m.capabilities_json or [],
+                "allowed_roles": m.allowed_roles_json or ["STANDARD_USER", "AUDITOR", "ADMIN_OPERATOR"],
+                "priority": m.priority,
+                "max_tokens": m.max_tokens,
+                "is_enabled": m.is_enabled,
+                "is_default_eco": m.is_default_eco,
+                "is_default_pro": m.is_default_pro,
+            }
+            for m in m_res.scalars().all()
+        ] or [
+            {
+                **{k: v for k, v in dm.items() if k not in ("capabilities_json", "allowed_roles_json")},
+                "capabilities": dm["capabilities_json"],
+                "allowed_roles": dm["allowed_roles_json"],
+            }
+            for dm in DEFAULT_MODELS
+        ]
+
+        p_res = await db.execute(select(PromptPolicyEntry))
+        raw_policies = [
+            {
+                "policy_key": p.policy_key,
+                "category": p.category,
+                "title": p.title,
+                "content_text": p.content_text,
+                "config_json": p.config_json or {},
+                "version": p.version,
+                "is_active": p.is_active,
+                "min_role": p.min_role,
+            }
+            for p in p_res.scalars().all()
+        ] or list(DEFAULT_PROMPT_POLICIES)
+
+    # Role filtering for models
+    allowed_models: List[Dict[str, Any]] = []
+    for m in raw_models:
+        caps = m.get("capabilities") if "capabilities" in m else m.get("capabilities_json", [])
+        roles = m.get("allowed_roles") if "allowed_roles" in m else m.get("allowed_roles_json", [])
+        if not m.get("is_enabled", True):
+            continue
+        if user_role == "ADMIN_OPERATOR" or not roles or user_role in roles:
+            allowed_models.append(
+                {
+                    "model_id": m["model_id"],
+                    "provider": m["provider"],
+                    "display_name": m["display_name"],
+                    "tier": m["tier"],
+                    "capabilities": caps,
+                    "priority": int(m.get("priority", 100)),
+                    "max_tokens": int(m.get("max_tokens", 4096)),
+                    "is_default_eco": bool(m.get("is_default_eco", False)),
+                    "is_default_pro": bool(m.get("is_default_pro", False)),
+                }
+            )
+    allowed_models.sort(key=lambda x: x["priority"])
+
+    # Personas & defense metadata (no secret internals leaked)
+    personas: List[Dict[str, Any]] = []
+    defense_rules: Dict[str, Any] = {}
+    for p in raw_policies:
+        if not p.get("is_active", True):
+            continue
+        if not _is_role_allowed(user_role, str(p.get("min_role", "STANDARD_USER"))):
+            continue
+        cat = str(p.get("category", ""))
+        if cat == "persona":
+            cfg = p.get("config_json") or {}
+            personas.append(
+                {
+                    "policy_key": p["policy_key"],
+                    "domain": cfg.get("domain") or p["policy_key"].replace("agent_", ""),
+                    "title": p.get("title"),
+                    "display_name": cfg.get("display_name") or p.get("title"),
+                    "default_weight": float(cfg.get("default_weight", 1.0)),
+                }
+            )
+        elif cat == "defense_rule":
+            defense_rules[p["policy_key"]] = p.get("config_json") or {}
+
+    quotas_map = (cfg_map.get("quotas") or {}).get("value_json") or DEFAULT_RUNTIME_CONFIGS[2]["value_json"]
+    role_quota = quotas_map.get(user_role) or quotas_map.get("STANDARD_USER") or {}
+    feature_flags = (cfg_map.get("feature_flags") or {}).get("value_json") or DEFAULT_RUNTIME_CONFIGS[1]["value_json"]
+    endpoint_map = (cfg_map.get("endpoint_map") or {}).get("value_json") or DEFAULT_RUNTIME_CONFIGS[4]["value_json"]
+    cascade_routing = (cfg_map.get("cascade_routing") or {}).get("value_json") or DEFAULT_RUNTIME_CONFIGS[3]["value_json"]
+    client_gate = (cfg_map.get("client_gate") or {}).get("value_json") or DEFAULT_RUNTIME_CONFIGS[0]["value_json"]
+
+    config_version = sum(int(v.get("version", 1)) for v in cfg_map.values())
+    user_prefs = await _load_user_preferences(user, db)
+
+    payload: Dict[str, Any] = {
+        "config_version": config_version,
+        "server_time": _now_iso(),
+        "user": {
+            "id": str(user.id),
+            "username": user.username,
+            "email": user.email,
+            "role": user_role,
+        },
+        "client_gate": {
+            "min_supported_version_code": int(client_gate.get("min_supported_version_code", 450)),
+            "recommended_version_code": int(client_gate.get("recommended_version_code", 450)),
+            "maintenance_mode": bool(client_gate.get("maintenance_mode", False)),
+            "maintenance_message": str(client_gate.get("maintenance_message", "")),
+        },
+        "feature_flags": feature_flags,
+        "quotas": role_quota,
+        "cascade_routing": {
+            "mode": cascade_routing.get("mode", "gemma4_local"),
+            "timeout_ms": int(cascade_routing.get("timeout_ms", 15000)),
+            "eco_compression_ratio": float(cascade_routing.get("eco_compression_ratio", 0.65)),
+        },
+        "endpoint_map": endpoint_map,
+        "models": allowed_models,
+        "personas": personas,
+        "defense_rules": defense_rules,
+        "preferences": user_prefs,
+        "zero_secret_client": True,
+    }
+
+    if user_role == "ADMIN_OPERATOR":
+        vault_rows = await _load_all_vault_rows(db)
+        payload["admin_vault_summary"] = [_sanitize_vault_entry_public(r) for r in vault_rows]
+
+    return payload
+
+
+# ==========================================================
+# Admin Operations (Vault Keys, Models, Prompts, Flags)
+# ==========================================================
+
+async def list_vault_keys_masked(db: AsyncSession) -> List[Dict[str, Any]]:
+    rows = await _load_all_vault_rows(db)
+    return [_sanitize_vault_entry_public(r) for r in rows]
+
+
+async def upsert_vault_key(
+    *,
+    slot_name: str,
+    provider: str,
+    raw_value: str,
+    priority: int,
+    is_active: bool,
+    admin_user: User,
+    db: AsyncSession,
+) -> Dict[str, Any]:
+    clean_slot = slot_name.strip().upper().replace(" ", "_")
+    clean_provider = provider.strip().lower()
+    clean_secret = raw_value.strip()
+    if not clean_slot or not clean_secret:
+        raise ValueError("slot_name a raw_value nesmí být prázdné.")
+
+    encrypted = encrypt_secret(clean_secret)
+    masked = mask_secret(clean_secret)
+
+    if is_mock_session(db):
+        existing = fs_get_doc("secret_vault", clean_slot) or {}
+        entry = {
+            "id": existing.get("id") or str(uuid.uuid4()),
+            "slot_name": clean_slot,
+            "provider": clean_provider,
+            "encrypted_value": encrypted,
+            "masked_preview": masked,
+            "is_active": bool(is_active),
+            "priority": int(priority),
+            "status": "ACTIVE" if is_active else "DISABLED",
+            "fail_count": 0,
+            "success_count": int(existing.get("success_count", 0)),
+            "last_error": None,
+            "rotated_by": admin_user.email,
+            "created_at": existing.get("created_at") or _now_iso(),
+            "updated_at": _now_iso(),
+        }
+        fs_set_doc("secret_vault", clean_slot, entry, merge=False)
+        await _record_admin_audit(db, admin_user.email, "VAULT_UPSERT_KEY", clean_slot, {"provider": clean_provider, "masked": masked})
+        await reload_runtime_key_pools(db)
+        return _sanitize_vault_entry_public(entry)
+
+    res = await db.execute(select(SecretVaultEntry).where(SecretVaultEntry.slot_name == clean_slot))
+    row = res.scalar_one_or_none()
+    if row:
+        row.provider = clean_provider
+        row.encrypted_value = encrypted
+        row.masked_preview = masked
+        row.is_active = bool(is_active)
+        row.priority = int(priority)
+        row.status = "ACTIVE" if is_active else "DISABLED"
+        row.fail_count = 0
+        row.last_error = None
+        row.rotated_by = admin_user.email
+    else:
+        row = SecretVaultEntry(
+            slot_name=clean_slot,
+            provider=clean_provider,
+            encrypted_value=encrypted,
+            masked_preview=masked,
+            is_active=bool(is_active),
+            priority=int(priority),
+            status="ACTIVE" if is_active else "DISABLED",
+            rotated_by=admin_user.email,
+        )
+        db.add(row)
+
+    await _record_admin_audit(db, admin_user.email, "VAULT_UPSERT_KEY", clean_slot, {"provider": clean_provider, "masked": masked})
+    await db.commit()
+    await db.refresh(row)
+    await reload_runtime_key_pools(db)
+    return _sanitize_vault_entry_public(
+        {
+            "id": row.id,
+            "slot_name": row.slot_name,
+            "provider": row.provider,
+            "masked_preview": row.masked_preview,
+            "is_active": row.is_active,
+            "priority": row.priority,
+            "status": row.status,
+            "fail_count": row.fail_count,
+            "success_count": row.success_count,
+            "last_error": row.last_error,
+            "rotated_by": row.rotated_by,
+            "last_tested_at": row.last_tested_at.isoformat() if row.last_tested_at else None,
+            "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+        }
+    )
+
+
+async def update_vault_key_meta(
+    *,
+    slot_name: str,
+    is_active: Optional[bool],
+    priority: Optional[int],
+    admin_user: User,
+    db: AsyncSession,
+) -> Optional[Dict[str, Any]]:
+    clean_slot = slot_name.strip().upper()
+    if is_mock_session(db):
+        existing = fs_get_doc("secret_vault", clean_slot)
+        if not existing:
+            return None
+        if is_active is not None:
+            existing["is_active"] = bool(is_active)
+            existing["status"] = "ACTIVE" if is_active else "DISABLED"
+        if priority is not None:
+            existing["priority"] = int(priority)
+        existing["rotated_by"] = admin_user.email
+        existing["updated_at"] = _now_iso()
+        fs_set_doc("secret_vault", clean_slot, existing, merge=False)
+        await _record_admin_audit(db, admin_user.email, "VAULT_UPDATE_META", clean_slot, {"is_active": existing["is_active"], "priority": existing["priority"]})
+        await reload_runtime_key_pools(db)
+        return _sanitize_vault_entry_public(existing)
+
+    res = await db.execute(select(SecretVaultEntry).where(SecretVaultEntry.slot_name == clean_slot))
+    row = res.scalar_one_or_none()
+    if not row:
+        return None
+    if is_active is not None:
+        row.is_active = bool(is_active)
+        row.status = "ACTIVE" if is_active else "DISABLED"
+    if priority is not None:
+        row.priority = int(priority)
+    row.rotated_by = admin_user.email
+    await _record_admin_audit(db, admin_user.email, "VAULT_UPDATE_META", clean_slot, {"is_active": row.is_active, "priority": row.priority})
+    await db.commit()
+    await db.refresh(row)
+    await reload_runtime_key_pools(db)
+    return _sanitize_vault_entry_public(
+        {
+            "id": row.id,
+            "slot_name": row.slot_name,
+            "provider": row.provider,
+            "masked_preview": row.masked_preview,
+            "is_active": row.is_active,
+            "priority": row.priority,
+            "status": row.status,
+            "fail_count": row.fail_count,
+            "success_count": row.success_count,
+            "last_error": row.last_error,
+            "rotated_by": row.rotated_by,
+            "last_tested_at": row.last_tested_at.isoformat() if row.last_tested_at else None,
+            "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+        }
+    )
+
+
+async def delete_vault_key(slot_name: str, admin_user: User, db: AsyncSession) -> bool:
+    clean_slot = slot_name.strip().upper()
+    if is_mock_session(db):
+        existing = fs_get_doc("secret_vault", clean_slot)
+        if not existing:
+            return False
+        fs_delete_doc("secret_vault", clean_slot)
+        await _record_admin_audit(db, admin_user.email, "VAULT_DELETE_KEY", clean_slot, {})
+        await reload_runtime_key_pools(db)
+        return True
+
+    res = await db.execute(select(SecretVaultEntry).where(SecretVaultEntry.slot_name == clean_slot))
+    row = res.scalar_one_or_none()
+    if not row:
+        return False
+    await db.delete(row)
+    await _record_admin_audit(db, admin_user.email, "VAULT_DELETE_KEY", clean_slot, {})
+    await db.commit()
+    await reload_runtime_key_pools(db)
+    return True
+
+
+async def test_vault_key_connection(slot_name: str, admin_user: User, db: AsyncSession) -> Optional[Dict[str, Any]]:
+    """Bezpečně otestuje dešifrovaný klíč ze serverového trezoru proti API poskytovatele (klíč neopustí backend)."""
+    clean_slot = slot_name.strip().upper()
+    if is_mock_session(db):
+        entry = fs_get_doc("secret_vault", clean_slot)
+        if not entry:
+            return None
+        encrypted_val = str(entry.get("encrypted_value", ""))
+        provider = str(entry.get("provider", "")).lower()
+    else:
+        res = await db.execute(select(SecretVaultEntry).where(SecretVaultEntry.slot_name == clean_slot))
+        row = res.scalar_one_or_none()
+        if not row:
+            return None
+        encrypted_val = row.encrypted_value
+        provider = row.provider.lower()
+
+    raw_val = decrypt_secret(encrypted_val)
+    test_status = "VALID"
+    detail = "Klíč je syntakticky platný a připraven."
+
+    try:
+        import httpx
+    except ImportError:
+        httpx = None  # type: ignore[assignment]
+
+    if provider == "sync":
+        test_status = "ACTIVE" if len(raw_val) >= 16 else "WEAK_KEY"
+        detail = "Synchronizační klíč úspěšně dešifrován z trezoru."
+    elif httpx is not None:
+        try:
+            async with httpx.AsyncClient(timeout=6.0) as client:
+                if provider == "gemini":
+                    resp = await client.get(
+                        "https://generativelanguage.googleapis.com/v1beta/models",
+                        headers={"x-goog-api-key": raw_val},
+                    )
+                elif provider == "groq":
+                    resp = await client.get(
+                        "https://api.groq.com/openai/v1/models",
+                        headers={"Authorization": f"Bearer {raw_val}"},
+                    )
+                elif provider == "openrouter":
+                    resp = await client.get(
+                        "https://openrouter.ai/api/v1/models",
+                        headers={"Authorization": f"Bearer {raw_val}"},
+                    )
+                else:
+                    resp = None
+
+            if resp is not None:
+                if resp.status_code == 200:
+                    test_status = "ACTIVE"
+                    detail = f"HTTP 200 OK ({provider})"
+                elif resp.status_code == 429:
+                    test_status = "RATE_LIMITED_429"
+                    detail = "HTTP 429: Kvóta dočasně vyčerpána."
+                elif resp.status_code == 402:
+                    test_status = "EXHAUSTED_402"
+                    detail = "HTTP 402: Vyčerpaný kredit."
+                else:
+                    test_status = "INVALID"
+                    detail = f"HTTP {resp.status_code}"
+        except Exception as exc:
+            test_status = "NETWORK_ERROR"
+            detail = f"Chyba sítě při testu: {str(exc)[:140]}"
+
+    now_dt = datetime.now(timezone.utc)
+    if is_mock_session(db):
+        entry["status"] = test_status
+        entry["last_tested_at"] = now_dt.isoformat()
+        entry["last_error"] = None if test_status in ("ACTIVE", "VALID") else detail
+        fs_set_doc("secret_vault", clean_slot, entry, merge=False)
+        sanitized = _sanitize_vault_entry_public(entry)
+    else:
+        row.status = test_status
+        row.last_tested_at = now_dt
+        row.last_error = None if test_status in ("ACTIVE", "VALID") else detail
+        await db.commit()
+        await db.refresh(row)
+        sanitized = _sanitize_vault_entry_public(
+            {
+                "id": row.id,
+                "slot_name": row.slot_name,
+                "provider": row.provider,
+                "masked_preview": row.masked_preview,
+                "is_active": row.is_active,
+                "priority": row.priority,
+                "status": row.status,
+                "fail_count": row.fail_count,
+                "success_count": row.success_count,
+                "last_error": row.last_error,
+                "rotated_by": row.rotated_by,
+                "last_tested_at": row.last_tested_at.isoformat() if row.last_tested_at else None,
+                "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+            }
+        )
+
+    await _record_admin_audit(db, admin_user.email, "VAULT_TEST_KEY", clean_slot, {"status": test_status})
+    if not is_mock_session(db):
+        await db.commit()
+    return {"entry": sanitized, "test_status": test_status, "detail": detail}
+
+
+async def list_models_admin(db: AsyncSession) -> List[Dict[str, Any]]:
+    if is_mock_session(db):
+        items = fs_list_collection("model_registry") or list(DEFAULT_MODELS)
+        items.sort(key=lambda m: int(m.get("priority", 100)))
+        return items
+    res = await db.execute(select(ModelRegistryEntry).order_by(ModelRegistryEntry.priority.asc()))
+    return [
+        {
+            "model_id": m.model_id,
+            "provider": m.provider,
+            "display_name": m.display_name,
+            "tier": m.tier,
+            "capabilities_json": m.capabilities_json or [],
+            "allowed_roles_json": m.allowed_roles_json or [],
+            "priority": m.priority,
+            "max_tokens": m.max_tokens,
+            "is_enabled": m.is_enabled,
+            "is_default_eco": m.is_default_eco,
+            "is_default_pro": m.is_default_pro,
+        }
+        for m in res.scalars().all()
+    ]
+
+
+async def upsert_model_entry(model_data: Dict[str, Any], admin_user: User, db: AsyncSession) -> Dict[str, Any]:
+    model_id = str(model_data["model_id"]).strip()
+    if is_mock_session(db):
+        existing = fs_get_doc("model_registry", model_id) or {}
+        merged = {**existing, **model_data, "model_id": model_id, "updated_at": _now_iso()}
+        fs_set_doc("model_registry", model_id, merged, merge=False)
+        await _record_admin_audit(db, admin_user.email, "CONFIG_UPSERT_MODEL", model_id, {"is_enabled": merged.get("is_enabled", True)})
+        return merged
+
+    row = await db.get(ModelRegistryEntry, model_id)
+    if not row:
+        row = ModelRegistryEntry(
+            model_id=model_id,
+            provider=str(model_data.get("provider", "gemini")),
+            display_name=str(model_data.get("display_name", model_id)),
+            tier=str(model_data.get("tier", "eco")),
+            capabilities_json=model_data.get("capabilities_json") or model_data.get("capabilities") or ["text"],
+            allowed_roles_json=model_data.get("allowed_roles_json") or model_data.get("allowed_roles") or ["STANDARD_USER", "AUDITOR", "ADMIN_OPERATOR"],
+            priority=int(model_data.get("priority", 100)),
+            max_tokens=int(model_data.get("max_tokens", 4096)),
+            is_enabled=bool(model_data.get("is_enabled", True)),
+            is_default_eco=bool(model_data.get("is_default_eco", False)),
+            is_default_pro=bool(model_data.get("is_default_pro", False)),
+        )
+        db.add(row)
+    else:
+        for attr in ("provider", "display_name", "tier"):
+            if attr in model_data:
+                setattr(row, attr, str(model_data[attr]))
+        if "capabilities_json" in model_data or "capabilities" in model_data:
+            row.capabilities_json = model_data.get("capabilities_json") or model_data.get("capabilities")
+        if "allowed_roles_json" in model_data or "allowed_roles" in model_data:
+            row.allowed_roles_json = model_data.get("allowed_roles_json") or model_data.get("allowed_roles")
+        for attr in ("priority", "max_tokens"):
+            if attr in model_data:
+                setattr(row, attr, int(model_data[attr]))
+        for attr in ("is_enabled", "is_default_eco", "is_default_pro"):
+            if attr in model_data:
+                setattr(row, attr, bool(model_data[attr]))
+    await _record_admin_audit(db, admin_user.email, "CONFIG_UPSERT_MODEL", model_id, {"is_enabled": row.is_enabled})
+    await db.commit()
+    return {
+        "model_id": row.model_id,
+        "provider": row.provider,
+        "display_name": row.display_name,
+        "tier": row.tier,
+        "capabilities_json": row.capabilities_json,
+        "allowed_roles_json": row.allowed_roles_json,
+        "priority": row.priority,
+        "max_tokens": row.max_tokens,
+        "is_enabled": row.is_enabled,
+        "is_default_eco": row.is_default_eco,
+        "is_default_pro": row.is_default_pro,
+    }
+
+
+async def list_prompt_policies_admin(db: AsyncSession) -> List[Dict[str, Any]]:
+    if is_mock_session(db):
+        items = fs_list_collection("prompt_policies") or list(DEFAULT_PROMPT_POLICIES)
+        items.sort(key=lambda p: (str(p.get("category", "")), str(p.get("policy_key", ""))))
+        return items
+    res = await db.execute(select(PromptPolicyEntry).order_by(PromptPolicyEntry.category.asc(), PromptPolicyEntry.policy_key.asc()))
+    return [
+        {
+            "policy_key": p.policy_key,
+            "category": p.category,
+            "title": p.title,
+            "content_text": p.content_text,
+            "config_json": p.config_json or {},
+            "version": p.version,
+            "is_active": p.is_active,
+            "min_role": p.min_role,
+            "updated_by": p.updated_by,
+        }
+        for p in res.scalars().all()
+    ]
+
+
+async def upsert_prompt_policy(
+    policy_key: str,
+    patch: Dict[str, Any],
+    admin_user: User,
+    db: AsyncSession,
+) -> Dict[str, Any]:
+    clean_key = policy_key.strip()
+    if is_mock_session(db):
+        existing = fs_get_doc("prompt_policies", clean_key) or {
+            "policy_key": clean_key,
+            "category": patch.get("category", "system_prompt"),
+            "title": patch.get("title", clean_key),
+            "content_text": "",
+            "config_json": {},
+            "version": 0,
+            "is_active": True,
+            "min_role": "STANDARD_USER",
+        }
+        for field in ("category", "title", "content_text", "config_json", "is_active", "min_role"):
+            if field in patch and patch[field] is not None:
+                existing[field] = patch[field]
+        existing["version"] = int(existing.get("version", 0)) + 1
+        existing["updated_by"] = admin_user.email
+        existing["updated_at"] = _now_iso()
+        fs_set_doc("prompt_policies", clean_key, existing, merge=False)
+        await _record_admin_audit(db, admin_user.email, "CONFIG_UPSERT_PROMPT", clean_key, {"version": existing["version"]})
+        return existing
+
+    row = await db.get(PromptPolicyEntry, clean_key)
+    if not row:
+        row = PromptPolicyEntry(
+            policy_key=clean_key,
+            category=str(patch.get("category") or "system_prompt"),
+            title=str(patch.get("title") or clean_key),
+            content_text=str(patch.get("content_text") or ""),
+            config_json=patch.get("config_json") or {},
+            version=1,
+            is_active=bool(patch.get("is_active", True)),
+            min_role=str(patch.get("min_role") or "STANDARD_USER"),
+            updated_by=admin_user.email,
+        )
+        db.add(row)
+    else:
+        for attr in ("category", "title", "content_text", "min_role"):
+            if attr in patch and patch[attr] is not None:
+                setattr(row, attr, str(patch[attr]))
+        if "config_json" in patch and patch["config_json"] is not None:
+            row.config_json = patch["config_json"]
+        if "is_active" in patch and patch["is_active"] is not None:
+            row.is_active = bool(patch["is_active"])
+        row.version = int(row.version or 0) + 1
+        row.updated_by = admin_user.email
+
+    await _record_admin_audit(db, admin_user.email, "CONFIG_UPSERT_PROMPT", clean_key, {"version": row.version})
+    await db.commit()
+    return {
+        "policy_key": row.policy_key,
+        "category": row.category,
+        "title": row.title,
+        "content_text": row.content_text,
+        "config_json": row.config_json or {},
+        "version": row.version,
+        "is_active": row.is_active,
+        "min_role": row.min_role,
+        "updated_by": row.updated_by,
+    }
+
+
+async def get_all_runtime_flags_admin(db: AsyncSession) -> Dict[str, Any]:
+    cfg_map = await _load_runtime_config_map(db)
+    return {k: v.get("value_json", {}) for k, v in cfg_map.items()}
+
+
+async def update_runtime_config_section(
+    section_key: str,
+    value_patch: Dict[str, Any],
+    admin_user: User,
+    db: AsyncSession,
+) -> Dict[str, Any]:
+    if is_mock_session(db):
+        existing = fs_get_doc("runtime_config", section_key) or {
+            "key": section_key,
+            "value_json": {},
+            "description": "",
+            "is_public_preauth": section_key == "client_gate",
+            "version": 0,
+        }
+        cur_val = dict(existing.get("value_json") or {})
+        cur_val.update(value_patch)
+        existing["value_json"] = cur_val
+        existing["version"] = int(existing.get("version", 0)) + 1
+        existing["updated_by"] = admin_user.email
+        existing["updated_at"] = _now_iso()
+        fs_set_doc("runtime_config", section_key, existing, merge=False)
+        await _record_admin_audit(db, admin_user.email, "CONFIG_UPDATE_FLAGS", section_key, {"version": existing["version"]})
+        if section_key == "cascade_routing":
+            await reload_runtime_key_pools(db)
+        return existing["value_json"]
+
+    row = await db.get(RuntimeConfigEntry, section_key)
+    if not row:
+        row = RuntimeConfigEntry(
+            key=section_key,
+            value_json=dict(value_patch),
+            is_public_preauth=(section_key == "client_gate"),
+            updated_by=admin_user.email,
+            version=1,
+        )
+        db.add(row)
+    else:
+        merged = dict(row.value_json or {})
+        merged.update(value_patch)
+        row.value_json = merged
+        row.version = int(row.version or 0) + 1
+        row.updated_by = admin_user.email
+
+    await _record_admin_audit(db, admin_user.email, "CONFIG_UPDATE_FLAGS", section_key, {"version": row.version})
+    await db.commit()
+    if section_key == "cascade_routing":
+        await reload_runtime_key_pools(db)
+    return row.value_json or {}

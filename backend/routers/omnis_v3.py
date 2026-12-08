@@ -11,14 +11,17 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.llm_cascade import get_llm_cascade
 from backend.auth_router import get_current_user
+from backend.database import get_db
 from backend.domain_dictionaries import DomainDictionaryEngine
 from backend.gateway import GatekeeperChainException, GatekeeperG1G6
 from backend.gemini_service import cognitive_service
 from backend.models import User
 from backend.security import sanitize_prompt
+from backend.vault_config_service import get_active_prompt_policy
 
 logger = logging.getLogger("omnis.v3_gateway")
 
@@ -66,6 +69,7 @@ async def process_hybrid_omnis_intent(
     user_input: Optional[str] = Query(default=None, max_length=16000),
     payload: Optional[HybridOmnisProcessRequest] = Body(default=None),
     _current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ) -> HybridOmnisResponse:
     """
     Sovereign AI Gateway Proxy endpoint pro mobilního klienta O.M.N.I.S.
@@ -123,10 +127,17 @@ async def process_hybrid_omnis_intent(
             system_entropy=0.22,
         )
 
+    master_policy = await get_active_prompt_policy("master_system_prompt", db)
+    master_prompt_text = str(master_policy.get("content_text") or "").strip()
+
     cascade = get_llm_cascade()
     override_mode = payload.mode if payload else None
+    cascade_messages: List[Dict[str, str]] = []
+    if master_prompt_text:
+        cascade_messages.append({"role": "system", "content": master_prompt_text})
+    cascade_messages.append({"role": "user", "content": clean_input})
     cascade_result = await cascade.generate_completion(
-        [{"role": "user", "content": clean_input}],
+        cascade_messages,
         override_mode=override_mode,
     )
 

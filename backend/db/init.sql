@@ -452,5 +452,66 @@ GRANT INSERT, SELECT ON public.zk_audit_ledger TO omnis_audit_append;
 GRANT USAGE, SELECT ON SEQUENCE public.zk_audit_ledger_seq_id_seq TO omnis_audit_append;
 
 GRANT ALL ON TABLE public.messages, public.goals, public.rag_fragments, public.tensor_states_8d TO omnis_sync_repl;
+
+-- ==============================================================================
+-- 9. Server Vault & Dynamic Remote Configuration Tables
+-- ==============================================================================
+CREATE TABLE IF NOT EXISTS public.secret_vault (
+    id VARCHAR(36) PRIMARY KEY,
+    slot_name VARCHAR(100) UNIQUE NOT NULL,
+    provider VARCHAR(50) NOT NULL,
+    encrypted_value TEXT NOT NULL,
+    masked_preview VARCHAR(64) NOT NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    priority INTEGER NOT NULL DEFAULT 100,
+    status VARCHAR(40) NOT NULL DEFAULT 'ACTIVE',
+    fail_count INTEGER NOT NULL DEFAULT 0,
+    success_count INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    rotated_by VARCHAR(255),
+    last_tested_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.runtime_config (
+    key VARCHAR(128) PRIMARY KEY,
+    value_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    description TEXT NOT NULL DEFAULT '',
+    is_public_preauth BOOLEAN NOT NULL DEFAULT FALSE,
+    updated_by VARCHAR(255),
+    version INTEGER NOT NULL DEFAULT 1,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.model_registry (
+    model_id VARCHAR(128) PRIMARY KEY,
+    provider VARCHAR(50) NOT NULL,
+    display_name VARCHAR(128) NOT NULL,
+    tier VARCHAR(32) NOT NULL DEFAULT 'eco',
+    capabilities_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    allowed_roles_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    priority INTEGER NOT NULL DEFAULT 100,
+    max_tokens INTEGER NOT NULL DEFAULT 4096,
+    is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    is_default_eco BOOLEAN NOT NULL DEFAULT FALSE,
+    is_default_pro BOOLEAN NOT NULL DEFAULT FALSE,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.prompt_policies (
+    policy_key VARCHAR(128) PRIMARY KEY,
+    category VARCHAR(50) NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    content_text TEXT NOT NULL DEFAULT '',
+    config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    version INTEGER NOT NULL DEFAULT 1,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    min_role VARCHAR(50) NOT NULL DEFAULT 'STANDARD_USER',
+    updated_by VARCHAR(255),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.secret_vault, public.runtime_config, public.model_registry, public.prompt_policies TO omnis_app_rw;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO omnis_app_rw, omnis_sync_repl;
 

@@ -2,6 +2,9 @@ package com.example.api
 
 import android.util.Log
 import com.example.BuildConfig
+import com.example.auth.OmnisAuthService
+import com.example.auth.UserRole
+import com.example.config.DynamicRuntimeConfigManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,21 +24,21 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /**
- * Diagnostický stav a výsledky ověření GEMINI_API_KEY
+ * Diagnostický stav serverového trezoru a LLM proxy brány (Zero-Secret režim).
  */
 enum class GeminiKeyStatus {
-    VALID_ACTIVE,           // HTTP 200 OK, kvóta a klíč aktivní
+    VALID_ACTIVE,           // HTTP 200 OK, proxy i serverový trezor aktivní
     CREDITS_DEPLETED_402,   // HTTP 402 Payment Required - vyčerpán kredit
     RATE_LIMITED_429,       // HTTP 429 Too Many Requests - překročen limit
-    INVALID_KEY_400_403,    // HTTP 400/403 - neplatný klíč nebo nepovolené API
-    SERVER_ERROR_5XX,       // HTTP 500+ - výpadek serverů Google
+    INVALID_KEY_400_403,    // HTTP 400/403 - neplatný klíč na serveru nebo nepovolený přístup
+    SERVER_ERROR_5XX,       // HTTP 500+ - chyba backendu nebo providera
     NETWORK_ERROR,          // IOException / timeout / bez připojení k síti
-    NOT_CONFIGURED          // Klíč je prázdný nebo placeholder
+    NOT_CONFIGURED          // Chybí přihlášení nebo aktivní serverový slot
 }
 
 data class KeyFormatValidationResult(
     val slot: Int = 1,
-    val slotName: String = "Slot 1 (GEMINI_API_KEY)",
+    val slotName: String = "Server Vault Slot 1",
     val isPresent: Boolean,
     val isPlaceholder: Boolean,
     val hasValidPrefix: Boolean,
@@ -50,9 +53,9 @@ data class KeyFormatValidationResult(
 )
 
 enum class WarningLevel {
-    OK,         // Klíč přítomen a formát odpovídá standardnímu formátu AIzaSy... (39 znaků)
-    WARNING,    // Klíč přítomen, ale odchylka v délce nebo prefixu
-    CRITICAL    // Klíč chybí nebo je výchozí placeholder z BuildConfig
+    OK,         // Klíč nebo serverový slot aktivní a v pořádku
+    WARNING,    // Odchylka ve formátu vstupu nebo neúplný stav
+    CRITICAL    // Chybějící klíč, placeholder nebo nepřihlášená relace
 }
 
 data class KeyChecklistItem(
@@ -94,7 +97,6 @@ data class GeminiDiagnosticReport(
 
 object GeminiDiagnosticService {
     private const val TAG = "GeminiDiagnosticService"
-    private const val PROBE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 
     private val _pingLogs = MutableStateFlow<List<GeminiPingLogEntry>>(emptyList())
     val pingLogs: StateFlow<List<GeminiPingLogEntry>> = _pingLogs.asStateFlow()
@@ -117,54 +119,43 @@ object GeminiDiagnosticService {
     private fun addLog(entry: GeminiPingLogEntry) {
         val current = _pingLogs.value.toMutableList()
         current.add(0, entry)
-        if (current.size > 50) {
-            _pingLogs.value = current.take(50)
-        } else {
-            _pingLogs.value = current
-        }
+        _pingLogs.value = if (current.size > 50) current.take(50) else current
     }
 
     /**
-     * Spustí diagnostický test runtime injekce GEMINI_API_KEY a provede online ping test
-     * napříč všemi klíči ve fondu.
+     * Ověří dostupnost backendové AI proxy (/api/v1/inference/cascade/status) a stav serverového trezoru.
+     * V Zero-Secret architektuře se v APK nikdy nepoužívají přímé klíče.
      */
     suspend fun diagnoseApiKey(customKey: String? = null): GeminiDiagnosticReport = withContext(Dispatchers.IO) {
-        val allEntries = OmnisGeminiClient.KeyPool.getAllEntries()
-        val apiKey = (customKey ?: allEntries.firstOrNull()?.key ?: (com.example.data.DatabaseConfig.getBuildConfigValue("GEMINI_API_KEY") ?: "")).trim()
-        val isPlaceholder = apiKey == "MY_GEMINI_API_KEY" || apiKey.equals("YOUR_API_KEY_HERE", ignoreCase = true) || apiKey == "YOUR_GEMINI_API_KEY"
-        val isConfigured = apiKey.isNotBlank() && !isPlaceholder
+        val session = OmnisAuthService.currentSession.value
+        val token = session?.token?.takeIf { it.isNotBlank() }
 
-        val masked = maskApiKey(apiKey)
-
-        if (!isConfigured) {
+        if (token == null) {
             val report = GeminiDiagnosticReport(
                 isConfigured = false,
-                isPlaceholder = isPlaceholder,
-                maskedKey = masked,
-                keyLength = apiKey.length,
+                isPlaceholder = false,
+                maskedKey = "[VYŽADOVÁNO PŘIHLÁŠENÍ]",
+                keyLength = 0,
                 status = GeminiKeyStatus.NOT_CONFIGURED,
-                httpCode = null,
+                httpCode = 401,
                 latencyMs = 0L,
-                statusTitle = if (isPlaceholder) "PLACEHOLDER DETEKOVÁN" else "KLÍČ NENÍ INJEKTOVÁN",
-                statusDescription = if (isPlaceholder)
-                    "BuildConfig obsahuje výchozí zástupný text 'YOUR_GEMINI_API_KEY'."
-                else
-                    "V proměnné BuildConfig.GEMINI_API_KEY je prázdná hodnota.",
-                quotaState = "Není k dispozici (offline záložní režim)",
+                statusTitle = "VYŽADOVÁNO PŘIHLÁŠENÍ K BACKENDU",
+                statusDescription = "V Zero-Secret režimu jsou API klíče i modely dostupné až po ověření JWT relace na OMNIS backendu.",
+                quotaState = "Uzamčeno před přihlášením",
                 discoveredModels = emptyList(),
-                recommendation = "Zadejte klíče GEMINI_API_KEY (Slot 1), GEMINI_API_KEY_2 (Slot 2) a GEMINI_API_KEY_3 (Slot 3) v konfiguraci (.env) nebo ručně v nastavení.",
+                recommendation = "Přihlaste se do OMNIS účtu. Administrátoři následně spravují klíče v Serverovém Trezoru.",
                 rawResponseSnippet = null,
                 keySlot = 1,
-                totalActiveKeysInPool = allEntries.size
+                totalActiveKeysInPool = 0
             )
             _latestReport.value = report
             addLog(
                 GeminiPingLogEntry(
-                    targetEndpoint = "BuildConfig.GEMINI_API_KEY",
-                    httpCode = null,
+                    targetEndpoint = "GET /api/v1/inference/cascade/status",
+                    httpCode = 401,
                     latencyMs = 0L,
                     status = GeminiKeyStatus.NOT_CONFIGURED,
-                    statusBadge = "NENÍ NASTAVEN",
+                    statusBadge = "AUTH REQUIRED",
                     details = report.statusDescription,
                     payloadSnippet = null
                 )
@@ -172,191 +163,204 @@ object GeminiDiagnosticService {
             return@withContext report
         }
 
+        if (session.role == UserRole.ADMIN_OPERATOR) {
+            DynamicRuntimeConfigManager.fetchAdminVaultKeys(token)
+        }
+        val boot = DynamicRuntimeConfigManager.bootstrapConfig.value
+            ?: DynamicRuntimeConfigManager.hydrateAfterLogin(token)
+        val vaultEntries = boot?.adminVaultSummary.orEmpty()
+        val activeVaultCount = vaultEntries.count { it.isActive }
+        val models = boot?.models?.map { it.modelId }.orEmpty()
+        val maskedSummary = vaultEntries.firstOrNull { it.isActive }?.maskedPreview ?: "[SERVER-VAULT]"
+
+        val statusUrl = "${DynamicRuntimeConfigManager.backendBaseUrl()}/api/v1/inference/cascade/status"
         val startTime = System.currentTimeMillis()
         try {
             val request = Request.Builder()
-                .url(PROBE_URL)
-                .header("x-goog-api-key", apiKey)
+                .url(statusUrl)
+                .header("Authorization", "Bearer $token")
                 .get()
                 .build()
 
             httpClient.newCall(request).execute().use { response ->
                 val latency = System.currentTimeMillis() - startTime
                 val code = response.code
-                val bodyStr = sanitizeDiagnosticText(response.body?.string().orEmpty(), apiKey)
+                val bodyStr = sanitizeDiagnosticText(response.body?.string().orEmpty(), customKey.orEmpty())
 
-                val report = parseProbeResponse(code, bodyStr, masked, apiKey.length, latency).copy(
-                    totalActiveKeysInPool = allEntries.size
-                )
+                val report = if (code == 200) {
+                    val primarySnippet = bodyStr.take(180).ifBlank { "Backend Cascade Active" }
+                    GeminiDiagnosticReport(
+                        isConfigured = true,
+                        isPlaceholder = false,
+                        maskedKey = maskedSummary,
+                        keyLength = 0,
+                        status = GeminiKeyStatus.VALID_ACTIVE,
+                        httpCode = 200,
+                        latencyMs = latency,
+                        statusTitle = "BACKEND PROXY & SERVER VAULT AKTIVNÍ (200 OK)",
+                        statusDescription = "Zero-Secret spojení ověřeno. Modely na serveru: ${models.size}, aktivní sloty trezoru: $activeVaultCount.",
+                        quotaState = "Řízeno rolí (${session.role.name}) | ${boot?.quotas?.dailyRequests ?: 120} req/den",
+                        discoveredModels = models.take(6),
+                        recommendation = "Veškerá AI volání jsou bezpečně směrována přes šifrovaný PostgreSQL Server Vault.",
+                        rawResponseSnippet = primarySnippet,
+                        totalActiveKeysInPool = activeVaultCount
+                    )
+                } else {
+                    parseProbeResponse(code, bodyStr, maskedSummary, 0, latency).copy(
+                        discoveredModels = models.take(6),
+                        totalActiveKeysInPool = activeVaultCount
+                    )
+                }
                 _latestReport.value = report
 
                 addLog(
                     GeminiPingLogEntry(
-                        targetEndpoint = "GET /v1beta/models",
+                        targetEndpoint = "GET /api/v1/inference/cascade/status",
                         httpCode = code,
                         latencyMs = latency,
                         status = report.status,
                         statusBadge = if (code == 200) "200 OK" else "HTTP $code",
-                        details = "${report.statusTitle} - ${report.statusDescription} [Aktivních klíčů: ${allEntries.size}]",
+                        details = "${report.statusTitle} | Aktivních slotů: $activeVaultCount | Modely: ${models.size}",
                         payloadSnippet = report.rawResponseSnippet
                     )
                 )
-
                 report
             }
         } catch (e: IOException) {
             val latency = System.currentTimeMillis() - startTime
-            if (BuildConfig.DEBUG) {
-                Log.e(TAG, "Diagnostic network failure", e)
-            } else {
-                Log.e(TAG, "Diagnostic network failure: ${e.javaClass.simpleName}")
-            }
-            val safeMsg = sanitizeDiagnosticText(e.message, apiKey)
-            val safeLocalized = sanitizeDiagnosticText(e.localizedMessage, apiKey)
+            Log.e(TAG, "Backend diagnostic network failure: ${e.javaClass.simpleName}")
+            val safeMsg = sanitizeDiagnosticText(e.message, "")
             val report = GeminiDiagnosticReport(
                 isConfigured = true,
                 isPlaceholder = false,
-                maskedKey = masked,
-                keyLength = apiKey.length,
+                maskedKey = maskedSummary,
+                keyLength = 0,
                 status = GeminiKeyStatus.NETWORK_ERROR,
                 httpCode = null,
                 latencyMs = latency,
-                statusTitle = "CHYBA PŘIPOJENÍ K SÍTI",
-                statusDescription = "Mobilní zařízení se nemohlo spojit se servery Google (${safeMsg.ifBlank { "Timeout" }}).",
-                quotaState = "Neznámý (Zařízení je offline)",
-                discoveredModels = emptyList(),
-                recommendation = "Zkontrolujte Wi-Fi nebo mobilní data na zařízení. Aplikace bezpečně pokračuje v lokálním 8D režimu.",
-                rawResponseSnippet = safeLocalized,
-                totalActiveKeysInPool = allEntries.size
+                statusTitle = "BACKEND NEDOSTUPNÝ",
+                statusDescription = "Nepodařilo se spojit s OMNIS backendem (${safeMsg.ifBlank { "Timeout" }}).",
+                quotaState = "Offline / nedostupný server",
+                discoveredModels = models.take(6),
+                recommendation = "Ověřte internetové připojení a dostupnost OMNIS backendu (online-only režim).",
+                rawResponseSnippet = safeMsg,
+                totalActiveKeysInPool = activeVaultCount
             )
             _latestReport.value = report
-
             addLog(
                 GeminiPingLogEntry(
-                    targetEndpoint = "GET /v1beta/models",
+                    targetEndpoint = "GET /api/v1/inference/cascade/status",
                     httpCode = null,
                     latencyMs = latency,
                     status = GeminiKeyStatus.NETWORK_ERROR,
                     statusBadge = "OFFLINE",
-                    details = "Chyba sítě: ${safeMsg.ifBlank { "Timeout" }}",
-                    payloadSnippet = safeLocalized
+                    details = report.statusDescription,
+                    payloadSnippet = safeMsg
                 )
             )
-
             report
         } catch (e: Exception) {
             val latency = System.currentTimeMillis() - startTime
-            if (BuildConfig.DEBUG) {
-                Log.e(TAG, "Unexpected diagnostic error", e)
-            } else {
-                Log.e(TAG, "Unexpected diagnostic error: ${e.javaClass.simpleName}")
-            }
-            val safeMsg = sanitizeDiagnosticText(e.message, apiKey)
-            val safeSummary = sanitizeDiagnosticText(e.javaClass.simpleName, apiKey)
+            val safeMsg = sanitizeDiagnosticText(e.message, "")
             val report = GeminiDiagnosticReport(
                 isConfigured = true,
                 isPlaceholder = false,
-                maskedKey = masked,
-                keyLength = apiKey.length,
+                maskedKey = maskedSummary,
+                keyLength = 0,
                 status = GeminiKeyStatus.NETWORK_ERROR,
                 httpCode = null,
                 latencyMs = latency,
-                statusTitle = "NEOČEKÁVANÁ CHYBA DIAGNOSTIKY",
-                statusDescription = safeMsg.ifBlank { "Neznámá výjimka" },
+                statusTitle = "CHYBA DIAGNOSTIKY BACKENDU",
+                statusDescription = safeMsg.ifBlank { e.javaClass.simpleName },
                 quotaState = "Chyba",
                 discoveredModels = emptyList(),
-                recommendation = "Restartujte diagnostický modul nebo zkontrolujte systémové logy.",
-                rawResponseSnippet = safeSummary,
-                totalActiveKeysInPool = allEntries.size
+                recommendation = "Zkontrolujte logy backendu a stav relace.",
+                rawResponseSnippet = e.javaClass.simpleName,
+                totalActiveKeysInPool = activeVaultCount
             )
             _latestReport.value = report
-
             addLog(
                 GeminiPingLogEntry(
-                    targetEndpoint = "GET /v1beta/models",
+                    targetEndpoint = "GET /api/v1/inference/cascade/status",
                     httpCode = null,
                     latencyMs = latency,
                     status = GeminiKeyStatus.NETWORK_ERROR,
                     statusBadge = "ERROR",
-                    details = safeMsg.ifBlank { "Neznámá chyba" },
-                    payloadSnippet = safeSummary
+                    details = report.statusDescription,
+                    payloadSnippet = e.javaClass.simpleName
                 )
             )
-
             report
         }
     }
 
     /**
-     * Provede cílený ping na konkrétní model Gemini (např. gemini-3.5-flash) přes aktivní klíč z fondu.
+     * Provede autentizovaný ping přes backendovou kaskádu `/api/v1/inference/cascade`.
      */
     suspend fun pingPrimaryModel(model: String = "gemini-3.5-flash"): GeminiPingLogEntry = withContext(Dispatchers.IO) {
-        val allEntries = OmnisGeminiClient.KeyPool.getAllEntries()
-        val apiKey = (allEntries.firstOrNull()?.key ?: (com.example.data.DatabaseConfig.getBuildConfigValue("GEMINI_API_KEY") ?: "")).trim()
-        if (apiKey.isBlank() || apiKey == "MY_GEMINI_API_KEY" || apiKey == "YOUR_GEMINI_API_KEY") {
+        val token = OmnisAuthService.currentSession.value?.token?.takeIf { it.isNotBlank() }
+        val cascadeUrl = DynamicRuntimeConfigManager.endpoint("cascade", "/api/v1/inference/cascade")
+        val safeModel = model.trim().takeIf { it.matches(Regex("^[a-zA-Z0-9._-]+$")) } ?: "gemini-3.5-flash"
+
+        if (token == null) {
             val entry = GeminiPingLogEntry(
-                targetEndpoint = "POST /v1beta/models/$model:generateContent",
-                httpCode = null,
+                targetEndpoint = "POST /api/v1/inference/cascade",
+                httpCode = 401,
                 latencyMs = 0L,
                 status = GeminiKeyStatus.NOT_CONFIGURED,
-                statusBadge = "CHYBÍ KLÍČ",
-                details = "Test přeskočen - GEMINI_API_KEY není injektován v BuildConfig ani ve fondu.",
+                statusBadge = "AUTH REQUIRED",
+                details = "Ping přeskočen – uživatel není přihlášen k OMNIS backendu.",
                 payloadSnippet = null
             )
             addLog(entry)
             return@withContext entry
         }
 
-        val safeModel = model.trim().takeIf { it.matches(Regex("^[a-zA-Z0-9._-]+$")) } ?: "gemini-3.5-flash"
         val startTime = System.currentTimeMillis()
         try {
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/$safeModel:generateContent"
             val jsonPayload = JSONObject().apply {
-                put("contents", JSONArray().apply {
+                put("prompt", "ping")
+                put("preferred_model", safeModel)
+                put("messages", JSONArray().apply {
                     put(JSONObject().apply {
-                        put("parts", JSONArray().apply {
-                            put(JSONObject().apply { put("text", "ping") })
-                        })
+                        put("role", "user")
+                        put("content", "ping")
                     })
-                })
-                put("generationConfig", JSONObject().apply {
-                    put("maxOutputTokens", 5)
-                    put("temperature", 0.1)
                 })
             }
 
             val body = jsonPayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
             val request = Request.Builder()
-                .url(url)
-                .header("x-goog-api-key", apiKey)
+                .url(cascadeUrl)
+                .header("Authorization", "Bearer $token")
                 .post(body)
                 .build()
 
             httpClient.newCall(request).execute().use { response ->
                 val latency = System.currentTimeMillis() - startTime
                 val code = response.code
-                val bodyStr = sanitizeDiagnosticText(response.body?.string().orEmpty(), apiKey)
+                val bodyStr = sanitizeDiagnosticText(response.body?.string().orEmpty(), "")
 
                 val status = when (code) {
                     200 -> GeminiKeyStatus.VALID_ACTIVE
                     402 -> GeminiKeyStatus.CREDITS_DEPLETED_402
                     429 -> GeminiKeyStatus.RATE_LIMITED_429
-                    400, 403 -> GeminiKeyStatus.INVALID_KEY_400_403
+                    400, 401, 403 -> GeminiKeyStatus.INVALID_KEY_400_403
                     else -> if (code >= 500) GeminiKeyStatus.SERVER_ERROR_5XX else GeminiKeyStatus.INVALID_KEY_400_403
                 }
 
                 val snippet = extractErrorMessage(bodyStr)
                 val entry = GeminiPingLogEntry(
-                    targetEndpoint = "POST /v1beta/models/$safeModel:generateContent",
+                    targetEndpoint = "POST /api/v1/inference/cascade ($safeModel)",
                     httpCode = code,
                     latencyMs = latency,
                     status = status,
                     statusBadge = if (code == 200) "200 OK (${latency}ms)" else "HTTP $code (${latency}ms)",
                     details = when (code) {
-                        200 -> "Úspěšný ping na $safeModel. Klíčový fond aktivní (${allEntries.size} klíčů)."
-                        402 -> "HTTP 402 - Vyčerpán předplacený kredit (Prepayment credits depleted)."
-                        429 -> "HTTP 429 - Překročen limit požadavků (Rate Limit)."
-                        else -> "Server vrátil HTTP $code: $snippet"
+                        200 -> "Úspěšný backend proxy ping přes Server Vault (model $safeModel)."
+                        402 -> "HTTP 402 - Vyčerpán kredit providera na serveru."
+                        429 -> "HTTP 429 - Rate Limit kaskády na serveru."
+                        else -> "Backend vrátil HTTP $code: $snippet"
                     },
                     payloadSnippet = snippet
                 )
@@ -365,16 +369,15 @@ object GeminiDiagnosticService {
             }
         } catch (e: Exception) {
             val latency = System.currentTimeMillis() - startTime
-            val safeMsg = sanitizeDiagnosticText(e.message, apiKey)
-            val safeLocalized = sanitizeDiagnosticText(e.localizedMessage, apiKey)
+            val safeMsg = sanitizeDiagnosticText(e.message, "")
             val entry = GeminiPingLogEntry(
-                targetEndpoint = "POST /v1beta/models/$safeModel:generateContent",
+                targetEndpoint = "POST /api/v1/inference/cascade ($safeModel)",
                 httpCode = null,
                 latencyMs = latency,
                 status = GeminiKeyStatus.NETWORK_ERROR,
                 statusBadge = "TIMEOUT",
-                details = "Chyba spojení s modelem $safeModel: ${safeMsg.ifBlank { e.javaClass.simpleName }}",
-                payloadSnippet = safeLocalized
+                details = "Chyba spojení s backendem: ${safeMsg.ifBlank { e.javaClass.simpleName }}",
+                payloadSnippet = safeMsg
             )
             addLog(entry)
             entry
@@ -436,7 +439,7 @@ object GeminiDiagnosticService {
                     statusDescription = "Klíč je syntakticky platný a injektován, ale připojený účet vyčerpal předplacené kredity.",
                     quotaState = "0 kreditů (Vyčerpáno / Pozastaveno)",
                     discoveredModels = emptyList(),
-                    recommendation = "Doplňte kredit u poskytovatele API nebo přidejte náhradní klíč (Slot 2/3).",
+                    recommendation = "Doplňte kredit u poskytovatele API nebo přidejte náhradní klíč v Serverovém Trezoru.",
                     rawResponseSnippet = extractErrorMessage(bodyStr)
                 )
             }
@@ -453,7 +456,7 @@ object GeminiDiagnosticService {
                     statusDescription = "Byl dočasně vyčerpán limit požadavků za minutu/den (RPM/RPD kvóta).",
                     quotaState = "Dočasně pozastaveno (Rate Limit)",
                     discoveredModels = emptyList(),
-                    recommendation = "Systém automaticky rotuje na další klíč ze slotu 2 nebo 3.",
+                    recommendation = "Backend automaticky rotuje na další klíč ze serverového trezoru.",
                     rawResponseSnippet = extractErrorMessage(bodyStr)
                 )
             }
@@ -467,10 +470,10 @@ object GeminiDiagnosticService {
                     httpCode = code,
                     latencyMs = latencyMs,
                     statusTitle = "NEPLATNÝ KLÍČ NEBO CHYBĚJÍCÍ OPRÁVNĚNÍ (HTTP $code)",
-                    statusDescription = "Google odmítl klíč jako neplatný nebo pro něj není aktivováno Generative Language API.",
+                    statusDescription = "Provider odmítl klíč jako neplatný nebo chybí oprávnění.",
                     quotaState = "Neautorizováno",
                     discoveredModels = emptyList(),
-                    recommendation = "Zkontrolujte správnost klíče v konfiguraci (.env) nebo v nastavení aplikace.",
+                    recommendation = "Zkontrolujte a rotujte příslušný klíč v Admin Server Vaultu.",
                     rawResponseSnippet = extractErrorMessage(bodyStr)
                 )
             }
@@ -483,11 +486,11 @@ object GeminiDiagnosticService {
                     status = if (code >= 500) GeminiKeyStatus.SERVER_ERROR_5XX else GeminiKeyStatus.INVALID_KEY_400_403,
                     httpCode = code,
                     latencyMs = latencyMs,
-                    statusTitle = "CHYBA SLUŽBY GOOGLE (HTTP $code)",
+                    statusTitle = "CHYBA SLUŽBY (HTTP $code)",
                     statusDescription = "Server vrátil neočekávaný kód: HTTP $code.",
                     quotaState = "Neznámý stav",
                     discoveredModels = emptyList(),
-                    recommendation = "Zkontrolujte dostupnost Gemini API nebo síťové připojení.",
+                    recommendation = "Zkontrolujte dostupnost backendu a stav serverového trezoru.",
                     rawResponseSnippet = extractErrorMessage(bodyStr)
                 )
             }
@@ -518,9 +521,9 @@ object GeminiDiagnosticService {
             KeyChecklistItem(
                 title = "Existence v konfiguraci",
                 isPassed = isPresent && !isPlaceholder,
-                detail = if (!isPresent) "Klíč nebyl nalezen (prázdná hodnota)."
+                detail = if (!isPresent) "Klíč nebyl zadán (prázdná hodnota)."
                 else if (isPlaceholder) "Obsahuje výchozí placeholder '$key'."
-                else "Hodnota pro $slotName nalezena."
+                else "Hodnota pro $slotName připravena k šifrovanému uložení."
             ),
             KeyChecklistItem(
                 title = "Standardní prefix Gemini API ('AIzaSy')",
@@ -549,16 +552,16 @@ object GeminiDiagnosticService {
 
         val (title, msg) = when (level) {
             WarningLevel.CRITICAL -> Pair(
-                "⚠️ $slotName NENÍ INJEKTOVÁN",
-                "V tomto slotu není platný klíč. Zadejte jej v konfiguraci (.env) nebo v nastavení níže."
+                "⚠️ $slotName PRÁZDNÝ / PLACEHOLDER",
+                "Zadejte platný API klíč pro šifrované uložení v PostgreSQL Server Vaultu."
             )
             WarningLevel.WARNING -> Pair(
                 "⚠️ NESTANDARDNÍ FORMÁT PRO $slotName",
-                "Klíč byl detekován, ale jeho formát se liší od standardu (39 znaků s prefixem 'AIzaSy')."
+                "Formát se liší od standardu Gemini (39 znaků s 'AIzaSy'). Pro Groq/OpenRouter může být v pořádku."
             )
             WarningLevel.OK -> Pair(
-                "✅ $slotName ÚSPĚŠNĚ INJEKTOVÁN",
-                "Klíč byl korektně vložen a splňuje standardní formát Gemini API."
+                "✅ $slotName FORMÁT V POŘÁDKU",
+                "Klíč splňuje standardní formát a může být bezpečně uložen na backend."
             )
         }
 
@@ -579,27 +582,56 @@ object GeminiDiagnosticService {
         )
     }
 
+    /**
+     * Vrací přehled serverových slotů ze Server Vaultu (bez čtení klientských BuildConfig tajemství).
+     */
     fun validateAllKeysFormat(): List<KeyFormatValidationResult> {
-        val entries = OmnisGeminiClient.KeyPool.getAllEntries()
-        val key1 = entries.find { it.slotNumber == 1 }?.key ?: (com.example.data.DatabaseConfig.getBuildConfigValue("GEMINI_API_KEY") ?: "")
-        val key2 = entries.find { it.slotNumber == 2 }?.key ?: try {
-            val clazz = Class.forName("com.example.BuildConfig")
-            clazz.getField("GEMINI_API_KEY_2").get(null) as? String ?: ""
-        } catch (_: Exception) { "" }
-        val key3 = entries.find { it.slotNumber == 3 }?.key ?: try {
-            val clazz = Class.forName("com.example.BuildConfig")
-            clazz.getField("GEMINI_API_KEY_3").get(null) as? String ?: ""
-        } catch (_: Exception) { "" }
+        val summary = DynamicRuntimeConfigManager.bootstrapConfig.value?.adminVaultSummary.orEmpty()
+        if (summary.isEmpty()) {
+            val isLoggedIn = OmnisAuthService.currentSession.value?.token?.isNotBlank() == true
+            val statusLabel = if (isLoggedIn) "[ŘÍZENO NA SERVERU]" else "[VYŽADOVÁNO PŘIHLÁŠENÍ]"
+            val lvl = if (isLoggedIn) WarningLevel.OK else WarningLevel.WARNING
+            return listOf(
+                KeyFormatValidationResult(
+                    slot = 1,
+                    slotName = "Server Vault (Zero-Secret)",
+                    isPresent = isLoggedIn,
+                    isPlaceholder = false,
+                    hasValidPrefix = true,
+                    hasStandardLength = true,
+                    length = 0,
+                    maskedKey = statusLabel,
+                    isValidFormat = isLoggedIn,
+                    warningLevel = lvl,
+                    warningTitle = if (isLoggedIn) "Zero-Secret Server Proxy Aktivní" else "Nepřihlášená relace",
+                    warningMessage = "API klíče jsou šifrovány výhradně na OMNIS backendu v PostgreSQL.",
+                    checklistItems = emptyList()
+                )
+            )
+        }
 
-        return listOf(
-            validateSingleKeyFormat(1, "Slot 1 (GEMINI_API_KEY)", key1),
-            validateSingleKeyFormat(2, "Slot 2 (GEMINI_API_KEY_2)", key2),
-            validateSingleKeyFormat(3, "Slot 3 (GEMINI_API_KEY_3)", key3)
-        )
+        return summary.mapIndexed { idx, item ->
+            val ok = item.isActive && !item.status.equals("DISABLED", ignoreCase = true)
+            KeyFormatValidationResult(
+                slot = idx + 1,
+                slotName = "${item.slotName} (${item.provider.uppercase()})",
+                isPresent = true,
+                isPlaceholder = false,
+                hasValidPrefix = true,
+                hasStandardLength = true,
+                length = 0,
+                maskedKey = item.maskedPreview,
+                isValidFormat = ok,
+                warningLevel = if (ok) WarningLevel.OK else WarningLevel.WARNING,
+                warningTitle = if (ok) "✅ ${item.slotName} AKTIVNÍ" else "⚠️ ${item.slotName} (${item.status})",
+                warningMessage = item.lastError ?: "Šifrováno v Serverovém Trezoru (úspěšných: ${item.successCount}, chyb: ${item.failCount})",
+                checklistItems = emptyList()
+            )
+        }
     }
 
-    fun validateBuildConfigKeyFormat(rawKey: String = com.example.data.DatabaseConfig.getBuildConfigValue("GEMINI_API_KEY") ?: ""): KeyFormatValidationResult {
-        return validateSingleKeyFormat(1, "GEMINI_API_KEY (Slot 1)", rawKey)
+    fun validateBuildConfigKeyFormat(rawKey: String = ""): KeyFormatValidationResult {
+        return validateSingleKeyFormat(1, "Server Vault Input (Slot 1)", rawKey)
     }
 
     private fun sanitizeDiagnosticText(raw: String?, apiKey: String): String {
@@ -616,7 +648,7 @@ object GeminiDiagnosticService {
             val root = JSONObject(jsonBody)
             val errObj = root.optJSONObject("error")
             sanitizeDiagnosticText(errObj?.optString("message") ?: jsonBody.take(200), "")
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             sanitizeDiagnosticText(jsonBody.take(200), "")
         }
     }

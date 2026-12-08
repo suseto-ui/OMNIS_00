@@ -45,6 +45,8 @@ class OmnisViewModel @JvmOverloads constructor(
 
 
 
+    val dynamicConfig = com.example.config.DynamicRuntimeConfigManager.bootstrapConfig
+
     fun checkCloudConnection() {
         viewModelScope.launch {
             com.example.data.sync.OmnisApiGatewayClient.pingGateway()
@@ -57,8 +59,26 @@ class OmnisViewModel @JvmOverloads constructor(
 
     fun onUserLoggedIn() {
         loadUserProfile()
+        hydrateDynamicConfig()
         checkCloudConnection()
         syncWithCloudRun()
+    }
+
+    fun hydrateDynamicConfig() {
+        val session = com.example.auth.OmnisAuthService.currentSession.value ?: return
+        viewModelScope.launch {
+            val boot = com.example.config.DynamicRuntimeConfigManager.hydrateAfterLogin(session.token)
+            if (boot != null) {
+                isEcoModeEnabled.value = boot.preferences.ecoMode
+                OmnisGeminiClient.setEcoModeEnabled(boot.preferences.ecoMode)
+                val targetLang = if (boot.preferences.language.equals("EN", ignoreCase = true)) {
+                    com.example.ui.localization.AppLanguage.EN
+                } else {
+                    com.example.ui.localization.AppLanguage.CS
+                }
+                com.example.ui.localization.AppLocaleManager.setLanguage(getApplication(), targetLang)
+            }
+        }
     }
 
     fun syncWithCloudRun() {
@@ -88,6 +108,7 @@ class OmnisViewModel @JvmOverloads constructor(
 
     fun logout() {
         com.example.auth.OmnisAuthService.logout(getApplication())
+        com.example.config.DynamicRuntimeConfigManager.clearOnLogout()
         _userProfile.value = null
     }
 
@@ -154,11 +175,18 @@ class OmnisViewModel @JvmOverloads constructor(
     }
 
     fun toggleUserExperienceMode() {
-        userExperienceMode.value = if (userExperienceMode.value == UserExperienceMode.STANDARD) UserExperienceMode.EXPERT else UserExperienceMode.STANDARD
+        val next = if (userExperienceMode.value == UserExperienceMode.STANDARD) UserExperienceMode.EXPERT else UserExperienceMode.STANDARD
+        userExperienceMode.value = next
+        viewModelScope.launch {
+            com.example.config.DynamicRuntimeConfigManager.syncUserPreferences(experienceMode = next.name)
+        }
     }
 
     fun setUserExperienceMode(mode: UserExperienceMode) {
         userExperienceMode.value = mode
+        viewModelScope.launch {
+            com.example.config.DynamicRuntimeConfigManager.syncUserPreferences(experienceMode = mode.name)
+        }
     }
 
     // Executive Override & System State
@@ -714,6 +742,9 @@ class OmnisViewModel @JvmOverloads constructor(
         com.example.auth.OmnisAuthService.init(application)
         com.example.ui.user.BadgeTriggerManager.init(application)
         loadUserProfile()
+        if (com.example.auth.OmnisAuthService.isAuthenticated.value) {
+            hydrateDynamicConfig()
+        }
         if (!com.example.data.DatabaseConfig.isTesting) {
             checkCloudConnection()
         }
@@ -931,10 +962,26 @@ class OmnisViewModel @JvmOverloads constructor(
     }
 
     fun synthesizeSelectedRecords(recordsOrIds: Any = emptyList<Any>()) {
-        comparisonResult.value = ComparisonResult(
-            comparisonText = "Syntetizovaná 8D analýza dokončena pro vybrané záznamy.",
-            harmonizedStrategy = "Harmonizovaná strategie aktivity O.M.N.I.S."
-        )
+        val currentRecords = records.value
+        val toCompare = when (recordsOrIds) {
+            is List<*> -> {
+                val typed = recordsOrIds.filterIsInstance<OmnisRecord>()
+                if (typed.size >= 2) typed else currentRecords.takeLast(2)
+            }
+            else -> currentRecords.takeLast(2)
+        }
+        if (toCompare.size < 2) {
+            comparisonResult.value = ComparisonResult(
+                comparisonText = "Pro srovnávací syntézu vyberte alespoň 2 záznamy.",
+                harmonizedStrategy = "Vyžadovány minimálně 2 záznamy."
+            )
+            return
+        }
+        viewModelScope.launch {
+            isComparing.value = true
+            comparisonResult.value = OmnisGeminiClient.synthesizeComparison(toCompare)
+            isComparing.value = false
+        }
     }
 
     fun clearComparison() {
@@ -1018,8 +1065,12 @@ class OmnisViewModel @JvmOverloads constructor(
     }
 
     fun toggleEcoMode() {
-        isEcoModeEnabled.value = !isEcoModeEnabled.value
-        OmnisGeminiClient.setEcoModeEnabled(isEcoModeEnabled.value)
+        val next = !isEcoModeEnabled.value
+        isEcoModeEnabled.value = next
+        OmnisGeminiClient.setEcoModeEnabled(next)
+        viewModelScope.launch {
+            com.example.config.DynamicRuntimeConfigManager.syncUserPreferences(ecoMode = next)
+        }
     }
 
     // Nexus

@@ -22,14 +22,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.api.*
+import com.example.auth.OmnisAuthService
+import com.example.auth.UserRole
+import com.example.config.DynamicRuntimeConfigManager
+import com.example.config.RemotePromptPolicySpec
+import com.example.config.VaultKeySummary
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
 
 /**
- * GeminiApiKeyDiagnosticCard:
- * Vizuální diagnostický a konfigurační monitor pro 3 rotující Gemini API klíče.
- * Umožňuje sledovat stav injekce z konfigurace aplikace (Slot 1, 2, 3), Round-Robin rotaci,
- * testovat ping a zadat/aktualizovat klíče přímo v mobilní aplikaci.
+ * Server Vault & Remote Config Console (Zero-Secret Thin Client).
+ * Nahrazuje původní lokální ukládání klíčů šifrovanou správou v PostgreSQL trezoru na backendu,
+ * živou rotací/testováním klíčů a správou dynamických feature flagů a systémových promptů.
  */
 @Composable
 fun GeminiApiKeyDiagnosticCard(
@@ -38,60 +42,97 @@ fun GeminiApiKeyDiagnosticCard(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     var isRunningPing by remember { mutableStateOf(false) }
-    var selectedModel by remember { mutableStateOf("gemini-3.5-flash") }
+    var isVaultLoading by remember { mutableStateOf(false) }
     var showFullLogs by remember { mutableStateOf(true) }
-    var showManualKeyEntry by remember { mutableStateOf(false) }
+    var showAddKeyForm by remember { mutableStateOf(false) }
+    var showFlagsAndPrompts by remember { mutableStateOf(false) }
 
-    // Init custom keys from preferences if available
-    LaunchedEffect(Unit) {
-        OmnisGeminiClient.KeyPool.initFromContext(context)
-    }
-
-    val activeKeyName by OmnisGeminiClient.activeKeyName.collectAsStateWithLifecycle()
+    val session by OmnisAuthService.currentSession.collectAsStateWithLifecycle()
+    val isAdmin = session?.role == UserRole.ADMIN_OPERATOR
+    val bootstrapConfig by DynamicRuntimeConfigManager.bootstrapConfig.collectAsStateWithLifecycle()
     val activeModel by OmnisGeminiClient.activeModel.collectAsStateWithLifecycle()
-    val rotationStats by OmnisGeminiClient.rotationStats.collectAsStateWithLifecycle()
-    val keyPoolLog by OmnisGeminiClient.keyPoolLog.collectAsStateWithLifecycle()
     val lastOnlineError by OmnisGeminiClient.lastOnlineError.collectAsStateWithLifecycle()
-
-    val keyValidations = remember(activeKeyName) { GeminiDiagnosticService.validateAllKeysFormat() }
-    val primaryValidation = keyValidations.firstOrNull() ?: remember { GeminiDiagnosticService.validateBuildConfigKeyFormat() }
-
     val report by GeminiDiagnosticService.latestReport.collectAsStateWithLifecycle()
     val logs by GeminiDiagnosticService.pingLogs.collectAsStateWithLifecycle()
 
-    var inputKey1 by remember { mutableStateOf("") }
-    var inputKey2 by remember { mutableStateOf("") }
-    var inputKey3 by remember { mutableStateOf("") }
-    var saveFeedbackMsg by remember { mutableStateOf<String?>(null) }
+    val availableModels = remember(bootstrapConfig) {
+        bootstrapConfig?.models?.map { it.modelId }?.takeIf { it.isNotEmpty() }
+            ?: listOf("gemini-3.5-flash", "gemini-2.5-flash", "gemma4-local")
+    }
+    var selectedModel by remember(availableModels) { mutableStateOf(availableModels.first()) }
 
-    // Automatický start síťové diagnostiky
-    LaunchedEffect(Unit) {
-        if (report == null) {
+    var vaultKeys by remember { mutableStateOf<List<VaultKeySummary>>(emptyList()) }
+    var promptsList by remember { mutableStateOf<List<RemotePromptPolicySpec>>(emptyList()) }
+    var vaultStatusFeedback by remember { mutableStateOf<String?>(null) }
+
+    // Add / Rotate form fields
+    var slotNameInput by remember { mutableStateOf("GEMINI_KEY_1") }
+    var providerInput by remember { mutableStateOf("gemini") }
+    var rawKeyInput by remember { mutableStateOf("") }
+    var priorityInput by remember { mutableStateOf("10") }
+
+    // Prompt edit state
+    var selectedPromptKey by remember { mutableStateOf<String?>(null) }
+    var promptDraftText by remember { mutableStateOf("") }
+
+    fun refreshAdminConsole() {
+        coroutineScope.launch {
+            OmnisGeminiClient.KeyPool.initFromContext(context)
+            val token = OmnisAuthService.currentSession.value?.token
+            if (!token.isNullOrBlank()) {
+                isVaultLoading = true
+                DynamicRuntimeConfigManager.hydrateAfterLogin(token)
+                if (OmnisAuthService.currentSession.value?.role == UserRole.ADMIN_OPERATOR) {
+                    DynamicRuntimeConfigManager.fetchAdminVaultKeys(token)
+                        .onSuccess { vaultKeys = it }
+                        .onFailure { vaultStatusFeedback = "Chyba trezoru: ${it.message}" }
+                    DynamicRuntimeConfigManager.fetchAdminPrompts(token)
+                        .onSuccess { list ->
+                            promptsList = list
+                            if (selectedPromptKey == null && list.isNotEmpty()) {
+                                selectedPromptKey = list.first().policyKey
+                                promptDraftText = list.first().contentText
+                            }
+                        }
+                }
+                isVaultLoading = false
+            }
+        }
+    }
+
+    LaunchedEffect(session?.token, isAdmin) {
+        refreshAdminConsole()
+        if (report == null && session?.token != null) {
             isRunningPing = true
             GeminiDiagnosticService.diagnoseApiKey()
             isRunningPing = false
         }
     }
 
-    val warningColor by animateColorAsState(
-        targetValue = when (primaryValidation.warningLevel) {
-            WarningLevel.OK -> OmnisEmerald
-            WarningLevel.WARNING -> OmnisAmber
-            WarningLevel.CRITICAL -> if (OmnisGeminiClient.KeyPool.hasAnyKey()) OmnisEmerald else OmnisRed
+    val effectiveVaultList = remember(vaultKeys, bootstrapConfig) {
+        if (vaultKeys.isNotEmpty()) vaultKeys else bootstrapConfig?.adminVaultSummary.orEmpty()
+    }
+    val activeSlotsCount = effectiveVaultList.count { it.isActive }
+    val statusColor by animateColorAsState(
+        targetValue = when {
+            session == null -> OmnisAmber
+            report?.status == GeminiKeyStatus.VALID_ACTIVE || activeSlotsCount > 0 -> OmnisEmerald
+            report?.status == GeminiKeyStatus.NETWORK_ERROR -> OmnisRed
+            else -> OmnisCyan
         },
-        label = "warningColor"
+        label = "vaultStatusColor"
     )
 
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = OmnisPanelDark,
-        border = BorderStroke(1.dp, warningColor.copy(alpha = 0.8f)),
+        border = BorderStroke(1.dp, statusColor.copy(alpha = 0.8f)),
         modifier = modifier
             .fillMaxWidth()
             .testTag("gemini_api_key_diagnostic_card")
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
-            // 1. HLAVIČKA MODULU & CELKOVÝ STAV
+            // 1. HLAVIČKA ZERO-SECRET TREZORU
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -103,21 +144,21 @@ fun GeminiApiKeyDiagnosticCard(
                     modifier = Modifier.weight(1f, fill = false)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Sync,
+                        imageVector = Icons.Default.Security,
                         contentDescription = null,
-                        tint = warningColor,
+                        tint = statusColor,
                         modifier = Modifier.size(20.dp)
                     )
                     Column {
                         Text(
-                            text = "3-KLÍČOVÝ ROTUJÍCÍ FOND GEMINI API",
+                            text = "SERVER VAULT & REMOTE CONFIG (ZERO-SECRET)",
                             color = Color.White,
-                            fontSize = 12.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace
                         )
                         Text(
-                            text = "Aktivní Round-Robin & Failover pro telefon",
+                            text = "Klíče šifrovány v PostgreSQL 17 • Nulová tajemství v APK",
                             color = OmnisTextMuted,
                             fontSize = 9.sp,
                             fontFamily = FontFamily.Monospace
@@ -127,12 +168,14 @@ fun GeminiApiKeyDiagnosticCard(
 
                 Surface(
                     shape = RoundedCornerShape(4.dp),
-                    color = warningColor.copy(alpha = 0.15f),
-                    border = BorderStroke(1.dp, warningColor.copy(alpha = 0.5f))
+                    color = statusColor.copy(alpha = 0.15f),
+                    border = BorderStroke(1.dp, statusColor.copy(alpha = 0.5f))
                 ) {
                     Text(
-                        text = if (OmnisGeminiClient.KeyPool.hasAnyKey()) "3-KEY POOL: AKTIVNÍ" else "CHYBÍ KLÍČE",
-                        color = warningColor,
+                        text = if (session == null) "NEPŘIHLÁŠEN"
+                        else if (isAdmin) "VAULT: $activeSlotsCount AKTIVNÍ"
+                        else "PROXY: AKTIVNÍ",
+                        color = statusColor,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
@@ -143,69 +186,7 @@ fun GeminiApiKeyDiagnosticCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 2. STATUS PŘEHLED KLÍČŮ (SLOT 1, SLOT 2, SLOT 3)
-            Text(
-                text = "STATUS ROTUJÍCÍCH KLÍČŮ VE FONDU:",
-                color = OmnisCyan,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-
-            keyValidations.forEach { valItem ->
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = OmnisBgDark,
-                    border = BorderStroke(
-                        1.dp,
-                        if (valItem.isPresent && !valItem.isPlaceholder) OmnisEmerald.copy(alpha = 0.5f) else OmnisRed.copy(alpha = 0.3f)
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 2.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .padding(8.dp)
-                            .fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .background(
-                                        if (valItem.isPresent && !valItem.isPlaceholder) OmnisEmerald else OmnisRed,
-                                        CircleShape
-                                    )
-                            )
-                            Text(
-                                text = valItem.slotName,
-                                color = Color.White,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace
-                            )
-                        }
-
-                        Text(
-                            text = if (valItem.isPresent && !valItem.isPlaceholder) valItem.maskedKey else "[NENÍ NASTAVEN]",
-                            color = if (valItem.isPresent && !valItem.isPlaceholder) OmnisCyan else OmnisTextMuted,
-                            fontSize = 9.5.sp,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // AKTIVNÍ KLÍČ & MODEL
+            // 2. INFO PANEL AKTUÁLNÍ KASKÁDY A KVÓT
             Surface(
                 shape = RoundedCornerShape(6.dp),
                 color = OmnisViolet.copy(alpha = 0.12f),
@@ -214,14 +195,14 @@ fun GeminiApiKeyDiagnosticCard(
             ) {
                 Column(modifier = Modifier.padding(8.dp)) {
                     Text(
-                        text = "⚡ Aktuálně aktivní klíč: $activeKeyName",
+                        text = "⚡ Aktivní model proxy: $activeModel",
                         color = Color.White,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
                     )
                     Text(
-                        text = "🤖 Aktivní model: $activeModel | Režim: Round-Robin (Rotace při každém dotazu)",
+                        text = "📦 Vzdálených modelů: ${bootstrapConfig?.models?.size ?: 0} | Kvóta: ${bootstrapConfig?.quotas?.dailyRequests ?: 120} req/den | Role: ${session?.role?.name ?: "ANON"}",
                         color = OmnisTextMuted,
                         fontSize = 9.sp,
                         fontFamily = FontFamily.Monospace
@@ -238,117 +219,385 @@ fun GeminiApiKeyDiagnosticCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // TLAČÍTKO PRO RUČNÍ ZADÁNÍ / EDITACI KLÍČŮ V TELEFONU
-            OutlinedButton(
-                onClick = { showManualKeyEntry = !showManualKeyEntry },
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, OmnisCyan.copy(alpha = 0.6f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(
-                    imageVector = if (showManualKeyEntry) Icons.Default.ExpandLess else Icons.Default.Key,
-                    contentDescription = null,
-                    tint = OmnisCyan,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
+            if (!isAdmin) {
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = if (showManualKeyEntry) "SKRÝT RUČNÍ ZADÁNÍ KLÍČŮ" else "ZADAT / UPRAVIT 3 KLÍČE V TELEFONU",
-                    color = OmnisCyan,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold,
+                    text = "Správa šifrovaného trezoru API klíčů, feature flagů a systémových promptů je dostupná pouze pro roli ADMIN_OPERATOR.",
+                    color = OmnisTextMuted,
+                    fontSize = 9.5.sp,
                     fontFamily = FontFamily.Monospace
                 )
-            }
+            } else {
+                Spacer(modifier = Modifier.height(10.dp))
 
-            AnimatedVisibility(visible = showManualKeyEntry) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
+                // 3. SEZNAM SLOTŮ V POSTGRESQL TREZORU
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Zde můžete vložit své 3 Gemini API klíče (uloží se trvale do zařízení):",
-                        color = OmnisTextMuted,
-                        fontSize = 9.sp,
+                        text = "ŠIFROVANÉ KLÍČE V SERVEROVÉM TREZORU (${effectiveVaultList.size}):",
+                        color = OmnisCyan,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    OutlinedTextField(
-                        value = inputKey1,
-                        onValueChange = { inputKey1 = it },
-                        placeholder = { Text("Klíč 1 (např. AIzaSy...)", fontSize = 10.sp, color = OmnisTextMuted) },
-                        label = { Text("Slot 1 (GEMINI_API_KEY)", fontSize = 9.sp) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    OutlinedTextField(
-                        value = inputKey2,
-                        onValueChange = { inputKey2 = it },
-                        placeholder = { Text("Klíč 2 (např. AIzaSy...)", fontSize = 10.sp, color = OmnisTextMuted) },
-                        label = { Text("Slot 2 (GEMINI_API_KEY_2)", fontSize = 9.sp) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    OutlinedTextField(
-                        value = inputKey3,
-                        onValueChange = { inputKey3 = it },
-                        placeholder = { Text("Klíč 3 (např. AIzaSy...)", fontSize = 10.sp, color = OmnisTextMuted) },
-                        label = { Text("Slot 3 (GEMINI_API_KEY_3)", fontSize = 9.sp) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Button(
-                        onClick = {
-                            OmnisGeminiClient.KeyPool.saveCustomKeys(
-                                context,
-                                inputKey1.ifBlank { null },
-                                inputKey2.ifBlank { null },
-                                inputKey3.ifBlank { null }
-                            )
-                            saveFeedbackMsg = "✅ Všechny 3 klíče byly úspěšně uloženy a rotace byla aktualizována!"
-                            coroutineScope.launch {
-                                GeminiDiagnosticService.diagnoseApiKey()
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = OmnisEmerald),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
+                    TextButton(
+                        onClick = { refreshAdminConsole() },
+                        enabled = !isVaultLoading,
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "ULOŽIT A AKTIVOVAT ROTACI V TELEFONU",
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-
-                    saveFeedbackMsg?.let { feedback ->
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = feedback,
-                            color = OmnisEmerald,
+                            text = if (isVaultLoading) "NAČÍTÁM..." else "OBNOVIT",
+                            color = OmnisCyan,
                             fontSize = 9.5.sp,
                             fontFamily = FontFamily.Monospace
                         )
+                    }
+                }
+
+                if (effectiveVaultList.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = OmnisBgDark,
+                        border = BorderStroke(1.dp, OmnisBorderDark),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "V serverovém trezoru zatím nejsou žádné sloty. Přidejte klíč níže.",
+                            color = OmnisTextMuted,
+                            fontSize = 9.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        effectiveVaultList.forEach { slot ->
+                            VaultSlotRow(
+                                slot = slot,
+                                onToggleActive = {
+                                    coroutineScope.launch {
+                                        DynamicRuntimeConfigManager.toggleAdminVaultKey(slot.slotName, !slot.isActive)
+                                            .onSuccess {
+                                                vaultStatusFeedback = "Slot ${slot.slotName} -> ${if (!slot.isActive) "AKTIVNÍ" else "POZASTAVENO"}"
+                                                refreshAdminConsole()
+                                            }
+                                            .onFailure { vaultStatusFeedback = "Chyba přepnutí: ${it.message}" }
+                                    }
+                                },
+                                onTestKey = {
+                                    coroutineScope.launch {
+                                        vaultStatusFeedback = "Testuji ${slot.slotName} na backendu..."
+                                        DynamicRuntimeConfigManager.testAdminVaultKey(slot.slotName)
+                                            .onSuccess { (st, detail) ->
+                                                vaultStatusFeedback = "Test ${slot.slotName}: $st ($detail)"
+                                                refreshAdminConsole()
+                                            }
+                                            .onFailure { vaultStatusFeedback = "Test selhal: ${it.message}" }
+                                    }
+                                },
+                                onDeleteKey = {
+                                    coroutineScope.launch {
+                                        DynamicRuntimeConfigManager.deleteAdminVaultKey(slot.slotName)
+                                            .onSuccess {
+                                                vaultStatusFeedback = "Slot ${slot.slotName} odstraněn ze serverového trezoru."
+                                                refreshAdminConsole()
+                                            }
+                                            .onFailure { vaultStatusFeedback = "Smazání selhalo: ${it.message}" }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+
+                vaultStatusFeedback?.let { msg ->
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = msg,
+                        color = OmnisEmerald,
+                        fontSize = 9.5.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // 4. PŘIDÁNÍ / ROTACE KLÍČE NA SERVERU
+                OutlinedButton(
+                    onClick = { showAddKeyForm = !showAddKeyForm },
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, OmnisCyan.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("toggle_add_vault_key_button")
+                ) {
+                    Icon(
+                        imageVector = if (showAddKeyForm) Icons.Default.ExpandLess else Icons.Default.Key,
+                        contentDescription = null,
+                        tint = OmnisCyan,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (showAddKeyForm) "SKRÝT FORMULÁŘ TREZORU" else "PŘIDAT / ROTOVAT SERVEROVÝ KLÍČ",
+                        color = OmnisCyan,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+
+                AnimatedVisibility(visible = showAddKeyForm) {
+                    val liveValidation = remember(rawKeyInput, slotNameInput) {
+                        GeminiDiagnosticService.validateSingleKeyFormat(1, slotNameInput, rawKeyInput)
+                    }
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = slotNameInput,
+                            onValueChange = { slotNameInput = it },
+                            label = { Text("Název slotu (např. GEMINI_KEY_1)", fontSize = 9.5.sp) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            listOf("gemini", "groq", "openrouter", "gemma4").forEach { prov ->
+                                val selected = providerInput == prov
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { providerInput = prov },
+                                    label = { Text(prov.uppercase(), fontSize = 9.sp, fontFamily = FontFamily.Monospace) },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                )
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = rawKeyInput,
+                            onValueChange = { rawKeyInput = it },
+                            label = { Text("API klíč / Endpoint URL (odešle se do trezoru)", fontSize = 9.5.sp) },
+                            placeholder = { Text("AIzaSy... / gsk_... / sk-or-...", fontSize = 10.sp) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        if (rawKeyInput.isNotBlank() && providerInput == "gemini") {
+                            Text(
+                                text = "${liveValidation.warningTitle} (${liveValidation.maskedKey})",
+                                color = when (liveValidation.warningLevel) {
+                                    WarningLevel.OK -> OmnisEmerald
+                                    WarningLevel.WARNING -> OmnisAmber
+                                    WarningLevel.CRITICAL -> OmnisRed
+                                },
+                                fontSize = 9.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = priorityInput,
+                            onValueChange = { priorityInput = it.filter { ch -> ch.isDigit() } },
+                            label = { Text("Priorita (menší = vyšší priorita)", fontSize = 9.5.sp) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Button(
+                            onClick = {
+                                coroutineScope.launch {
+                                    val prio = priorityInput.toIntOrNull() ?: 100
+                                    DynamicRuntimeConfigManager.upsertAdminVaultKey(
+                                        slotName = slotNameInput,
+                                        provider = providerInput,
+                                        rawValue = rawKeyInput,
+                                        priority = prio,
+                                        isActive = true
+                                    ).onSuccess { saved ->
+                                        rawKeyInput = ""
+                                        vaultStatusFeedback = "✅ Klíč ${saved.slotName} (${saved.maskedPreview}) zašifrován a rotován na serveru!"
+                                        refreshAdminConsole()
+                                    }.onFailure { err ->
+                                        vaultStatusFeedback = "❌ Uložení do trezoru selhalo: ${err.message}"
+                                    }
+                                }
+                            },
+                            enabled = slotNameInput.isNotBlank() && rawKeyInput.isNotBlank(),
+                            colors = ButtonDefaults.buttonColors(containerColor = OmnisEmerald),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("save_vault_key_button")
+                        ) {
+                            Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "ZAŠIFROVAT A ULOŽIT DO SERVER VAULTU",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // 5. SERVER FEATURE FLAGY & SYSTÉMOVÉ PROMPTY
+                OutlinedButton(
+                    onClick = { showFlagsAndPrompts = !showFlagsAndPrompts },
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, OmnisViolet.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("toggle_remote_flags_prompts_button")
+                ) {
+                    Icon(
+                        imageVector = if (showFlagsAndPrompts) Icons.Default.ExpandLess else Icons.Default.Tune,
+                        contentDescription = null,
+                        tint = OmnisViolet,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (showFlagsAndPrompts) "SKRÝT FLAGY & SERVER PROMPTY" else "SPRÁVA FEATURE FLAGŮ & PROMPTŮ",
+                        color = OmnisViolet,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+
+                AnimatedVisibility(visible = showFlagsAndPrompts) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                    ) {
+                        val flags = bootstrapConfig?.featureFlags.orEmpty()
+                        if (flags.isNotEmpty()) {
+                            Text(
+                                text = "VZDÁLENÉ FEATURE FLAGY:",
+                                color = OmnisCyan,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            flags.entries.forEach { (flagKey, flagVal) ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = flagKey,
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Switch(
+                                        checked = flagVal,
+                                        onCheckedChange = { newVal ->
+                                            coroutineScope.launch {
+                                                DynamicRuntimeConfigManager.updateAdminRuntimeFlag(
+                                                    section = "feature_flags",
+                                                    key = flagKey,
+                                                    value = newVal
+                                                ).onSuccess {
+                                                    vaultStatusFeedback = "Feature flag $flagKey -> $newVal"
+                                                }.onFailure {
+                                                    vaultStatusFeedback = "Chyba flagu: ${it.message}"
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        if (promptsList.isNotEmpty()) {
+                            HorizontalDivider(color = OmnisBorderDark)
+                            Text(
+                                text = "SERVEROVÉ PROMPTY & PERSONY (${promptsList.size}):",
+                                color = OmnisCyan,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                promptsList.take(3).forEach { prompt ->
+                                    FilterChip(
+                                        selected = selectedPromptKey == prompt.policyKey,
+                                        onClick = {
+                                            selectedPromptKey = prompt.policyKey
+                                            promptDraftText = prompt.contentText
+                                        },
+                                        label = { Text(prompt.policyKey.take(14), fontSize = 8.5.sp) },
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                    )
+                                }
+                            }
+                            selectedPromptKey?.let { activeKey ->
+                                OutlinedTextField(
+                                    value = promptDraftText,
+                                    onValueChange = { promptDraftText = it },
+                                    label = { Text("Obsah politiky: $activeKey", fontSize = 9.sp) },
+                                    minLines = 2,
+                                    maxLines = 4,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Button(
+                                    onClick = {
+                                        coroutineScope.launch {
+                                            DynamicRuntimeConfigManager.updateAdminPrompt(activeKey, promptDraftText)
+                                                .onSuccess {
+                                                    vaultStatusFeedback = "✅ Serverová politika '$activeKey' aktualizována."
+                                                    refreshAdminConsole()
+                                                }
+                                                .onFailure {
+                                                    vaultStatusFeedback = "❌ Aktualizace promptu selhala: ${it.message}"
+                                                }
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = OmnisViolet),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                ) {
+                                    Text(
+                                        text = "AKTUALIZOVAT SERVEROVOU POLITIKU",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 3. JEDNOKLIKOVÝ PING TEST
+            // 6. PING TEST PŘES BACKEND PROXY
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -368,6 +617,7 @@ fun GeminiApiKeyDiagnosticCard(
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_ping_gemini_primary")
                 ) {
                     if (isRunningPing) {
@@ -378,7 +628,7 @@ fun GeminiApiKeyDiagnosticCard(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "TESTUJI ROTACI...",
+                            text = "TESTUJI PROXY...",
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace
                         )
@@ -390,7 +640,7 @@ fun GeminiApiKeyDiagnosticCard(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "OTESTOVAT PING A ROTACI",
+                            text = "OTESTOVAT PING KASKÁDY",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace
@@ -400,16 +650,13 @@ fun GeminiApiKeyDiagnosticCard(
 
                 OutlinedButton(
                     onClick = {
-                        selectedModel = when (selectedModel) {
-                            "gemini-3.5-flash" -> "gemini-flash-latest"
-                            "gemini-flash-latest" -> "gemini-3.1-flash-lite-preview"
-                            "gemini-3.1-flash-lite-preview" -> "gemini-3.1-pro-preview"
-                            else -> "gemini-3.5-flash"
-                        }
+                        val idx = availableModels.indexOf(selectedModel)
+                        selectedModel = availableModels[(idx + 1).coerceAtLeast(0) % availableModels.size]
                     },
                     shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(1.dp, OmnisBorderDark),
-                    contentPadding = PaddingValues(horizontal = 8.dp)
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text(
                         text = selectedModel.removePrefix("gemini-"),
@@ -422,7 +669,7 @@ fun GeminiApiKeyDiagnosticCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 4. DIAGNOSTICKÝ LOG PŘIPOJENÍ
+            // 7. DIAGNOSTICKÝ LOG PROXY PŘIPOJENÍ
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -439,7 +686,7 @@ fun GeminiApiKeyDiagnosticCard(
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = "DIAGNOSTICKÝ LOG ROTACE (${logs.size})",
+                        text = "DIAGNOSTICKÝ LOG PROXY (${logs.size})",
                         color = OmnisCyan,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
@@ -454,26 +701,26 @@ fun GeminiApiKeyDiagnosticCard(
                     if (logs.isNotEmpty()) {
                         IconButton(
                             onClick = { GeminiDiagnosticService.clearLogs() },
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.DeleteSweep,
                                 contentDescription = "Smazat logy",
                                 tint = OmnisTextMuted,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
 
                     IconButton(
                         onClick = { showFullLogs = !showFullLogs },
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = if (showFullLogs) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                             contentDescription = "Zobrazit/skrýt log",
                             tint = OmnisTextMuted,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
@@ -489,7 +736,7 @@ fun GeminiApiKeyDiagnosticCard(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Žádné záznamy. Klikněte na 'OTESTOVAT PING A ROTACI'.",
+                            text = "Žádné záznamy. Klikněte na 'OTESTOVAT PING KASKÁDY'.",
                             color = OmnisTextMuted,
                             fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
@@ -507,6 +754,108 @@ fun GeminiApiKeyDiagnosticCard(
                             DiagnosticLogItem(logEntry)
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultSlotRow(
+    slot: VaultKeySummary,
+    onToggleActive: () -> Unit,
+    onTestKey: () -> Unit,
+    onDeleteKey: () -> Unit
+) {
+    val slotColor = if (slot.isActive) OmnisEmerald else OmnisAmber
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = OmnisBgDark,
+        border = BorderStroke(1.dp, slotColor.copy(alpha = 0.4f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .background(slotColor, CircleShape)
+                    )
+                    Text(
+                        text = "${slot.slotName} (${slot.provider.uppercase()})",
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+                Text(
+                    text = slot.maskedPreview,
+                    color = OmnisCyan,
+                    fontSize = 9.5.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "Stav: ${slot.status} | Prio: ${slot.priority} | OK: ${slot.successCount} | Chyby: ${slot.failCount}",
+                color = OmnisTextMuted,
+                fontSize = 8.5.sp,
+                fontFamily = FontFamily.Monospace
+            )
+            slot.lastError?.let { err ->
+                Text(
+                    text = "Poslední chyba: $err",
+                    color = OmnisAmber,
+                    fontSize = 8.5.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                TextButton(
+                    onClick = onToggleActive,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = if (slot.isActive) "POZASTAVIT" else "AKTIVOVAT",
+                        color = OmnisAmber,
+                        fontSize = 9.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+                TextButton(
+                    onClick = onTestKey,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = "TEST",
+                        color = OmnisCyan,
+                        fontSize = 9.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+                TextButton(
+                    onClick = onDeleteKey,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = "SMAZAT",
+                        color = OmnisRed,
+                        fontSize = 9.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
                 }
             }
         }
@@ -539,7 +888,8 @@ private fun DiagnosticLogItem(entry: GeminiPingLogEntry) {
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Text(
                         text = entry.timestamp,

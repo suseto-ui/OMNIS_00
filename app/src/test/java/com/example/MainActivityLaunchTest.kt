@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.example.auth.OmnisAuthService
 import com.example.auth.UserRole
+import com.example.config.DynamicRuntimeConfigManager
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -26,21 +27,24 @@ class MainActivityLaunchTest {
     @Before
     fun setUp() {
         OmnisAuthService.cleanup()
+        DynamicRuntimeConfigManager.clearOnLogout()
     }
 
     @After
     fun tearDown() {
         OmnisAuthService.cleanup()
+        DynamicRuntimeConfigManager.clearOnLogout()
     }
 
     @Test
-    fun `MainActivity launches cleanly and renders login screen`() {
+    fun `MainActivity launches cleanly and renders online-only login and intro trigger`() {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("omnis_login_card").assertIsDisplayed()
         composeRule.onNodeWithTag("auth_username_field").assertIsDisplayed()
         composeRule.onNodeWithTag("auth_password_field").assertIsDisplayed()
         composeRule.onNodeWithTag("auth_login_button").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("auth_local_mode_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("auth_intro_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("auth_local_mode_button").assertDoesNotExist()
     }
 
     @Test
@@ -68,10 +72,15 @@ class MainActivityLaunchTest {
     }
 
     @Test
-    fun `MainActivity local mode button launches UserNavigationLayout ChatView`() {
+    fun `MainActivity intro preview button shows brief intro without workspace and returns to login`() {
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("auth_local_mode_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("auth_intro_button").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("chat_input_field", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("omnis_intro_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_input_field", useUnmergedTree = true).assertDoesNotExist()
+
+        composeRule.onNodeWithTag("intro_back_to_login_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("omnis_login_card").assertIsDisplayed()
     }
 }
