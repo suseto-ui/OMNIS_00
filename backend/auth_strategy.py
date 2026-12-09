@@ -5,11 +5,13 @@ cyclomatic complexity strictly below 3 across all auth and policy checks.
 """
 
 from __future__ import annotations
-from abc import ABC, abstractmethod
-from enum import Enum
-from typing import Dict, Set, Optional
+
 import hashlib
 import hmac
+import os
+from abc import ABC, abstractmethod
+from enum import Enum
+from typing import Dict, Optional, Set
 
 
 class UserRole(str, Enum):
@@ -26,6 +28,25 @@ class SystemPermission(str, Enum):
     AUDIT_GOVERNANCE = "AUDIT_GOVERNANCE"
     ACCESS_KNOWLEDGE_BASE = "ACCESS_KNOWLEDGE_BASE"
     ACCESS_TELEMETRY = "ACCESS_TELEMETRY"
+
+
+def _verify_sha256_secret(
+    secret: str,
+    env_var_name: str,
+    configured_hashes: Optional[Set[str]] = None,
+) -> bool:
+    """Fail-closed konstanto-časové ověření tajného klíče proti SHA-256 hashům."""
+    if not secret or not secret.strip():
+        return False
+    if configured_hashes is not None:
+        allowed_hashes = {h.strip().lower() for h in configured_hashes if h.strip()}
+    else:
+        raw = os.getenv(env_var_name, "")
+        allowed_hashes = {h.strip().lower() for h in raw.split(",") if h.strip()}
+    if not allowed_hashes:
+        return False
+    candidate_hash = hashlib.sha256(secret.strip().encode("utf-8")).hexdigest().lower()
+    return any(hmac.compare_digest(candidate_hash, expected) for expected in allowed_hashes)
 
 
 class UserAuthorizationStrategy(ABC):
@@ -97,13 +118,6 @@ class AdminOperatorStrategy(UserAuthorizationStrategy):
         "/api/query",
     }
 
-    def _resolve_secret_hashes(self) -> Set[str]:
-        if self._configured_secret_hashes is not None:
-            return {h.strip().lower() for h in self._configured_secret_hashes if h.strip()}
-        import os
-        raw = os.getenv("OMNIS_ADMIN_SECRET_HASHES", "")
-        return {h.strip().lower() for h in raw.split(",") if h.strip()}
-
     def has_permission(self, permission: SystemPermission) -> bool:
         return True
 
@@ -120,13 +134,11 @@ class AdminOperatorStrategy(UserAuthorizationStrategy):
         return True
 
     def validate_credentials(self, secret: str) -> bool:
-        if not secret or not secret.strip():
-            return False
-        allowed_hashes = self._resolve_secret_hashes()
-        if not allowed_hashes:
-            return False
-        candidate_hash = hashlib.sha256(secret.strip().encode("utf-8")).hexdigest().lower()
-        return any(hmac.compare_digest(candidate_hash, expected) for expected in allowed_hashes)
+        return _verify_sha256_secret(
+            secret,
+            "OMNIS_ADMIN_SECRET_HASHES",
+            self._configured_secret_hashes,
+        )
 
     def get_allowed_endpoints(self) -> Set[str]:
         return self._allowed_endpoints
@@ -134,6 +146,9 @@ class AdminOperatorStrategy(UserAuthorizationStrategy):
 
 class StandardUserStrategy(UserAuthorizationStrategy):
     """Standard User Strategy - Limited to query and knowledge base."""
+
+    def __init__(self, configured_secret_hashes: Optional[Set[str]] = None):
+        self._configured_secret_hashes = configured_secret_hashes
 
     @property
     def role(self) -> UserRole:
@@ -175,7 +190,11 @@ class StandardUserStrategy(UserAuthorizationStrategy):
         return transaction_type in self._permitted_transactions
 
     def validate_credentials(self, secret: str) -> bool:
-        return True
+        return _verify_sha256_secret(
+            secret,
+            "OMNIS_USER_SECRET_HASHES",
+            self._configured_secret_hashes,
+        )
 
     def get_allowed_endpoints(self) -> Set[str]:
         return self._allowed_endpoints
@@ -183,6 +202,9 @@ class StandardUserStrategy(UserAuthorizationStrategy):
 
 class AuditorStrategy(UserAuthorizationStrategy):
     """Auditor Strategy - Focus on compliance and read-only telemetry."""
+
+    def __init__(self, configured_secret_hashes: Optional[Set[str]] = None):
+        self._configured_secret_hashes = configured_secret_hashes
 
     @property
     def role(self) -> UserRole:
@@ -218,7 +240,11 @@ class AuditorStrategy(UserAuthorizationStrategy):
         return transaction_type in {"ai_governance_export", "db_connectivity_test"}
 
     def validate_credentials(self, secret: str) -> bool:
-        return True
+        return _verify_sha256_secret(
+            secret,
+            "OMNIS_AUDITOR_SECRET_HASHES",
+            self._configured_secret_hashes,
+        )
 
     def get_allowed_endpoints(self) -> Set[str]:
         return self._allowed_endpoints

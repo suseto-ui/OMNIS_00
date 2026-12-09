@@ -3,6 +3,8 @@
     reverse_proxy /sync/* backend:8000
     reverse_proxy /health backend:8000
     reverse_proxy /healthz backend:8000
+    reverse_proxy /livez backend:8000
+    reverse_proxy /readyz backend:8000
     reverse_proxy /download/* backend:8000
 
     header {

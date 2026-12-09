@@ -361,18 +361,18 @@ def test_google_auth_verifies_oauth_tokens():
         oauth_mock.assert_called_once()
 
 
-def test_password_register_blocks_root_admin_escalation():
-    """Verify password registration rejects ROOT_ADMIN_EMAIL and defaults regular signups to pending STANDARD_USER."""
+def test_password_register_enforces_strong_password_and_pending_standard_user():
+    """Verify password registration enforces 12-char minimum password and defaults all signups to pending STANDARD_USER."""
     with TestClient(app) as client:
-        admin_attempt = client.post(
+        weak_attempt = client.post(
             "/api/auth/register",
             json={
-                "username": "spoof_admin",
-                "email": "susetofu@gmail.com",
-                "password": "StrongPassword123!",
+                "username": "weak_user",
+                "email": "weak_user@example.com",
+                "password": "short123",
             },
         )
-        assert admin_attempt.status_code == 403
+        assert weak_attempt.status_code == 400
 
         std_attempt = client.post(
             "/api/auth/register",

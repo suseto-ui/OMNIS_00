@@ -443,9 +443,26 @@ $$;
 GRANT USAGE, CREATE ON SCHEMA public TO omnis_app_rw, omnis_sync_repl;
 GRANT USAGE ON SCHEMA public TO omnis_audit_append;
 GRANT USAGE ON SCHEMA ag_catalog TO omnis_app_rw;
-GRANT USAGE ON SCHEMA omnis_causal_graph TO omnis_app_rw;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA omnis_causal_graph TO omnis_app_rw;
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA omnis_causal_graph TO omnis_app_rw;
+GRANT SELECT ON ag_catalog.ag_graph, ag_catalog.ag_label TO omnis_app_rw;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA ag_catalog TO omnis_app_rw;
+
+DO $$
+DECLARE
+    v_graph_nsp TEXT;
+BEGIN
+    SELECT n.nspname
+      INTO v_graph_nsp
+      FROM ag_catalog.ag_graph g
+      JOIN pg_namespace n ON n.oid = g.namespace
+     WHERE g.name = 'omnis_causal_graph';
+
+    IF v_graph_nsp IS NOT NULL THEN
+        EXECUTE format('GRANT USAGE ON SCHEMA %I TO omnis_app_rw', v_graph_nsp);
+        EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %I TO omnis_app_rw', v_graph_nsp);
+        EXECUTE format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA %I TO omnis_app_rw', v_graph_nsp);
+    END IF;
+END
+$$;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.rag_memory_64d, public.tensor_states_8d, public.messages, public.goals, public.rag_fragments, public.causal_nodes, public.causal_edges, public.retraction_watch_blacklist TO omnis_app_rw;
 GRANT SELECT ON public.zk_audit_ledger TO omnis_app_rw;

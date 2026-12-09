@@ -1,19 +1,22 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.ext.asyncio import AsyncSession
-from backend.database import get_db, is_mock_session
-from backend.models import User, AuditLog
-from backend.auth_router import get_current_user
-from backend.security.in_memory_store import fs_delete_doc, fs_list_collection, fs_set_doc
-from sqlalchemy import select, func
+from __future__ import annotations
+
 import logging
 import uuid
 from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.auth_router import get_current_user
+from backend.database import get_db, is_mock_session
+from backend.models import AuditLog, User
+from backend.security.in_memory_store import fs_delete_doc, fs_list_collection, fs_set_doc
 
 router = APIRouter(prefix="/api/admin", tags=["Administration"])
 logger = logging.getLogger("omnis.admin")
 
 ALLOWED_ROLES = {"STANDARD_USER", "ADMIN_OPERATOR", "AUDITOR"}
-ROOT_ADMIN_EMAIL = "susetofu@gmail.com"
 
 
 async def get_current_admin(
@@ -22,7 +25,7 @@ async def get_current_admin(
     if not current_user.is_active or current_user.role != "ADMIN_OPERATOR":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Vyžadována oprávnění ADMIN_OPERATOR."
+            detail="Vyžadována oprávnění ADMIN_OPERATOR.",
         )
     return current_user
 
@@ -32,7 +35,7 @@ def _normalize_target_email(target_email: str) -> str:
     if not clean or "@" not in clean:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Neplatná e-mailová adresa uživatele."
+            detail="Neplatná e-mailová adresa uživatele.",
         )
     return clean
 
@@ -42,19 +45,20 @@ async def set_user_role(
     target_email: str,
     new_role: str,
     current_admin: User = Depends(get_current_admin),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ):
     if new_role not in ALLOWED_ROLES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Neplatná role."
+            detail="Neplatná role.",
         )
 
     clean_email = _normalize_target_email(target_email)
-    if clean_email == ROOT_ADMIN_EMAIL and new_role != "ADMIN_OPERATOR":
+    current_admin_email = (current_admin.email or "").strip().lower()
+    if clean_email == current_admin_email and new_role != "ADMIN_OPERATOR":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Nelze odebrat roli ADMIN_OPERATOR hlavnímu vlastníkovi systému."
+            detail="Administrátor nemůže odebrat roli ADMIN_OPERATOR sám sobě.",
         )
 
     if is_mock_session(db):
@@ -63,6 +67,13 @@ async def set_user_role(
         if not matched:
             raise HTTPException(status_code=404, detail="Uživatel nebyl nalezen.")
         old_role = matched.get("role", "STANDARD_USER")
+        if old_role == "ADMIN_OPERATOR" and new_role != "ADMIN_OPERATOR":
+            admin_count = sum(1 for u in users if u.get("role") == "ADMIN_OPERATOR" and u.get("is_active", True))
+            if admin_count <= 1:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Nelze odebrat roli poslednímu aktivnímu administrátorovi.",
+                )
         matched["role"] = new_role
         fs_set_doc("users", str(matched["id"]), matched, merge=True)
         fs_set_doc(
@@ -85,13 +96,23 @@ async def set_user_role(
         raise HTTPException(status_code=404, detail="Uživatel nebyl nalezen.")
 
     old_role = user.role
+    if old_role == "ADMIN_OPERATOR" and new_role != "ADMIN_OPERATOR":
+        cnt_res = await db.execute(
+            select(func.count(User.id)).where(User.role == "ADMIN_OPERATOR", User.is_active == True)  # noqa: E712
+        )
+        if int(cnt_res.scalar_one() or 0) <= 1:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Nelze odebrat roli poslednímu aktivnímu administrátorovi.",
+            )
+
     user.role = new_role
 
     audit = AuditLog(
         actor_email=current_admin.email,
         target_email=user.email,
         action="UPDATE_ROLE",
-        details={"old_role": old_role, "new_role": new_role}
+        details={"old_role": old_role, "new_role": new_role},
     )
     db.add(audit)
 
@@ -104,7 +125,7 @@ async def set_user_role(
 @router.get("/pending-users")
 async def get_pending_users(
     current_admin: User = Depends(get_current_admin),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ):
     if is_mock_session(db):
         pending = [u for u in fs_list_collection("users") if not bool(u.get("is_approved", False))]
@@ -132,8 +153,9 @@ async def get_pending_users(
             "username": u.username,
             "email": u.email,
             "created_at": u.created_at.isoformat() if u.created_at else None,
-            "role": u.role
-        } for u in users
+            "role": u.role,
+        }
+        for u in users
     ]
 
 
@@ -141,7 +163,7 @@ async def get_pending_users(
 async def approve_user(
     target_email: str,
     current_admin: User = Depends(get_current_admin),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ):
     clean_email = _normalize_target_email(target_email)
     if is_mock_session(db):
@@ -177,7 +199,7 @@ async def approve_user(
         actor_email=current_admin.email,
         target_email=user.email,
         action="APPROVE_USER",
-        details={"approved_by": current_admin.email}
+        details={"approved_by": current_admin.email},
     )
     db.add(audit)
     await db.commit()
@@ -189,13 +211,13 @@ async def approve_user(
 async def reject_user(
     target_email: str,
     current_admin: User = Depends(get_current_admin),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ):
     clean_email = _normalize_target_email(target_email)
-    if clean_email == ROOT_ADMIN_EMAIL or clean_email == (current_admin.email or "").strip().lower():
+    if clean_email == (current_admin.email or "").strip().lower():
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Nelze zamítnout nebo smazat účet aktuálního či hlavního administrátora."
+            detail="Nelze zamítnout nebo smazat účet aktuálně přihlášeného administrátora.",
         )
 
     if is_mock_session(db):
@@ -226,7 +248,7 @@ async def reject_user(
         actor_email=current_admin.email,
         target_email=user.email,
         action="REJECT_USER",
-        details={"rejected_by": current_admin.email}
+        details={"rejected_by": current_admin.email},
     )
     db.add(audit)
     await db.delete(user)

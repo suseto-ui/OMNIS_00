@@ -1,0 +1,549 @@
+"""
+O.M.N.I.S. Inference Input Validation, Base64/Magic-Bytes Guard, Rate Limiter & Daily Quota Module.
+[FIX-04] Chrání LLM cascade, Vision OCR a extrakci dokumentů proti DoS, Base64 bombám,
+podvrženým MIME typům, nevalidovaným modelům a neomezené spotřebě tokenů.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import binascii
+import ipaddress
+import logging
+import os
+import time
+import uuid
+from collections import defaultdict, deque
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, Awaitable, Callable, Deque, Dict, List, Literal, Optional, Set, Tuple, TypeVar
+
+from fastapi import HTTPException, Request, status
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.config import OmnisSettings
+from backend.database import is_mock_session
+from backend.models import AuditLog, ModelRegistryEntry, User
+from backend.security.in_memory_store import fs_list_collection, fs_set_doc
+
+logger = logging.getLogger("omnis.rate_limit")
+
+T = TypeVar("T")
+
+MAX_CASCADE_MESSAGES = 40
+MAX_MESSAGE_CHARS = 16000
+MAX_TOTAL_CASCADE_CHARS = 48000
+MAX_PROMPT_TOKENS_ESTIMATE = 12000
+
+ALLOWED_VISION_MIMES: Tuple[str, ...] = (
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+)
+
+ALLOWED_DOCUMENT_MIMES: Tuple[str, ...] = (
+    "application/pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "text/plain",
+)
+
+DEFAULT_MODEL_WHITELIST: Set[str] = {
+    "gemini-3.5-flash",
+    "gemini-2.5-flash",
+    "gemini-flash-latest",
+    "gemini-3.1-pro-preview",
+    "gemma4:e4b",
+    "llama-3.3-70b-versatile",
+    "openrouter/free",
+}
+
+DEFAULT_ROLE_DAILY_REQUESTS: Dict[str, int] = {
+    "STANDARD_USER": 120,
+    "AUDITOR": 500,
+    "ADMIN_OPERATOR": 5000,
+}
+
+_DISALLOWED_TEXT_SIGNATURES: Tuple[bytes, ...] = (
+    b"MZ",
+    b"\x7fELF",
+    b"%PDF-",
+    b"\x89PNG",
+    b"\xff\xd8\xff",
+    b"<svg",
+    b"<script",
+    b"<!doctype html",
+    b"<html",
+)
+
+
+def _is_safe_plain_text(raw_bytes: bytes) -> bool:
+    if b"\x00" in raw_bytes:
+        return False
+    head = raw_bytes[:256].lstrip().lower()
+    if any(head.startswith(sig.lower()) for sig in _DISALLOWED_TEXT_SIGNATURES):
+        return False
+    try:
+        raw_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
+_MAGIC_VALIDATORS: Dict[str, Callable[[bytes], bool]] = {
+    "image/jpeg": lambda b: b.startswith(b"\xff\xd8\xff"),
+    "image/png": lambda b: b.startswith(b"\x89PNG\r\n\x1a\n"),
+    "image/webp": lambda b: len(b) >= 12 and b[:4] == b"RIFF" and b[8:12] == b"WEBP",
+    "image/gif": lambda b: b.startswith((b"GIF87a", b"GIF89a")),
+    "application/pdf": lambda b: b.startswith(b"%PDF-"),
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": lambda b: b.startswith(b"PK\x03\x04"),
+    "text/plain": _is_safe_plain_text,
+}
+
+
+def get_max_upload_decoded_bytes() -> int:
+    raw = os.getenv("MAX_UPLOAD_DECODED_BYTES", "").strip()
+    if raw:
+        return max(1024, int(raw))
+    return max(1024, int(OmnisSettings().MAX_UPLOAD_DECODED_BYTES))
+
+
+def get_inference_timeout_seconds() -> float:
+    raw = os.getenv("INFERENCE_TIMEOUT_SECONDS", "30.0").strip()
+    try:
+        return max(1.0, min(120.0, float(raw)))
+    except ValueError:
+        return 30.0
+
+
+def estimate_tokens(text: str) -> int:
+    if not text:
+        return 0
+    return max(1, (len(text) + 3) // 4)
+
+
+def estimate_messages_tokens(messages: List[Dict[str, str]]) -> int:
+    return sum(estimate_tokens(m.get("content", "")) + 4 for m in messages)
+
+
+def estimate_cost_usd(prompt_tokens: int, completion_tokens: int) -> float:
+    # Konzervativní horní odhad nákladů ($0.35 / 1M vstup, $1.05 / 1M výstup)
+    cost = (max(0, prompt_tokens) * 0.00000035) + (max(0, completion_tokens) * 0.00000105)
+    return round(cost, 6)
+
+
+class CascadeMessageSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Literal["system", "user", "assistant"]
+    content: str = Field(..., min_length=1, max_length=MAX_MESSAGE_CHARS)
+
+    @field_validator("content")
+    @classmethod
+    def _validate_non_empty_content(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Obsah zprávy nesmí být prázdný.")
+        return cleaned
+
+
+class CascadeInferenceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    messages: Optional[List[CascadeMessageSchema]] = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_CASCADE_MESSAGES,
+    )
+    prompt: Optional[str] = Field(default=None, min_length=1, max_length=MAX_MESSAGE_CHARS)
+    mode: Optional[Literal["gemma4_local", "groq", "gemini", "openrouter", "all"]] = None
+    model: Optional[str] = Field(default=None, min_length=2, max_length=128)
+    max_tokens: Optional[int] = Field(default=None, ge=64, le=16384)
+    temperature: Optional[float] = Field(default=None, ge=0.0, le=2.0)
+
+    @field_validator("prompt", "model")
+    @classmethod
+    def _strip_optional(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Hodnota nesmí být prázdná.")
+        return cleaned
+
+    @model_validator(mode="after")
+    def _validate_payload_bounds(self) -> "CascadeInferenceRequest":
+        if not self.messages and not self.prompt:
+            raise ValueError("Musí být zadáno pole 'messages' nebo 'prompt'.")
+        normalized = self.to_messages()
+        total_chars = sum(len(m["content"]) for m in normalized)
+        if total_chars > MAX_TOTAL_CASCADE_CHARS:
+            raise ValueError(
+                f"Celková délka vstupních zpráv ({total_chars} znaků) překračuje limit {MAX_TOTAL_CASCADE_CHARS}."
+            )
+        if estimate_messages_tokens(normalized) > MAX_PROMPT_TOKENS_ESTIMATE:
+            raise ValueError(
+                f"Odhadovaný počet vstupních tokenů překračuje limit {MAX_PROMPT_TOKENS_ESTIMATE}."
+            )
+        return self
+
+    def to_messages(self) -> List[Dict[str, str]]:
+        if self.messages:
+            return [{"role": m.role, "content": m.content} for m in self.messages]
+        return [{"role": "user", "content": self.prompt or ""}]
+
+
+async def validate_model_against_registry(
+    model_id: Optional[str],
+    user_role: str,
+    db: AsyncSession,
+) -> Optional[str]:
+    """Ověří model proti serverovému `model_registry` a roli uživatele."""
+    if not model_id:
+        return None
+    clean_model = model_id.strip()
+    role_upper = str(user_role or "STANDARD_USER").upper()
+
+    entry_allowed_roles: Optional[List[str]] = None
+    found_in_registry = False
+
+    if is_mock_session(db):
+        rows = fs_list_collection("model_registry")
+        matched = next((r for r in rows if r.get("model_id") == clean_model), None)
+        if matched:
+            found_in_registry = True
+            if not matched.get("is_enabled", True):
+                raise HTTPException(status_code=400, detail=f"Model '{clean_model}' je deaktivován.")
+            entry_allowed_roles = matched.get("allowed_roles") or matched.get("allowed_roles_json")
+    else:
+        res = await db.execute(select(ModelRegistryEntry).where(ModelRegistryEntry.model_id == clean_model))
+        row = res.scalar_one_or_none()
+        if row is not None:
+            found_in_registry = True
+            if not row.is_enabled:
+                raise HTTPException(status_code=400, detail=f"Model '{clean_model}' je deaktivován.")
+            entry_allowed_roles = row.allowed_roles_json
+
+    if found_in_registry:
+        if entry_allowed_roles and role_upper != "ADMIN_OPERATOR" and role_upper not in entry_allowed_roles:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Role '{role_upper}' nemá oprávnění použít model '{clean_model}'.",
+            )
+        return clean_model
+
+    if clean_model not in DEFAULT_MODEL_WHITELIST:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Nepodporovaný nebo neregistrovaný model '{clean_model}'.",
+        )
+    return clean_model
+
+
+def _normalize_mime(mime_type: str) -> str:
+    lowered = (mime_type or "").split(";", 1)[0].strip().lower()
+    if lowered == "image/jpg":
+        return "image/jpeg"
+    return lowered
+
+
+def _extract_clean_base64(raw_input: str, expected_mime: str) -> str:
+    stripped = raw_input.strip()
+    if stripped.startswith("data:"):
+        header, sep, body = stripped.partition(",")
+        if not sep or ";base64" not in header.lower():
+            raise HTTPException(status_code=400, detail="Neplatná hlavička Base64 data URI.")
+        uri_mime = _normalize_mime(header[5:].split(";", 1)[0])
+        if uri_mime and uri_mime != expected_mime:
+            raise HTTPException(
+                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                detail=f"MIME typ v data URI ('{uri_mime}') neodpovídá deklarovanému '{expected_mime}'.",
+            )
+        stripped = body
+    return "".join(stripped.split())
+
+
+def validate_and_decode_base64_payload(
+    raw_b64: str,
+    declared_mime: str,
+    allowed_mimes: Tuple[str, ...],
+    max_decoded_bytes: Optional[int] = None,
+) -> Tuple[str, bytes, str]:
+    """
+    [FIX-04] Zastaví Base64 bombu PŘED dekódováním, dekóduje přísným validátorem,
+    zkontroluje finální velikost a ověří magic bytes proti deklarovanému MIME typu.
+    Vrací (clean_base64, decoded_bytes, normalized_mime).
+    """
+    normalized_mime = _normalize_mime(declared_mime)
+    if normalized_mime not in allowed_mimes:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail=f"Nepodporovaný MIME typ '{declared_mime}'.",
+        )
+
+    limit_bytes = max_decoded_bytes if max_decoded_bytes is not None else get_max_upload_decoded_bytes()
+    clean_b64 = _extract_clean_base64(raw_b64, normalized_mime)
+    if not clean_b64:
+        raise HTTPException(status_code=400, detail="Prázdný Base64 payload.")
+
+    max_b64_chars = ((limit_bytes + 2) // 3) * 4 + 4
+    if len(clean_b64) > max_b64_chars:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"Zakódovaný payload překračuje maximální povolený limit ({limit_bytes} B).",
+        )
+
+    try:
+        decoded = base64.b64decode(clean_b64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Neplatný formát Base64 payloadu.") from exc
+
+    if not decoded:
+        raise HTTPException(status_code=400, detail="Dekódovaný payload je prázdný.")
+    if len(decoded) > limit_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"Dekódovaný payload ({len(decoded)} B) překračuje limit {limit_bytes} B.",
+        )
+
+    validator = _MAGIC_VALIDATORS.get(normalized_mime)
+    if validator is None or not validator(decoded):
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail=f"Obsah souboru neodpovídá deklarovanému MIME typu '{normalized_mime}'.",
+        )
+    return clean_b64, decoded, normalized_mime
+
+
+def sanitize_filename(filename: Optional[str]) -> str:
+    if not filename:
+        return "dokument"
+    base = os.path.basename(filename.replace("\\", "/")).strip()
+    safe = "".join(ch for ch in base if ch.isalnum() or ch in ("-", "_", ".", " "))[:120].strip()
+    return safe or "dokument"
+
+
+async def run_with_timeout(coro: Awaitable[T], timeout_seconds: float, operation_name: str) -> T:
+    try:
+        return await asyncio.wait_for(coro, timeout=timeout_seconds)
+    except asyncio.TimeoutError as exc:
+        logger.warning("Timeout during %s after %.1fs", operation_name, timeout_seconds)
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail=f"Operace '{operation_name}' překročila maximální povolený čas ({timeout_seconds:.1f}s).",
+        ) from exc
+
+
+def _is_trusted_proxy_ip(host: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(host)
+        return addr.is_loopback or addr.is_private
+    except ValueError:
+        return False
+
+
+def resolve_client_ip(request: Optional[Request]) -> str:
+    if request is None or request.client is None:
+        return "unknown"
+    direct_host = (request.client.host or "unknown").strip()
+    if _is_trusted_proxy_ip(direct_host):
+        real_ip = (request.headers.get("X-Real-IP") or "").strip()
+        if real_ip:
+            return real_ip
+    return direct_host
+
+
+@dataclass
+class RateLimitTicket:
+    limit: int
+    remaining: int
+    daily_tokens_remaining: int
+
+
+@dataclass
+class _DailyUserUsage:
+    day_key: str
+    requests: int = 0
+    tokens: int = 0
+    cost_usd: float = 0.0
+
+
+class InferenceRateLimiter:
+    """Thread/async-safe sliding-window rate limiter + denní kvóty tokenů a nákladů per user_id."""
+
+    def __init__(self) -> None:
+        self._lock = asyncio.Lock()
+        self._user_windows: Dict[str, Deque[float]] = defaultdict(deque)
+        self._ip_windows: Dict[str, Deque[float]] = defaultdict(deque)
+        self._daily_usage: Dict[str, _DailyUserUsage] = {}
+
+    def reset(self) -> None:
+        self._user_windows.clear()
+        self._ip_windows.clear()
+        self._daily_usage.clear()
+
+    def _current_limits(self, user_role: str) -> Tuple[int, int, int, int, float]:
+        settings = OmnisSettings()
+        user_rpm = max(1, int(os.getenv("RATE_LIMIT_REQUESTS_PER_MINUTE", str(settings.RATE_LIMIT_REQUESTS_PER_MINUTE))))
+        ip_rpm = max(1, int(os.getenv("RATE_LIMIT_IP_REQUESTS_PER_MINUTE", str(user_rpm * 2))))
+        daily_tokens = max(100, int(os.getenv("RATE_LIMIT_DAILY_TOKENS", str(settings.RATE_LIMIT_DAILY_TOKENS))))
+        default_reqs = DEFAULT_ROLE_DAILY_REQUESTS.get(user_role.upper(), 120)
+        daily_requests = max(1, int(os.getenv("RATE_LIMIT_DAILY_REQUESTS", str(default_reqs))))
+        daily_cost = max(0.01, float(os.getenv("RATE_LIMIT_DAILY_COST_USD", "5.0")))
+        return user_rpm, ip_rpm, daily_tokens, daily_requests, daily_cost
+
+    def _prune_window(self, window: Deque[float], now: float) -> None:
+        cutoff = now - 60.0
+        while window and window[0] <= cutoff:
+            window.popleft()
+
+    def _get_or_rotate_daily(self, user_id: str, today: str) -> _DailyUserUsage:
+        usage = self._daily_usage.get(user_id)
+        if usage is None or usage.day_key != today:
+            usage = _DailyUserUsage(day_key=today)
+            self._daily_usage[user_id] = usage
+        return usage
+
+    async def check_and_reserve(
+        self,
+        *,
+        request: Optional[Request],
+        user: User,
+        estimated_input_tokens: int,
+        scope: str = "inference",
+    ) -> RateLimitTicket:
+        user_id = str(user.id)
+        client_ip = resolve_client_ip(request)
+        now = time.monotonic()
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        user_rpm, ip_rpm, daily_tokens, daily_requests, daily_cost = self._current_limits(str(user.role or "STANDARD_USER"))
+
+        async with self._lock:
+            u_win = self._user_windows[f"{scope}:{user_id}"]
+            ip_win = self._ip_windows[f"{scope}:{client_ip}"]
+            self._prune_window(u_win, now)
+            self._prune_window(ip_win, now)
+
+            if len(u_win) >= user_rpm:
+                retry_after = max(1, int(60.0 - (now - u_win[0])))
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Překročen rychlostní limit uživatele (requests/min).",
+                    headers={
+                        "Retry-After": str(retry_after),
+                        "X-RateLimit-Limit": str(user_rpm),
+                        "X-RateLimit-Remaining": "0",
+                    },
+                )
+
+            if len(ip_win) >= ip_rpm:
+                retry_after = max(1, int(60.0 - (now - ip_win[0])))
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Překročen rychlostní limit z klientské IP adresy.",
+                    headers={
+                        "Retry-After": str(retry_after),
+                        "X-RateLimit-Limit": str(ip_rpm),
+                        "X-RateLimit-Remaining": "0",
+                    },
+                )
+
+            usage = self._get_or_rotate_daily(user_id, today)
+            if usage.requests >= daily_requests:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Denní kvóta požadavků uživatele byla vyčerpána.",
+                    headers={"Retry-After": "3600", "X-RateLimit-Remaining": "0"},
+                )
+            if (usage.tokens + max(0, estimated_input_tokens)) > daily_tokens:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Denní kvóta tokenů uživatele byla vyčerpána.",
+                    headers={"Retry-After": "3600", "X-RateLimit-Remaining": "0"},
+                )
+            if usage.cost_usd >= daily_cost:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Denní finanční limit spotřeby uživatele byl vyčerpán.",
+                    headers={"Retry-After": "3600", "X-RateLimit-Remaining": "0"},
+                )
+
+            u_win.append(now)
+            ip_win.append(now)
+            remaining = max(0, user_rpm - len(u_win))
+            tokens_remaining = max(0, daily_tokens - usage.tokens)
+            return RateLimitTicket(
+                limit=user_rpm,
+                remaining=remaining,
+                daily_tokens_remaining=tokens_remaining,
+            )
+
+    async def record_usage_and_audit(
+        self,
+        *,
+        user: User,
+        db: Optional[AsyncSession],
+        endpoint: str,
+        model_used: str,
+        prompt_tokens: int,
+        completion_tokens: int,
+    ) -> Dict[str, Any]:
+        user_id = str(user.id)
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        added_tokens = max(0, prompt_tokens) + max(0, completion_tokens)
+        added_cost = estimate_cost_usd(prompt_tokens, completion_tokens)
+
+        async with self._lock:
+            usage = self._get_or_rotate_daily(user_id, today)
+            usage.requests += 1
+            usage.tokens += added_tokens
+            usage.cost_usd = round(usage.cost_usd + added_cost, 6)
+            snapshot = {
+                "user_id": user_id,
+                "endpoint": endpoint,
+                "model": model_used,
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "added_tokens": added_tokens,
+                "cost_usd": added_cost,
+                "daily_requests": usage.requests,
+                "daily_tokens": usage.tokens,
+                "daily_cost_usd": usage.cost_usd,
+            }
+
+        if db is not None:
+            actor = str(user.email or user.username or user_id)
+            if is_mock_session(db):
+                fs_set_doc(
+                    "audit_logs",
+                    str(uuid.uuid4()),
+                    {
+                        "actor_email": actor,
+                        "target_email": endpoint,
+                        "action": "INFERENCE_USAGE",
+                        "details": snapshot,
+                        "created_at": datetime.now(timezone.utc).isoformat(),
+                    },
+                    merge=False,
+                )
+            else:
+                db.add(
+                    AuditLog(
+                        actor_email=actor,
+                        target_email=endpoint,
+                        action="INFERENCE_USAGE",
+                        details=snapshot,
+                    )
+                )
+                await db.commit()
+        return snapshot
+
+
+rate_limiter = InferenceRateLimiter()
+
+
+def reset_rate_limiter_for_tests() -> None:
+    rate_limiter.reset()

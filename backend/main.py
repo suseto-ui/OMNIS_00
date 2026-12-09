@@ -5,7 +5,6 @@ Handles queries, cognitive processes, Impact Matrix evaluations, and autopoietic
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import os
 import uuid
@@ -13,48 +12,57 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import AsyncGenerator, List
 
-from fastapi import FastAPI, APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 try:
     from fastapi.routing import _IncludedRouter
 except ImportError:
     _IncludedRouter = None
-from sqlalchemy import select, delete as sql_delete
+from sqlalchemy import delete as sql_delete, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from .database import get_db, init_db, is_mock_session
+import backend.database as db_module
+from backend.database import DatabaseUnavailableError, get_db, init_db, is_mock_session
 from backend.security.in_memory_store import fs_delete_doc, fs_get_doc, fs_list_collection, fs_set_doc
-from backend.models import Conversation, Message
+from backend.models import Conversation, Message, User
 from backend.schemas import (
-    ThreadCreateRequest,
-    ThreadUpdateRequest,
-    ThreadDetailResponse,
     MessageSchema,
+    ThreadCreateRequest,
+    ThreadDetailResponse,
+    ThreadUpdateRequest,
 )
 from backend import (
+    admin_router,
+    apex_router,
+    audit_router,
     autopoiesis_router,
     cognitive_router,
+    dashboard_router,
     dev_router,
     engine_router,
     epistemic_router,
     memory_router,
     multi_agent_router,
     phase4_router,
-    system_router,
     sync_router,
-    dashboard_router,
-    admin_router,
-    audit_router,
-    apex_router,
+    system_router,
 )
-from backend.auth_router import router as auth_router, user_router, get_current_user
-from backend.config import get_settings
-from backend.models import User
-from backend.routers import inference_router, omnis_v3_router
+from backend.auth_router import get_current_user, router as auth_router, user_router
+from backend.config import OmnisSettings, get_settings
 from backend.remote_config_router import remote_config_router
+from backend.routers import inference_router, omnis_v3_router
+from backend.security.rate_limit_guard import (
+    CascadeInferenceRequest,
+    estimate_messages_tokens,
+    estimate_tokens,
+    get_inference_timeout_seconds,
+    rate_limiter,
+    run_with_timeout,
+    validate_model_against_registry,
+)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("omnis.api")
@@ -84,7 +92,7 @@ def _fs_thread_to_response(doc: dict) -> ThreadDetailResponse:
 @thread_router.get("/", response_model=List[ThreadDetailResponse])
 async def list_threads(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ):
     """Seznam konverzačních vláken přihlášeného uživatele."""
     if is_mock_session(db):
@@ -116,11 +124,12 @@ async def list_threads(
                         content=m.content,
                         cognitive_thoughts=m.cognitive_thoughts,
                         follow_up_questions=m.follow_up_questions,
-                        created_at=m.created_at
-                    ) for m in (conv.messages or [])
+                        created_at=m.created_at,
+                    )
+                    for m in (conv.messages or [])
                 ],
                 created_at=conv.created_at,
-                updated_at=conv.updated_at
+                updated_at=conv.updated_at,
             )
         )
     return response
@@ -131,7 +140,7 @@ async def list_threads(
 async def create_thread(
     req: ThreadCreateRequest,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ):
     """Vytvořit nové konverzační vlákno pro přihlášeného uživatele."""
     conv_id = str(uuid.uuid4())
@@ -167,7 +176,7 @@ async def create_thread(
         title=req.title,
         ontology_domain=req.ontology_domain,
         created_at=now,
-        updated_at=now
+        updated_at=now,
     )
     db.add(conv)
     await db.commit()
@@ -177,7 +186,7 @@ async def create_thread(
         ontology_domain=req.ontology_domain,
         messages=[],
         created_at=now,
-        updated_at=now
+        updated_at=now,
     )
 
 
@@ -185,7 +194,7 @@ async def create_thread(
 async def get_thread(
     thread_id: str,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ):
     """Detail konkrétního vlákna včetně historie zpráv."""
     if is_mock_session(db):
@@ -220,11 +229,12 @@ async def get_thread(
                 content=m.content,
                 cognitive_thoughts=m.cognitive_thoughts,
                 follow_up_questions=m.follow_up_questions,
-                created_at=m.created_at
-            ) for m in (conv.messages or [])
+                created_at=m.created_at,
+            )
+            for m in (conv.messages or [])
         ],
         created_at=conv.created_at,
-        updated_at=conv.updated_at
+        updated_at=conv.updated_at,
     )
 
 
@@ -233,7 +243,7 @@ async def update_thread(
     thread_id: str,
     req: ThreadUpdateRequest,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ):
     """Aktualizace názvu nebo domény vlákna."""
     if is_mock_session(db):
@@ -283,11 +293,12 @@ async def update_thread(
                 content=m.content,
                 cognitive_thoughts=m.cognitive_thoughts,
                 follow_up_questions=m.follow_up_questions,
-                created_at=m.created_at
-            ) for m in (conv.messages or [])
+                created_at=m.created_at,
+            )
+            for m in (conv.messages or [])
         ],
         created_at=conv.created_at,
-        updated_at=conv.updated_at
+        updated_at=conv.updated_at,
     )
 
 
@@ -295,7 +306,7 @@ async def update_thread(
 async def delete_thread(
     thread_id: str,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ):
     """Smazání vlákna a všech přidružených zpráv."""
     if is_mock_session(db):
@@ -322,41 +333,61 @@ async def delete_thread(
     return {"status": "success", "message": f"Vlákno {thread_id} bylo úspěšně smazáno.", "thread_id": thread_id}
 
 
-async def _safe_init_db():
-    try:
-        await asyncio.wait_for(init_db(), timeout=5.0)
-        logger.info("Database schema initialized successfully in background.")
-    except Exception as exc:
-        logger.warning(f"Initial DB connect deferred (queries will reconnect): {exc}")
-    try:
-        from backend.database import async_session_factory
-        from backend.vault_config_service import seed_defaults_and_reload_vault
+async def _initialize_runtime_state(application: FastAPI) -> None:
+    """
+    [FIX-05] Deterministická synchronní await inicializace DB, Alembic migrací a Vaultu před yield.
+    Při selhání v produkci okamžitě ukončí start aplikace (fail-closed).
+    """
+    from backend.vault_config_service import seed_defaults_and_reload_vault
 
-        if async_session_factory is not None:
-            async with async_session_factory() as session:
-                await seed_defaults_and_reload_vault(session)
-            logger.info("Encrypted secret vault and dynamic runtime configuration loaded.")
-    except Exception as vault_exc:
-        logger.warning(f"Initial vault seed deferred: {vault_exc}")
+    application.state.ready = False
+    application.state.db_initialized = False
+    application.state.migrations_applied = False
+    application.state.vault_loaded = False
+
+    await init_db()
+    application.state.db_initialized = True
+    application.state.migrations_applied = True
+
+    if db_module.async_session_factory is None:
+        raise RuntimeError("CRITICAL: async_session_factory is not initialized.")
+
+    async with db_module.async_session_factory() as session:
+        await seed_defaults_and_reload_vault(session)
+    application.state.vault_loaded = True
+    application.state.ready = True
+    logger.info("O.M.N.I.S. DB, Alembic migrations, and encrypted Vault initialized deterministically.")
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-    """Startup and shutdown lifecycle handler."""
-    from backend.database import DATABASE_URL
+async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
+    """Startup and shutdown lifecycle handler (Fail-Closed in Production)."""
     from backend.graph.csr_engine import get_age_graph_repository
 
     logger.info("Starting O.M.N.I.S. backend (PostgreSQL 17 + Apache AGE + pgvector)...")
-    get_settings().validate_production_secrets()
-    asyncio.create_task(_safe_init_db())
+    settings = get_settings()
+    settings.validate_production_secrets()
+
+    try:
+        await _initialize_runtime_state(application)
+    except Exception as startup_err:
+        application.state.ready = False
+        if settings.is_production:
+            logger.critical("CRITICAL STARTUP FAILURE in production: %s", startup_err)
+            raise
+        logger.warning("Non-production startup warning during runtime initialization: %s", startup_err)
 
     age_repo = get_age_graph_repository()
-    if DATABASE_URL and DATABASE_URL.startswith(("postgresql://", "postgresql+asyncpg://", "postgres://")):
-        await age_repo.start_invalidation_listener(DATABASE_URL)
+    db_url = db_module.DATABASE_URL
+    if db_url and db_url.startswith(("postgresql://", "postgresql+asyncpg://", "postgres://")):
+        await age_repo.start_invalidation_listener(db_url)
 
-    yield
-    await age_repo.stop_listener()
-    logger.info("Shutting down O.M.N.I.S. backend.")
+    try:
+        yield
+    finally:
+        application.state.ready = False
+        await age_repo.stop_listener()
+        logger.info("Shutting down O.M.N.I.S. backend.")
 
 
 app = FastAPI(
@@ -366,31 +397,34 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-_allowed_origins = [
-    origin.strip()
-    for origin in os.getenv(
-        "ALLOWED_ORIGINS",
-        "http://localhost:3000,http://localhost:5173,http://localhost:8000",
-    ).split(",")
-    if origin.strip()
-]
-_allowed_origin_regex = os.getenv(
-    "ALLOWED_ORIGIN_REGEX",
-    r"^https://(.*\.duckdns\.org|.*\.run\.app)$|^http://localhost(:\d+)?$",
-).strip() or None
-
+# [FIX-03] Uzavření CORS na explicitní ALLOWED_ORIGINS bez wildcard regexů a bez allow_credentials
+_startup_settings = OmnisSettings()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=_allowed_origins,
-    allow_origin_regex=_allowed_origin_regex,
-    allow_credentials=True,
+    allow_origins=_startup_settings.allowed_origins_list(),
+    allow_origin_regex=_startup_settings.allowed_origin_regex_or_none(),
+    allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["*"],
+    allow_headers=[
+        "Authorization",
+        "Content-Type",
+        "Accept",
+        "X-Requested-With",
+        "X-Omnis-Client-Version",
+        "X-Omnis-Bootstrap-Token",
+        "X-Sync-Api-Key",
+    ],
+    expose_headers=[
+        "X-Config-Version",
+        "X-RateLimit-Limit",
+        "X-RateLimit-Remaining",
+        "Retry-After",
+    ],
 )
 
 
 @app.middleware("http")
-async def add_owasp_security_headers(request, call_next):
+async def add_owasp_security_headers(request: Request, call_next):
     """Enforces strict OWASP security headers across all API responses."""
     response = await call_next(request)
     response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
@@ -402,8 +436,22 @@ async def add_owasp_security_headers(request, call_next):
     return response
 
 
+@app.exception_handler(DatabaseUnavailableError)
+async def database_unavailable_exception_handler(request: Request, exc: DatabaseUnavailableError):
+    """[FIX-01] Převádí nedostupnou produkční DB na deterministický HTTP 503 Service Unavailable."""
+    logger.error("CRITICAL: Production database unavailable: %s", exc)
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={
+            "status": "error",
+            "type": "DatabaseUnavailableError",
+            "detail": "Database service is temporarily unavailable.",
+        },
+    )
+
+
 @app.exception_handler(SQLAlchemyError)
-async def sqlalchemy_exception_handler(request, exc: SQLAlchemyError):
+async def sqlalchemy_exception_handler(request: Request, exc: SQLAlchemyError):
     """Intercepts and gracefully sanitizes database-level exceptions globally."""
     logger.exception("CRITICAL: Database exception intercepted across router boundaries: %s", exc)
     return JSONResponse(
@@ -414,6 +462,69 @@ async def sqlalchemy_exception_handler(request, exc: SQLAlchemyError):
             "message": "A critical storage plane or relational integrity constraint error occurred within O.M.N.I.S.",
         },
     )
+
+
+# ==========================================================
+# [FIX-06] Liveness (/livez) & Readiness (/readyz) Probes
+# ==========================================================
+
+@app.get("/livez", tags=["System"])
+async def liveness_probe():
+    """Liveness sonda: vrací 200 OK, pokud běží ASGI proces."""
+    return {
+        "status": "alive",
+        "service": "OMNIS by Suseto",
+        "version": "4.5.0",
+    }
+
+
+@app.get("/readyz", tags=["System"])
+async def readiness_probe(request: Request):
+    """
+    Readiness sonda: ověřuje živé DB spojení (SELECT 1), dokončenou inicializaci Vaultu,
+    stav Alembic migrací a vylučuje mock režim. Při jakékoliv odchylce vrací HTTP 503.
+    """
+    reasons: List[str] = []
+
+    if not getattr(request.app.state, "ready", False):
+        reasons.append("app_not_ready")
+    if not getattr(request.app.state, "vault_loaded", False):
+        reasons.append("vault_not_loaded")
+    if not getattr(request.app.state, "migrations_applied", False):
+        reasons.append("migrations_not_applied")
+
+    if (
+        db_module.engine is None
+        or db_module.async_session_factory is None
+        or isinstance(db_module.async_session_factory, db_module._NullSessionFactory)
+    ):
+        reasons.append("database_mock_or_unconfigured")
+    else:
+        try:
+            async with db_module.async_session_factory() as session:
+                await session.execute(text("SELECT 1"))
+        except Exception as exc:
+            logger.warning("Readiness DB probe failed: %s", exc)
+            reasons.append("database_query_failed")
+
+    if reasons:
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={
+                "status": "not_ready",
+                "reasons": reasons,
+                "service": "OMNIS by Suseto",
+            },
+        )
+
+    return {
+        "status": "ready",
+        "service": "OMNIS by Suseto",
+        "version": "4.5.0",
+        "database": "connected",
+        "vault": "loaded",
+        "migrations": "applied",
+    }
 
 
 app.include_router(system_router)
@@ -444,6 +555,7 @@ app.include_router(remote_config_router)
 # ==========================================================
 topology_router = APIRouter(prefix="/api/topology", tags=["Topological & Stability Metrics"])
 
+
 @topology_router.get("/metrics")
 async def get_topology_metrics(
     v: int = 8,
@@ -454,12 +566,14 @@ async def get_topology_metrics(
     """Vrací Eulerovu charakteristiku a Bettiho čísla kognitivního prostoru."""
     try:
         from backend.topology import calculate_euler_characteristic, calculate_betti_numbers
+
         chi = calculate_euler_characteristic(v, e, f)
         betti = calculate_betti_numbers(v, e, f)
         return {"status": "success", "euler_characteristic_chi": chi, "betti_numbers": betti}
     except Exception as exc:
         logger.warning("Topology metrics calculation error: %s", exc)
         return {"status": "error", "detail": "Výpočet topologických metrik selhal."}
+
 
 @topology_router.post("/cascade-risk")
 async def evaluate_cascade_risk(
@@ -469,11 +583,13 @@ async def evaluate_cascade_risk(
     """Vyhodnotí perkolační kaskádové riziko napříč doménami."""
     try:
         from backend.percolation import eval_cascade_risk
-        status = eval_cascade_risk(payload.get("domains_status", {}))
-        return {"status": "success", "cascade_status": status}
+
+        cascade_status = eval_cascade_risk(payload.get("domains_status", {}))
+        return {"status": "success", "cascade_status": cascade_status}
     except Exception as exc:
         logger.warning("Cascade risk evaluation error: %s", exc)
         return {"status": "error", "detail": "Vyhodnocení kaskádového rizika selhalo."}
+
 
 @topology_router.get("/token-budget")
 async def get_token_budget_recommendation(
@@ -483,26 +599,56 @@ async def get_token_budget_recommendation(
     """Vrátí adaptivní alokaci tokenů na základě systémového pnutí sigma."""
     try:
         from backend.token_manager import calculate_token_budget
+
         budget = calculate_token_budget(sigma)
         return {"status": "success", "sigma": sigma, "budget": budget}
     except Exception as exc:
         logger.warning("Token budget calculation error: %s", exc)
         return {"status": "error", "detail": "Výpočet tokenového rozpočtu selhal."}
 
+
 app.include_router(topology_router)
+
 
 @app.post("/api/v1/inference/cascade", tags=["LLM Cascade"])
 async def run_unified_llm_cascade(
-    payload: dict,
-    _current_user: User = Depends(get_current_user),
+    req: CascadeInferenceRequest,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ):
-    """Jednotná LLM brána propojující lokální Gemma 4 (tools/gemma4/agent.yaml) s cloud failoverem a Circuit Breakerem."""
+    """[FIX-04] Jednotná LLM brána se striktní Pydantic v2 validací, whitelistováním modelů, rate limitem, kvótou a timeoutem."""
     from backend.app.llm_cascade import get_llm_cascade
 
-    messages = payload.get("messages", [{"role": "user", "content": str(payload.get("prompt", "Hello OMNIS"))}])
-    mode = payload.get("mode")
+    validated_model = await validate_model_against_registry(req.model, str(current_user.role or "STANDARD_USER"), db)
+    messages = req.to_messages()
+    est_in = estimate_messages_tokens(messages)
+    ticket = await rate_limiter.check_and_reserve(
+        request=request,
+        user=current_user,
+        estimated_input_tokens=est_in,
+        scope="inference",
+    )
+    response.headers["X-RateLimit-Limit"] = str(ticket.limit)
+    response.headers["X-RateLimit-Remaining"] = str(ticket.remaining)
+
     cascade = get_llm_cascade()
-    return await cascade.generate_completion(messages, override_mode=mode)
+    result = await run_with_timeout(
+        cascade.generate_completion(messages, override_mode=req.mode),
+        timeout_seconds=get_inference_timeout_seconds(),
+        operation_name="llm_cascade",
+    )
+    completion_text = str(result.get("content") or "") if isinstance(result, dict) else ""
+    await rate_limiter.record_usage_and_audit(
+        user=current_user,
+        db=db,
+        endpoint="/api/v1/inference/cascade",
+        model_used=validated_model or str((result or {}).get("provider") or req.mode or "cascade"),
+        prompt_tokens=est_in,
+        completion_tokens=estimate_tokens(completion_text),
+    )
+    return result
 
 
 @app.get("/api/v1/inference/cascade/status", tags=["LLM Cascade"])
@@ -534,6 +680,7 @@ async def download_apk():
                 filename="Omnis-install.apk",
             )
     return JSONResponse(status_code=404, content={"error": "APK soubor nebyl nalezen."})
+
 
 # Expand included routers into concrete routes so route inspection and URL matching work reliably.
 flattened_routes = []

@@ -1,30 +1,44 @@
 from __future__ import annotations
+
 import logging
 import os
-import urllib.parse
-from typing import AsyncGenerator, Iterable, Optional, Dict, Any, List
-from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
-from backend.models import Base
+import ssl
+from pathlib import Path
+from typing import Any, AsyncGenerator, Dict, Iterable, List, Optional
+
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+
+from backend.config import is_production_env
 from backend.security.env_secrets import get_secret
 
 logger = logging.getLogger("omnis.db")
 
-# Primární databázové úložiště v OSS architektuře je PostgreSQL 17 (pgvector + Apache AGE + pgcrypto).
-# Pro lokální testy bez DB instance se automaticky přepne do SQLite / in-memory režimu.
-DATABASE_URL = None
-raw_db_url = (get_secret("DATABASE_URL") or get_secret("OMNIS_DATABASE_URL") or "").strip()
-if raw_db_url.startswith(("sqlite", "postgresql://", "postgresql+asyncpg://", "postgres://")):
-    DATABASE_URL = raw_db_url
-elif raw_db_url:
-    logger.warning("Nepodporovaný formát DATABASE_URL; databáze poběží v mock režimu.")
-else:
-    logger.info("DATABASE_URL není nastaveno; databázová vrstva využije mock session nebo lokální fallback.")
+_SUPPORTED_DB_SCHEMES = ("sqlite", "postgresql://", "postgresql+asyncpg://", "postgres://")
 
-AUDIT_DATABASE_URL = None
-raw_audit_db_url = (get_secret("AUDIT_DATABASE_URL") or "").strip()
-if raw_audit_db_url.startswith(("sqlite", "postgresql://", "postgresql+asyncpg://", "postgres://")):
-    AUDIT_DATABASE_URL = raw_audit_db_url
+
+class DatabaseUnavailableError(RuntimeError):
+    """Vyvoláno při nedostupné databázi v produkčním režimu (fail-closed -> HTTP 503)."""
+
+
+def _resolve_env_value(key: str) -> str:
+    live = os.getenv(key)
+    if live is not None and live.strip():
+        return live.strip()
+    return (get_secret(key) or "").strip()
+
+
+def _normalize_async_db_url(raw_url: str) -> str:
+    url = raw_url.strip()
+    if url.startswith("postgresql://"):
+        return url.replace("postgresql://", "postgresql+asyncpg://", 1)
+    if url.startswith("postgres://"):
+        return url.replace("postgres://", "postgresql+asyncpg://", 1)
+    return url
+
+
+def _is_production(env_override: Optional[str] = None) -> bool:
+    return is_production_env(env_override)
 
 
 class _QueryResult:
@@ -45,6 +59,12 @@ class _QueryResult:
 
 
 class _MockSession:
+    def __init__(self) -> None:
+        if _is_production():
+            raise DatabaseUnavailableError(
+                "CRITICAL: _MockSession is strictly prohibited when ENV=production."
+            )
+
     async def __aenter__(self):
         return self
 
@@ -78,74 +98,25 @@ class _MockSession:
 
 class _NullSessionFactory:
     def __call__(self):
+        if _is_production():
+            raise DatabaseUnavailableError(
+                "CRITICAL: _NullSessionFactory is strictly prohibited when ENV=production."
+            )
         return _MockSession()
 
 
 def is_mock_session(session: Any) -> bool:
-    """Vrací True, pokud SQLAlchemy běží bez připojené SQL databáze (lokální in-memory fallback)."""
+    """Vrací True, pokud SQLAlchemy běží bez připojené SQL databáze (pouze mimo produkci)."""
     return isinstance(session, _MockSession)
 
 
-engine = None
-async_session_factory = None
-
-if DATABASE_URL:
-    logger.info("Database URL detected. Preparing PostgreSQL 17 / SQL connection pool...")
-    try:
-        url = DATABASE_URL
-        if url.startswith("postgresql://"):
-            url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
-        elif url.startswith("postgres://"):
-            url = url.replace("postgres://", "postgresql+asyncpg://", 1)
-
-        engine_kwargs = {
-            "echo": False,
-            "pool_pre_ping": True,
-            "pool_recycle": 300,  # 5 min recycle for PostgreSQL TCP stability
-        }
-
-        if "sqlite" not in url:
-            engine_kwargs["pool_size"] = 10
-            engine_kwargs["max_overflow"] = 10
-            engine_kwargs["pool_timeout"] = 30
-
-            import ssl
-            connect_args = {}
-            allow_self_signed = os.getenv("DB_SSL_ALLOW_SELF_SIGNED", "").lower() in ("1", "true", "yes")
-            if os.getenv("DB_SSL_CA"):
-                ssl_ctx = ssl.create_default_context(cafile=os.getenv("DB_SSL_CA"))
-                connect_args["ssl"] = ssl_ctx
-            elif "neon.tech" in url or "sslmode=require" in url or "ssl=require" in url:
-                ssl_ctx = ssl.create_default_context()
-                if allow_self_signed:
-                    ssl_ctx.check_hostname = False
-                    ssl_ctx.verify_mode = ssl.CERT_NONE
-                connect_args["ssl"] = ssl_ctx
-
-            if connect_args:
-                engine_kwargs["connect_args"] = connect_args
-
-        engine = create_async_engine(url, **engine_kwargs)
-
-        async_session_factory = async_sessionmaker(
-            bind=engine,
-            class_=AsyncSession,
-            expire_on_commit=False,
-        )
-        logger.info("PostgreSQL AsyncEngine configured with asyncpg connection pool.")
-    except Exception as e:
-        logger.error(
-            f"Failed to create async database engine: {e}. Falling back to mock session."
-        )
-        async_session_factory = _NullSessionFactory()
-else:
-    logger.info(
-        "No DATABASE_URL environment variable found. Falling back to in-memory mock session."
-    )
-    async_session_factory = _NullSessionFactory()
-
-
 class _SyncMockSession:
+    def __init__(self) -> None:
+        if _is_production():
+            raise DatabaseUnavailableError(
+                "CRITICAL: _SyncMockSession is strictly prohibited when ENV=production."
+            )
+
     def __enter__(self):
         return self
 
@@ -166,126 +137,255 @@ class _SyncMockSession:
 
 
 def SessionLocal():
+    if _is_production():
+        raise DatabaseUnavailableError(
+            "CRITICAL: Synchronous mock SessionLocal is prohibited when ENV=production."
+        )
     return _SyncMockSession()
 
 
-audit_engine = None
-audit_session_factory = None
-if AUDIT_DATABASE_URL:
-    try:
-        audit_url = AUDIT_DATABASE_URL
-        if audit_url.startswith("postgresql://"):
-            audit_url = audit_url.replace("postgresql://", "postgresql+asyncpg://", 1)
-        elif audit_url.startswith("postgres://"):
-            audit_url = audit_url.replace("postgres://", "postgresql+asyncpg://", 1)
-        audit_engine = create_async_engine(audit_url, echo=False, pool_pre_ping=True, pool_recycle=300)
-        audit_session_factory = async_sessionmaker(bind=audit_engine, class_=AsyncSession, expire_on_commit=False)
-        logger.info("Least-privilege Audit AsyncEngine configured.")
-    except Exception as audit_err:
-        logger.warning(f"Audit engine fallback to primary DB: {audit_err}")
+DATABASE_URL: Optional[str] = None
+AUDIT_DATABASE_URL: Optional[str] = None
+engine: Optional[AsyncEngine] = None
+async_session_factory: Any = None
+audit_engine: Optional[AsyncEngine] = None
+audit_session_factory: Any = None
 
 
-async def init_db():
-    if engine is not None:
-        logger.info("Initializing PostgreSQL 17 / SQLite database schema...")
-        try:
-            async with engine.begin() as conn:
-                dialect_name = conn.dialect.name
-                if dialect_name != "sqlite":
-                    for ext_name in ("vector", "age", "pgcrypto"):
-                        try:
-                            await conn.execute(text(f"CREATE EXTENSION IF NOT EXISTS {ext_name};"))
-                        except Exception as ext_err:
-                            logger.warning(
-                                f"Could not create extension {ext_name} (might already exist or insufficient privileges): {ext_err}"
-                            )
+def _build_engine_kwargs(url: str) -> Dict[str, Any]:
+    engine_kwargs: Dict[str, Any] = {
+        "echo": False,
+        "pool_pre_ping": True,
+        "pool_recycle": 300,
+    }
+    if "sqlite" not in url:
+        engine_kwargs["pool_size"] = 10
+        engine_kwargs["max_overflow"] = 10
+        engine_kwargs["pool_timeout"] = 30
 
-                await conn.run_sync(Base.metadata.create_all)
+        connect_args: Dict[str, Any] = {}
+        allow_self_signed = os.getenv("DB_SSL_ALLOW_SELF_SIGNED", "").lower() in ("1", "true", "yes")
+        if os.getenv("DB_SSL_CA"):
+            ssl_ctx = ssl.create_default_context(cafile=os.getenv("DB_SSL_CA"))
+            connect_args["ssl"] = ssl_ctx
+        elif "neon.tech" in url or "sslmode=require" in url or "ssl=require" in url:
+            ssl_ctx = ssl.create_default_context()
+            if allow_self_signed:
+                ssl_ctx.check_hostname = False
+                ssl_ctx.verify_mode = ssl.CERT_NONE
+            connect_args["ssl"] = ssl_ctx
 
-                # Bezpečná migrace sloupců pro existující databáze (PostgreSQL i SQLite)
-                try:
-                    if dialect_name == "sqlite":
-                        pragma_res = await conn.execute(text("PRAGMA table_info(users)"))
-                        existing_cols = {row[1] for row in pragma_res.fetchall()}
-                        if "is_approved" not in existing_cols:
-                            await conn.execute(text("ALTER TABLE users ADD COLUMN is_approved BOOLEAN DEFAULT 0"))
-                    else:
-                        await conn.execute(text(
-                            "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_approved BOOLEAN DEFAULT FALSE"
-                        ))
-                        await conn.execute(text(
-                            "ALTER TABLE vector_memories ADD COLUMN IF NOT EXISTS embedding_64 vector(64)"
-                        ))
-                        await conn.execute(text(
-                            "ALTER TABLE omnis_memory_records ADD COLUMN IF NOT EXISTS embedding_64 vector(64)"
-                        ))
-                        await conn.execute(text(
-                            "ALTER TABLE omnis_messages ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(128)"
-                        ))
-                        await conn.execute(text(
-                            "ALTER TABLE omnis_memory_records ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(128)"
-                        ))
-                except Exception as mig_err:
-                    logger.warning(f"Migrace sloupců přeskočena: {mig_err}")
+        if connect_args:
+            engine_kwargs["connect_args"] = connect_args
+    return engine_kwargs
 
-                # Migrace pro hlavního vlastníka (role + automatické schválení)
-                await conn.execute(text(
-                    "UPDATE users SET role = 'ADMIN_OPERATOR', is_approved = TRUE WHERE LOWER(email) = 'susetofu@gmail.com'"
-                ))
 
-            # Concurrent HNSW 64D indexy mimo transakci (vyžadováno PostgreSQL AUTOCOMMIT)
-            if engine.dialect.name != "sqlite":
-                try:
-                    async with engine.connect() as idx_conn:
-                        autocommit_conn = await idx_conn.execution_options(isolation_level="AUTOCOMMIT")
-                        await autocommit_conn.execute(text(
-                            "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_rag_memory_64d_hnsw_cosine "
-                            "ON rag_memory_64d USING hnsw (embedding vector_cosine_ops) "
-                            "WITH (m = 16, ef_construction = 128);"
-                        ))
-                        await autocommit_conn.execute(text(
-                            "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_vector_memories_hnsw_64 "
-                            "ON vector_memories USING hnsw (embedding_64 vector_cosine_ops) "
-                            "WITH (m = 16, ef_construction = 64);"
-                        ))
-                        await autocommit_conn.execute(text(
-                            "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_omnis_memory_hnsw_64 "
-                            "ON omnis_memory_records USING hnsw (embedding_64 vector_cosine_ops) "
-                            "WITH (m = 16, ef_construction = 64);"
-                        ))
-                except Exception as idx_err:
-                    logger.warning(f"Concurrent HNSW 64D index creation skipped: {idx_err}")
+def configure_database(
+    raw_database_url: Optional[str] = None,
+    raw_audit_url: Optional[str] = None,
+    env: Optional[str] = None,
+) -> None:
+    """Inicializuje SQLAlchemy async engine. V ENV=production vynucuje fail-fast bez mock fallbacku."""
+    global DATABASE_URL, AUDIT_DATABASE_URL, engine, async_session_factory, audit_engine, audit_session_factory
 
-            logger.info("Database schema tables created/verified and admin migration applied.")
-        except Exception as err:
-            logger.error(f"Database schema initialization failed: {err}")
-            raise err
+    is_prod = _is_production(env)
+    raw_db = (
+        raw_database_url
+        if raw_database_url is not None
+        else (_resolve_env_value("DATABASE_URL") or _resolve_env_value("OMNIS_DATABASE_URL"))
+    ).strip()
+
+    DATABASE_URL = None
+    engine = None
+    async_session_factory = None
+
+    if raw_db.startswith(_SUPPORTED_DB_SCHEMES):
+        DATABASE_URL = raw_db
+    elif raw_db:
+        msg = "Nepodporovaný formát DATABASE_URL."
+        if is_prod:
+            raise RuntimeError(f"CRITICAL PRODUCTION DB ERROR: {msg}")
+        logger.warning("%s Databáze poběží v neprodukčním mock režimu.", msg)
     else:
-        logger.info("Mock database environment: init_db is a no-op.")
+        if is_prod:
+            raise RuntimeError(
+                "CRITICAL PRODUCTION DB ERROR: DATABASE_URL není nastaveno; mock fallback je v produkci zakázán."
+            )
+        logger.info("DATABASE_URL není nastaveno; v neprodukčním režimu se použije mock session.")
+
+    if DATABASE_URL:
+        try:
+            url = _normalize_async_db_url(DATABASE_URL)
+            engine = create_async_engine(url, **_build_engine_kwargs(url))
+            async_session_factory = async_sessionmaker(
+                bind=engine,
+                class_=AsyncSession,
+                expire_on_commit=False,
+            )
+            logger.info("Async SQLAlchemy engine configured successfully.")
+        except Exception as exc:
+            engine = None
+            async_session_factory = None
+            if is_prod:
+                raise RuntimeError(
+                    f"CRITICAL PRODUCTION DB ERROR: Failed to create SQLAlchemy engine: {exc}"
+                ) from exc
+            logger.error("Failed to create async database engine in non-prod: %s. Falling back to mock.", exc)
+            async_session_factory = _NullSessionFactory()
+    else:
+        async_session_factory = _NullSessionFactory()
+
+    # Audit database engine (least-privilege omnis_audit_append)
+    raw_audit = (
+        raw_audit_url if raw_audit_url is not None else _resolve_env_value("AUDIT_DATABASE_URL")
+    ).strip()
+    AUDIT_DATABASE_URL = raw_audit if raw_audit.startswith(_SUPPORTED_DB_SCHEMES) else None
+    audit_engine = None
+    audit_session_factory = None
+    if AUDIT_DATABASE_URL:
+        try:
+            audit_url = _normalize_async_db_url(AUDIT_DATABASE_URL)
+            audit_engine = create_async_engine(audit_url, echo=False, pool_pre_ping=True, pool_recycle=300)
+            audit_session_factory = async_sessionmaker(
+                bind=audit_engine, class_=AsyncSession, expire_on_commit=False
+            )
+            logger.info("Least-privilege Audit AsyncEngine configured.")
+        except Exception as audit_err:
+            if is_prod:
+                raise RuntimeError(
+                    f"CRITICAL PRODUCTION DB ERROR: Failed to create Audit AsyncEngine: {audit_err}"
+                ) from audit_err
+            logger.warning("Audit engine fallback to primary DB in non-prod: %s", audit_err)
+
+
+# Výchozí konfigurace při importu modulu
+configure_database()
+
+
+def _run_alembic_upgrade_sync(sync_conn: Any) -> None:
+    """Deterministicky spustí Alembic migrace na předaném synchronním SQLAlchemy spojení."""
+    from alembic import command
+    from alembic.config import Config
+
+    repo_root = Path(__file__).resolve().parents[1]
+    alembic_ini_path = repo_root / "alembic.ini"
+    if not alembic_ini_path.is_file():
+        raise RuntimeError(f"CRITICAL: Chybí konfigurační soubor Alembic: {alembic_ini_path}")
+
+    cfg = Config(str(alembic_ini_path))
+    cfg.set_main_option("script_location", str(repo_root / "alembic"))
+    cfg.attributes["connection"] = sync_conn
+    command.upgrade(cfg, "head")
+
+
+async def verify_database_connection() -> None:
+    """Ověří živé spojení s databází pomocí SELECT 1. V produkci při chybě vyvolá DatabaseUnavailableError."""
+    if engine is None or async_session_factory is None or isinstance(async_session_factory, _NullSessionFactory):
+        raise DatabaseUnavailableError("Database engine is not configured.")
+    try:
+        async with engine.connect() as conn:
+            await conn.execute(text("SELECT 1"))
+    except Exception as exc:
+        raise DatabaseUnavailableError(f"Database connectivity verification failed: {exc}") from exc
+
+
+async def init_db() -> None:
+    """
+    Inicializuje databázové schéma pomocí verzovaných migrací Alembic a ověří spojení.
+    V ENV=production jakákoliv chyba okamžitě vyhodí výjimku (fail-fast).
+    """
+    is_prod = _is_production()
+    if engine is None or isinstance(async_session_factory, _NullSessionFactory):
+        if is_prod:
+            raise RuntimeError(
+                "CRITICAL PRODUCTION DB ERROR: Cannot run init_db() without an active SQLAlchemy engine."
+            )
+        logger.info("Non-production mock database environment: init_db is a no-op.")
+        return
+
+    logger.info("Verifying database connectivity and running Alembic migrations...")
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(text("SELECT 1"))
+            dialect_name = conn.dialect.name
+            if dialect_name != "sqlite":
+                for ext_name in ("vector", "age", "pgcrypto"):
+                    await conn.execute(text(f"CREATE EXTENSION IF NOT EXISTS {ext_name};"))
+            await conn.run_sync(_run_alembic_upgrade_sync)
+
+        if engine.dialect.name != "sqlite":
+            async with engine.connect() as idx_conn:
+                autocommit_conn = await idx_conn.execution_options(isolation_level="AUTOCOMMIT")
+                await autocommit_conn.execute(
+                    text(
+                        "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_rag_memory_64d_hnsw_cosine "
+                        "ON rag_memory_64d USING hnsw (embedding vector_cosine_ops) "
+                        "WITH (m = 16, ef_construction = 128);"
+                    )
+                )
+                await autocommit_conn.execute(
+                    text(
+                        "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_vector_memories_hnsw_64 "
+                        "ON vector_memories USING hnsw (embedding_64 vector_cosine_ops) "
+                        "WITH (m = 16, ef_construction = 64);"
+                    )
+                )
+                await autocommit_conn.execute(
+                    text(
+                        "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_omnis_memory_hnsw_64 "
+                        "ON omnis_memory_records USING hnsw (embedding_64 vector_cosine_ops) "
+                        "WITH (m = 16, ef_construction = 64);"
+                    )
+                )
+
+        logger.info("Database connectivity verified and Alembic migrations applied cleanly.")
+    except Exception as err:
+        logger.error("Database initialization or Alembic migration failed: %s", err)
+        raise
 
 
 async def get_db() -> AsyncGenerator:
-    """Provide either a real SQLAlchemy AsyncSession or a mock fallback session."""
-    if engine is not None and async_session_factory is not None:
-        try:
-            async with async_session_factory() as session:
-                try:
-                    yield session
-                except Exception as e:
-                    logger.error(f"Error during database session operation: {e}")
-                    await session.rollback()
-                    raise
-                finally:
-                    await session.close()
-        except Exception as conn_err:
-            from backend.config import get_settings
-            if get_settings().is_production:
-                logger.error(f"Database connection unavailable in production: {conn_err}")
-                raise
-            logger.warning(f"Database connection unavailable, falling back to mock session: {conn_err}")
-            yield _MockSession()
-    else:
+    """
+    Poskytuje SQLAlchemy AsyncSession.
+    V produkci (ENV=production) je mock fallback zakázán — při nedostupné DB vyhodí DatabaseUnavailableError (RuntimeError / HTTP 503).
+    """
+    is_prod = _is_production()
+
+    if engine is None or async_session_factory is None or isinstance(async_session_factory, _NullSessionFactory):
+        if is_prod:
+            raise DatabaseUnavailableError(
+                "Database unavailable in production: SQLAlchemy engine is not initialized."
+            )
         yield _MockSession()
+        return
+
+    session: Optional[AsyncSession] = None
+    try:
+        session = async_session_factory()
+        await session.execute(text("SELECT 1"))
+    except Exception as conn_err:
+        if session is not None:
+            try:
+                await session.close()
+            except Exception:
+                pass
+        if is_prod:
+            logger.error("Database connection unavailable in production: %s", conn_err)
+            raise DatabaseUnavailableError(
+                f"Database connection unavailable in production: {conn_err}"
+            ) from conn_err
+        logger.warning("Database connection unavailable in non-prod, falling back to mock session: %s", conn_err)
+        yield _MockSession()
+        return
+
+    try:
+        yield session
+    except Exception as e:
+        logger.error("Error during database session operation: %s", e)
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
 
 
 async def get_audit_db() -> AsyncGenerator:
@@ -319,6 +419,15 @@ async def set_pg_rls_context(db: AsyncSession, user_id: str, role: str = "STANDA
 def get_pool_status() -> Dict[str, Any]:
     """Vrací diagnostiku stavu connection poolu pro /api/v1/health."""
     if engine is None:
+        if _is_production():
+            return {
+                "driver": "unconfigured",
+                "status": "unavailable",
+                "pool_size": 0,
+                "checked_in": 0,
+                "checked_out": 0,
+                "overflow": 0,
+            }
         return {
             "driver": "mock",
             "status": "in_memory_emulation",
@@ -456,6 +565,7 @@ async def hybrid_search_knowledge(
             # 1. HNSW kosinová vzdálenost (Dense retrieval) prioritně nad rag_memory_64d (PostgreSQL)
             if query_embedding and dialect_str != "sqlite":
                 import json
+
                 query_vec_str = json.dumps([float(v) for v in query_embedding])
                 if len(query_embedding) == 64:
                     try:
@@ -498,7 +608,7 @@ async def hybrid_search_knowledge(
                                     "cosine_distance": float(row[5] or 0.0),
                                 }
                     except Exception as rag_err:
-                        logger.debug(f"rag_memory_64d dense lookup fallback to vector_memories: {rag_err}")
+                        logger.debug("rag_memory_64d dense lookup fallback to vector_memories: %s", rag_err)
 
                     if not dense_ranks:
                         if user_id:
@@ -642,9 +752,9 @@ async def hybrid_search_knowledge(
                         "cosine_distance": 0.5,
                     }
         except Exception as query_err:
-            logger.warning(f"Chyba při pgvector hybridním dotazování: {query_err}. Použije se záložní syntéza.")
+            logger.warning("Chyba při pgvector hybridním dotazování: %s. Použije se záložní syntéza.", query_err)
 
-    # 3. Fallback pokud databáze nevrátila výsledky (např. prázdná DB nebo mock režim)
+    # 3. Fallback pokud databáze nevrátila výsledky (např. prázdná DB)
     if not results_map:
         fallback_docs = [
             {
@@ -668,7 +778,6 @@ async def hybrid_search_knowledge(
             results_map[doc_id] = item
 
     # 4. Aplikace Reciprocal Rank Fusion (RRF)
-    # RRF(d) = sum_{m} 1 / (rrf_k + rank_m(d))
     scored_results = []
     for doc_id, doc in results_map.items():
         dense_rank = dense_ranks.get(doc_id, 1000)
@@ -679,4 +788,3 @@ async def hybrid_search_knowledge(
 
     scored_results.sort(key=lambda x: x["rrf_score"], reverse=True)
     return scored_results[:limit]
-

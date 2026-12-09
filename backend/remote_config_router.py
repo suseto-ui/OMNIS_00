@@ -7,10 +7,10 @@ from __future__ import annotations
 import json
 import logging
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.admin_router import get_current_admin
@@ -20,6 +20,16 @@ from backend.database import get_db
 from backend.gemini_service import cognitive_service
 from backend.models import User
 from backend.security import sanitize_prompt
+from backend.security.rate_limit_guard import (
+    ALLOWED_DOCUMENT_MIMES,
+    ALLOWED_VISION_MIMES,
+    estimate_tokens,
+    get_inference_timeout_seconds,
+    rate_limiter,
+    run_with_timeout,
+    sanitize_filename,
+    validate_and_decode_base64_payload,
+)
 from backend.vault_config_service import (
     build_bootstrap_payload,
     build_client_gate_payload,
@@ -59,38 +69,54 @@ class UserPreferencesPatch(BaseModel):
 
 
 class VisionOcrRequest(BaseModel):
-    image_base64: str = Field(..., min_length=8)
-    mime_type: str = Field(default="image/jpeg")
-    mode: str = Field(default="general")  # general | legal_audit
+    model_config = ConfigDict(extra="forbid")
+
+    image_base64: str = Field(..., min_length=8, max_length=22_000_000)
+    mime_type: Literal["image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif"] = Field(default="image/jpeg")
+    mode: Literal["general", "legal_audit"] = Field(default="general")
 
 
 class DocumentExtractRequest(BaseModel):
-    data_base64: str = Field(..., min_length=8)
-    mime_type: str = Field(default="application/pdf")
-    filename: Optional[str] = None
+    model_config = ConfigDict(extra="forbid")
+
+    data_base64: str = Field(..., min_length=8, max_length=22_000_000)
+    mime_type: Literal[
+        "application/pdf",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "text/plain",
+    ] = Field(default="application/pdf")
+    filename: Optional[str] = Field(default=None, max_length=180)
 
 
 class DialecticRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     thesis: str = Field(..., min_length=2, max_length=12000)
-    domain: str = Field(default="SYSTEMS_INTELLIGENCE")
-    mode: Optional[str] = None
+    domain: str = Field(default="SYSTEMS_INTELLIGENCE", min_length=2, max_length=64)
+    mode: Optional[Literal["gemma4_local", "groq", "gemini", "openrouter", "all"]] = None
 
 
 class ComparisonRecordSpec(BaseModel):
-    id: str = ""
-    title: str = ""
-    content: str = ""
-    domain: str = "SYSTEMS_INTELLIGENCE"
-    composite_score: float = 0.5
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(default="", max_length=128)
+    title: str = Field(default="", max_length=256)
+    content: str = Field(default="", max_length=16000)
+    domain: str = Field(default="SYSTEMS_INTELLIGENCE", max_length=64)
+    composite_score: float = Field(default=0.5, ge=0.0, le=1.0)
 
 
 class CompareRecordsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     records: List[ComparisonRecordSpec] = Field(..., min_length=2, max_length=12)
 
 
 class SummarizeThreadRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     records: List[str] = Field(..., min_length=1, max_length=200)
-    thread_title: Optional[str] = None
+    thread_title: Optional[str] = Field(default=None, max_length=200)
 
 
 class VaultKeyUpsertRequest(BaseModel):
@@ -187,9 +213,26 @@ def _extract_json_block(text: str) -> Optional[Dict[str, Any]]:
 @remote_config_router.post("/inference/vision-ocr")
 async def proxy_vision_ocr(
     req: VisionOcrRequest,
-    _current_user: User = Depends(get_current_user),
+    request: Request,
+    response: Response,
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
+    clean_b64, decoded_bytes, normalized_mime = validate_and_decode_base64_payload(
+        req.image_base64,
+        req.mime_type,
+        ALLOWED_VISION_MIMES,
+    )
+    est_in = 512 + min(4096, len(decoded_bytes) // 256)
+    ticket = await rate_limiter.check_and_reserve(
+        request=request,
+        user=current_user,
+        estimated_input_tokens=est_in,
+        scope="inference",
+    )
+    response.headers["X-RateLimit-Limit"] = str(ticket.limit)
+    response.headers["X-RateLimit-Remaining"] = str(ticket.remaining)
+
     policy = await get_active_prompt_policy("vision_ocr_prompt", db)
     legal_policy = await get_active_prompt_policy("legal_ocr_rules", db)
     sys_prompt = str(policy.get("content_text") or "Extrahuj přesně viditelný text a strukturu obrazu.")
@@ -197,12 +240,24 @@ async def proxy_vision_ocr(
         keywords = ", ".join((legal_policy.get("config_json") or {}).get("flag_keywords") or [])
         sys_prompt += f"\nProveď i kontrolu rizikových ujednání (klíčové indikátory: {keywords})."
 
-    text, model_used, err = await cognitive_service.generate_raw_text(
-        prompt="Analyzuj přiložený obraz a vrať přesný přepis i zjištěné struktury.",
-        system_instruction=sys_prompt,
-        temperature=0.1,
-        inline_data_b64=req.image_base64,
-        inline_mime=req.mime_type,
+    text, model_used, err = await run_with_timeout(
+        cognitive_service.generate_raw_text(
+            prompt="Analyzuj přiložený obraz a vrať přesný přepis i zjištěné struktury.",
+            system_instruction=sys_prompt,
+            temperature=0.1,
+            inline_data_b64=clean_b64,
+            inline_mime=normalized_mime,
+        ),
+        timeout_seconds=get_inference_timeout_seconds(),
+        operation_name="vision_ocr",
+    )
+    await rate_limiter.record_usage_and_audit(
+        user=current_user,
+        db=db,
+        endpoint="/api/v1/inference/vision-ocr",
+        model_used=model_used or "gemini-vision-server",
+        prompt_tokens=est_in,
+        completion_tokens=estimate_tokens(text or ""),
     )
     if not text:
         raise HTTPException(
@@ -220,18 +275,48 @@ async def proxy_vision_ocr(
 @remote_config_router.post("/inference/document-extract")
 async def proxy_document_extract(
     req: DocumentExtractRequest,
-    _current_user: User = Depends(get_current_user),
+    request: Request,
+    response: Response,
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
+    clean_b64, decoded_bytes, normalized_mime = validate_and_decode_base64_payload(
+        req.data_base64,
+        req.mime_type,
+        ALLOWED_DOCUMENT_MIMES,
+    )
+    est_in = 512 + min(8192, len(decoded_bytes) // 128)
+    ticket = await rate_limiter.check_and_reserve(
+        request=request,
+        user=current_user,
+        estimated_input_tokens=est_in,
+        scope="inference",
+    )
+    response.headers["X-RateLimit-Limit"] = str(ticket.limit)
+    response.headers["X-RateLimit-Remaining"] = str(ticket.remaining)
+
     policy = await get_active_prompt_policy("document_extract_prompt", db)
     sys_prompt = str(policy.get("content_text") or "Extrahuj čistý strukturovaný text dokumentu.")
-    doc_label = req.filename or "dokument"
-    text, model_used, err = await cognitive_service.generate_raw_text(
-        prompt=f"Extrahuj veškerý text a klíčové sekce z přiloženého souboru '{doc_label}'.",
-        system_instruction=sys_prompt,
-        temperature=0.1,
-        inline_data_b64=req.data_base64,
-        inline_mime=req.mime_type,
+    doc_label = sanitize_filename(req.filename)
+
+    text, model_used, err = await run_with_timeout(
+        cognitive_service.generate_raw_text(
+            prompt=f"Extrahuj veškerý text a klíčové sekce z přiloženého souboru '{doc_label}'.",
+            system_instruction=sys_prompt,
+            temperature=0.1,
+            inline_data_b64=clean_b64,
+            inline_mime=normalized_mime,
+        ),
+        timeout_seconds=get_inference_timeout_seconds(),
+        operation_name="document_extract",
+    )
+    await rate_limiter.record_usage_and_audit(
+        user=current_user,
+        db=db,
+        endpoint="/api/v1/inference/document-extract",
+        model_used=model_used or "gemini-document-server",
+        prompt_tokens=est_in,
+        completion_tokens=estimate_tokens(text or ""),
     )
     if not text:
         raise HTTPException(
@@ -249,12 +334,24 @@ async def proxy_document_extract(
 @remote_config_router.post("/inference/dialectic")
 async def proxy_dialectic_debate(
     req: DialecticRequest,
-    _current_user: User = Depends(get_current_user),
+    request: Request,
+    response: Response,
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
     sanitized = sanitize_prompt(req.thesis)
     if not sanitized.is_safe:
         raise HTTPException(status_code=400, detail="Teze obsahuje nepovolený manipulační vzorec.")
+
+    est_in = estimate_tokens(req.thesis) + 256
+    ticket = await rate_limiter.check_and_reserve(
+        request=request,
+        user=current_user,
+        estimated_input_tokens=est_in,
+        scope="inference",
+    )
+    response.headers["X-RateLimit-Limit"] = str(ticket.limit)
+    response.headers["X-RateLimit-Remaining"] = str(ticket.remaining)
 
     policy = await get_active_prompt_policy("dialectic_debate_prompt", db)
     sys_prompt = (
@@ -264,20 +361,38 @@ async def proxy_dialectic_debate(
         '"synthesis":"...","resilience_score":0.88,"leverage_point":"..."}'
     )
     prompt = f"Doména: {req.domain}\nTeze k oponentuře:\n{sanitized.sanitized_text or req.thesis}"
+    timeout_s = get_inference_timeout_seconds()
 
-    raw_text, model_used, _err = await cognitive_service.generate_raw_text(
-        prompt=prompt,
-        system_instruction=sys_prompt,
-        temperature=0.3,
+    raw_text, model_used, _err = await run_with_timeout(
+        cognitive_service.generate_raw_text(
+            prompt=prompt,
+            system_instruction=sys_prompt,
+            temperature=0.3,
+        ),
+        timeout_seconds=timeout_s,
+        operation_name="dialectic_raw",
     )
     if not raw_text:
-        cascade_res = await get_llm_cascade().generate_completion(
-            [{"role": "system", "content": sys_prompt}, {"role": "user", "content": prompt}],
-            override_mode=req.mode,
+        cascade_res = await run_with_timeout(
+            get_llm_cascade().generate_completion(
+                [{"role": "system", "content": sys_prompt}, {"role": "user", "content": prompt}],
+                override_mode=req.mode,
+            ),
+            timeout_seconds=timeout_s,
+            operation_name="dialectic_cascade",
         )
         if cascade_res.get("status") == "success":
             raw_text = str(cascade_res.get("content") or "")
             model_used = str(cascade_res.get("provider") or "cascade")
+
+    await rate_limiter.record_usage_and_audit(
+        user=current_user,
+        db=db,
+        endpoint="/api/v1/inference/dialectic",
+        model_used=model_used or "deterministic_server_kernel",
+        prompt_tokens=est_in,
+        completion_tokens=estimate_tokens(raw_text or ""),
+    )
 
     parsed = _extract_json_block(raw_text) if raw_text else None
     if parsed and isinstance(parsed, dict):
@@ -300,7 +415,6 @@ async def proxy_dialectic_debate(
             "leverage_point": "Systémová konvergence",
         }
 
-    # Deterministický záložní dialektický závěr ze serveru
     return {
         "status": "fallback",
         "model_used": "deterministic_server_kernel",
@@ -327,7 +441,9 @@ async def proxy_dialectic_debate(
 @remote_config_router.post("/inference/compare")
 async def proxy_compare_records(
     req: CompareRecordsRequest,
-    _current_user: User = Depends(get_current_user),
+    request: Request,
+    response: Response,
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
     master = await get_active_prompt_policy("master_system_prompt", db)
@@ -339,13 +455,32 @@ async def proxy_compare_records(
         "Porovnej následující záznamy v kontextu 8D Matice dopadů, odhal shody, rozpory a nejvyšší pákový bod:\n\n"
         + formatted_items
     )
-    text, model_used, _err = await cognitive_service.generate_raw_text(
-        prompt=prompt,
-        system_instruction=str(master.get("content_text") or ""),
-        temperature=0.25,
+    est_in = estimate_tokens(prompt) + 128
+    ticket = await rate_limiter.check_and_reserve(
+        request=request,
+        user=current_user,
+        estimated_input_tokens=est_in,
+        scope="inference",
+    )
+    response.headers["X-RateLimit-Limit"] = str(ticket.limit)
+    response.headers["X-RateLimit-Remaining"] = str(ticket.remaining)
+
+    timeout_s = get_inference_timeout_seconds()
+    text, model_used, _err = await run_with_timeout(
+        cognitive_service.generate_raw_text(
+            prompt=prompt,
+            system_instruction=str(master.get("content_text") or ""),
+            temperature=0.25,
+        ),
+        timeout_seconds=timeout_s,
+        operation_name="compare_raw",
     )
     if not text:
-        cascade_res = await get_llm_cascade().generate_completion([{"role": "user", "content": prompt}])
+        cascade_res = await run_with_timeout(
+            get_llm_cascade().generate_completion([{"role": "user", "content": prompt}]),
+            timeout_seconds=timeout_s,
+            operation_name="compare_cascade",
+        )
         if cascade_res.get("status") == "success":
             text = str(cascade_res.get("content") or "")
             model_used = str(cascade_res.get("provider") or "cascade")
@@ -359,6 +494,15 @@ async def proxy_compare_records(
         )
         model_used = "deterministic_server_compare"
 
+    await rate_limiter.record_usage_and_audit(
+        user=current_user,
+        db=db,
+        endpoint="/api/v1/inference/compare",
+        model_used=model_used or "server-vault",
+        prompt_tokens=est_in,
+        completion_tokens=estimate_tokens(text),
+    )
+
     return {
         "status": "success",
         "synthesis": text,
@@ -369,20 +513,51 @@ async def proxy_compare_records(
 @remote_config_router.post("/inference/summarize")
 async def proxy_summarize_thread(
     req: SummarizeThreadRequest,
-    _current_user: User = Depends(get_current_user),
+    request: Request,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
     joined = "\n".join(f"- {line[:800]}" for line in req.records[-40:])
     prompt = f"Stručně a exekutivně shrň klíčové závěry a rozhodnutí konverzace ({req.thread_title or 'Vlákno'}):\n{joined}"
 
-    text, model_used, _err = await cognitive_service.generate_raw_text(prompt=prompt, temperature=0.2)
+    est_in = estimate_tokens(prompt) + 64
+    ticket = await rate_limiter.check_and_reserve(
+        request=request,
+        user=current_user,
+        estimated_input_tokens=est_in,
+        scope="inference",
+    )
+    response.headers["X-RateLimit-Limit"] = str(ticket.limit)
+    response.headers["X-RateLimit-Remaining"] = str(ticket.remaining)
+
+    timeout_s = get_inference_timeout_seconds()
+    text, model_used, _err = await run_with_timeout(
+        cognitive_service.generate_raw_text(prompt=prompt, temperature=0.2),
+        timeout_seconds=timeout_s,
+        operation_name="summarize_raw",
+    )
     if not text:
-        cascade_res = await get_llm_cascade().generate_completion([{"role": "user", "content": prompt}])
+        cascade_res = await run_with_timeout(
+            get_llm_cascade().generate_completion([{"role": "user", "content": prompt}]),
+            timeout_seconds=timeout_s,
+            operation_name="summarize_cascade",
+        )
         if cascade_res.get("status") == "success":
             text = str(cascade_res.get("content") or "")
             model_used = str(cascade_res.get("provider") or "cascade")
     if not text:
         text = f"Souhrn vlákna ({len(req.records)} záznamů): hlavní body byly archivovány v databázové paměti."
         model_used = "deterministic_server_summary"
+
+    await rate_limiter.record_usage_and_audit(
+        user=current_user,
+        db=db,
+        endpoint="/api/v1/inference/summarize",
+        model_used=model_used or "server-vault",
+        prompt_tokens=est_in,
+        completion_tokens=estimate_tokens(text),
+    )
 
     return {"status": "success", "summary": text, "model_used": model_used or "server-vault"}
 

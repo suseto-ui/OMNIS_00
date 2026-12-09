@@ -29,7 +29,12 @@ def test_admin_strategy_permissions(monkeypatch):
     monkeypatch.delenv("OMNIS_ADMIN_SECRET_HASHES", raising=False)
     assert strategy.validate_credentials(test_secret) is False
 
-def test_standard_user_strategy_permissions():
+def test_standard_user_strategy_permissions(monkeypatch):
+    import hashlib
+    test_secret = "unit-test-standard-user-key"
+    test_hash = hashlib.sha256(test_secret.encode("utf-8")).hexdigest()
+    monkeypatch.setenv("OMNIS_USER_SECRET_HASHES", test_hash)
+
     strategy = StrategyRegistry.get_strategy(UserRole.STANDARD_USER)
     assert strategy.role == UserRole.STANDARD_USER
     assert strategy.can_access_system_actions() is False
@@ -39,9 +44,16 @@ def test_standard_user_strategy_permissions():
     assert strategy.has_permission(SystemPermission.MODIFY_SYSTEM_STATE) is False
     assert strategy.can_execute_transaction("chat_inference") is True
     assert strategy.can_execute_transaction("postgres_auto_sync") is False
-    assert strategy.validate_credentials("") is True
+    assert strategy.validate_credentials("") is False
+    assert strategy.validate_credentials("invalid_secret") is False
+    assert strategy.validate_credentials(test_secret) is True
 
-def test_auditor_strategy_permissions():
+def test_auditor_strategy_permissions(monkeypatch):
+    import hashlib
+    test_secret = "unit-test-auditor-key"
+    test_hash = hashlib.sha256(test_secret.encode("utf-8")).hexdigest()
+    monkeypatch.setenv("OMNIS_AUDITOR_SECRET_HASHES", test_hash)
+
     strategy = StrategyRegistry.get_strategy(UserRole.AUDITOR)
     assert strategy.role == UserRole.AUDITOR
     assert strategy.can_access_system_actions() is False
@@ -49,6 +61,9 @@ def test_auditor_strategy_permissions():
     assert strategy.has_permission(SystemPermission.AUDIT_GOVERNANCE) is True
     assert strategy.can_execute_transaction("ai_governance_export") is True
     assert strategy.can_execute_transaction("resilience_circuit_breaker_audit") is False
+    assert strategy.validate_credentials("") is False
+    assert strategy.validate_credentials("invalid_secret") is False
+    assert strategy.validate_credentials(test_secret) is True
 
 def test_registry_fallback_to_standard():
     # Unknown role string fallback

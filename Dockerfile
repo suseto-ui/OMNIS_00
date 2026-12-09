@@ -38,8 +38,10 @@ RUN addgroup --system --gid 10001 appuser && \
 # Přenést zkompilované virtuální prostředí z builderu
 COPY --from=builder /opt/venv /opt/venv
 
-# Přenést zdrojový kód backendu a provozní skripty
+# Přenést zdrojový kód backendu, migrace Alembic a provozní skripty
 COPY backend/ ./backend/
+COPY alembic.ini ./alembic.ini
+COPY alembic/ ./alembic/
 COPY scripts/ ./scripts/
 
 # Nastavení vlastnictví pro neprivilegovaného uživatele na aplikaci i virtuální prostředí
@@ -50,8 +52,8 @@ USER appuser
 
 EXPOSE 8080
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD python3 -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.getenv(\"PORT\", \"8080\")}/healthz', timeout=3)" || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=35s --retries=3 \
+  CMD python3 -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.getenv(\"PORT\", \"8080\")}/readyz', timeout=3)" || exit 1
 
 # Dynamické navázání na PORT proměnnou prostředí (1 worker + 4 thready)
 CMD exec gunicorn -k uvicorn.workers.UvicornWorker backend.main:app \

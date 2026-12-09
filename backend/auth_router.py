@@ -1,28 +1,66 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
-from google.oauth2 import id_token
-from google.auth.transport import requests
+from __future__ import annotations
+
+import asyncio
+import hmac
+import logging
 import os
 import uuid
-
 from datetime import datetime, timezone
-from .database import get_db, is_mock_session
-from .models import User, UserProfile
-from .schemas import UserCreate, UserLogin, Token, GoogleAuthRequest, UserProfileResponse, UserProfileUpdate
-from .security import get_password_hash, verify_password, create_access_token, decode_access_token
-from .security.in_memory_store import fs_find_one, fs_get_doc, fs_list_collection, fs_set_doc
-from fastapi.security import OAuth2PasswordBearer
+from typing import Optional
 
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordBearer
+from google.auth.transport import requests
+from google.oauth2 import id_token
+from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.config import OmnisSettings
+from backend.database import get_db, is_mock_session
+from backend.models import AuditLog, User, UserProfile
+from backend.schemas import (
+    GoogleAuthRequest,
+    Token,
+    UserCreate,
+    UserLogin,
+    UserProfileResponse,
+    UserProfileUpdate,
+)
+from backend.security import (
+    create_access_token,
+    decode_access_token,
+    get_password_hash,
+    verify_password,
+)
 from backend.security.env_secrets import get_secret
+from backend.security.in_memory_store import fs_find_one, fs_get_doc, fs_list_collection, fs_set_doc
+
+logger = logging.getLogger("omnis.auth")
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 user_router = APIRouter(prefix="/api/user", tags=["User Profile"])
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
-ROOT_ADMIN_EMAIL = "susetofu@gmail.com"
+MIN_PASSWORD_LENGTH = 12
 GOOGLE_CLIENT_ID = (get_secret("GOOGLE_CLIENT_ID") or "").strip() or None
+
+_bootstrap_lock = asyncio.Lock()
+_bootstrap_completed_in_memory = False
+
+
+class AdminBootstrapRequest(BaseModel):
+    username: str = Field(..., min_length=3, max_length=80)
+    email: EmailStr
+    password: str = Field(..., min_length=MIN_PASSWORD_LENGTH, max_length=128)
+    bootstrap_token: str = Field(..., min_length=16, max_length=512)
+
+
+def reset_bootstrap_state_for_tests() -> None:
+    """Resetuje in-memory příznak jednorázového bootstrapu (pouze pro izolované testy)."""
+    global _bootstrap_completed_in_memory
+    _bootstrap_completed_in_memory = False
 
 
 def _fs_dict_to_user(data: dict) -> User:
@@ -72,16 +110,12 @@ def _verify_google_oauth_token(raw_token: str) -> dict:
     raise ValueError("GOOGLE_CLIENT_ID není nakonfigurováno.")
 
 
-def _is_root_admin_email(email: str | None) -> bool:
-    return (email or "").strip().lower() == ROOT_ADMIN_EMAIL
-
-
 async def get_current_user(token: str = Depends(oauth2_scheme), db: AsyncSession = Depends(get_db)):
     payload = decode_access_token(token)
     if not payload:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
 
-    username: str = payload.get("sub")
+    username: Optional[str] = payload.get("sub")
     if not username:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token payload")
 
@@ -100,19 +134,152 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db: AsyncSession
     return user
 
 
+@router.post("/bootstrap-admin", response_model=Token, status_code=status.HTTP_201_CREATED)
+async def bootstrap_first_admin(
+    req: AdminBootstrapRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    [FIX-09] Jednorázový kryptografický bootstrap prvního účtu ADMIN_OPERATOR.
+    Vyžaduje nakonfigurovaný ADMIN_BOOTSTRAP_TOKEN (min. 16 znaků) a volitelně BOOTSTRAP_ADMIN_EMAIL.
+    Po aktivaci prvního účtu ADMIN_OPERATOR se endpoint trvale zneplatní (HTTP 409).
+    """
+    global _bootstrap_completed_in_memory
+
+    settings = OmnisSettings()
+    expected_token = (settings.ADMIN_BOOTSTRAP_TOKEN or os.getenv("ADMIN_BOOTSTRAP_TOKEN", "")).strip()
+    expected_email = (settings.BOOTSTRAP_ADMIN_EMAIL or os.getenv("BOOTSTRAP_ADMIN_EMAIL", "")).strip().lower()
+
+    if len(expected_token) < 16:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin bootstrap není aktivován (chybí platný ADMIN_BOOTSTRAP_TOKEN).",
+        )
+
+    if not hmac.compare_digest(req.bootstrap_token.strip().encode("utf-8"), expected_token.encode("utf-8")):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Neplatný jednorázový bootstrap token.",
+        )
+
+    clean_email = req.email.strip().lower()
+    if expected_email and not hmac.compare_digest(clean_email.encode("utf-8"), expected_email.encode("utf-8")):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="E-mail neodpovídá nakonfigurovanému BOOTSTRAP_ADMIN_EMAIL.",
+        )
+
+    clean_username = req.username.strip()
+    if len(clean_username) < 3:
+        raise HTTPException(status_code=400, detail="Uživatelské jméno musí mít alespoň 3 znaky.")
+    if len(req.password) < MIN_PASSWORD_LENGTH:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Heslo administrátora musí mít alespoň {MIN_PASSWORD_LENGTH} znaků.",
+        )
+
+    async with _bootstrap_lock:
+        if _bootstrap_completed_in_memory:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Admin bootstrap byl již dokončen a je trvale uzamčen.",
+            )
+
+        hashed_pw = get_password_hash(req.password)
+
+        if is_mock_session(db):
+            existing_users = fs_list_collection("users")
+            if any(str(u.get("role", "")).upper() == "ADMIN_OPERATOR" for u in existing_users):
+                _bootstrap_completed_in_memory = True
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Účet ADMIN_OPERATOR již existuje; bootstrap je trvale uzamčen.",
+                )
+            if any(
+                str(u.get("username", "")).lower() == clean_username.lower()
+                or str(u.get("email", "")).lower() == clean_email
+                for u in existing_users
+            ):
+                raise HTTPException(status_code=400, detail="Uživatelské jméno nebo e-mail je již registrován.")
+
+            uid = str(uuid.uuid4())
+            admin_user = User(
+                id=uid,
+                username=clean_username,
+                email=clean_email,
+                hashed_password=hashed_pw,
+                role="ADMIN_OPERATOR",
+                is_active=True,
+                is_approved=True,
+                created_at=datetime.now(timezone.utc),
+            )
+            _fs_save_user(admin_user)
+            fs_set_doc("user_profiles", uid, {"id": str(uuid.uuid4()), "user_id": uid, "preferences_json": {}}, merge=True)
+            _bootstrap_completed_in_memory = True
+        else:
+            existing_admin = await db.execute(
+                select(User.id).where(User.role == "ADMIN_OPERATOR").limit(1)
+            )
+            if existing_admin.scalar_one_or_none() is not None:
+                _bootstrap_completed_in_memory = True
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Účet ADMIN_OPERATOR již existuje; bootstrap je trvale uzamčen.",
+                )
+
+            dup = await db.execute(
+                select(User).where(
+                    (func.lower(User.username) == clean_username.lower()) | (func.lower(User.email) == clean_email)
+                )
+            )
+            if dup.scalar_one_or_none() is not None:
+                raise HTTPException(status_code=400, detail="Uživatelské jméno nebo e-mail je již registrován.")
+
+            admin_user = User(
+                username=clean_username,
+                email=clean_email,
+                hashed_password=hashed_pw,
+                role="ADMIN_OPERATOR",
+                is_active=True,
+                is_approved=True,
+            )
+            db.add(admin_user)
+            await db.flush()
+            db.add(UserProfile(user_id=admin_user.id))
+            db.add(
+                AuditLog(
+                    actor_email=clean_email,
+                    target_email=clean_email,
+                    action="ADMIN_BOOTSTRAP_COMPLETED",
+                    details={"username": clean_username},
+                )
+            )
+            await db.commit()
+            await db.refresh(admin_user)
+            _bootstrap_completed_in_memory = True
+
+        logger.info("One-time ADMIN_OPERATOR bootstrap completed for %s; bootstrap permanently locked.", clean_email)
+        access_token = create_access_token(
+            data={"sub": admin_user.username, "role": admin_user.role, "email": admin_user.email}
+        )
+        return {
+            "access_token": access_token,
+            "token_type": "bearer",
+            "username": admin_user.username,
+            "role": admin_user.role,
+        }
+
+
 @router.post("/register")
 async def register(user_in: UserCreate, db: AsyncSession = Depends(get_db)):
     clean_username = user_in.username.strip()
     clean_email = user_in.email.strip().lower()
     if len(clean_username) < 3:
         raise HTTPException(status_code=400, detail="Uživatelské jméno musí mít alespoň 3 znaky.")
-    if len(user_in.password) < 6:
-        raise HTTPException(status_code=400, detail="Heslo musí mít alespoň 6 znaků.")
-
-    if _is_root_admin_email(clean_email):
+    if len(user_in.password) < MIN_PASSWORD_LENGTH:
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Účet hlavního administrátora nelze zaregistrovat přes veřejnou registraci.",
+            status_code=400,
+            detail=f"Heslo musí mít alespoň {MIN_PASSWORD_LENGTH} znaků.",
         )
 
     hashed_pw = get_password_hash(user_in.password)
@@ -165,23 +332,13 @@ async def register(user_in: UserCreate, db: AsyncSession = Depends(get_db)):
         await db.commit()
         await db.refresh(user)
 
-    if not user.is_approved:
-        return {
-            "access_token": "",
-            "token_type": "bearer",
-            "username": user.username,
-            "role": user.role,
-            "status": "pending",
-            "message": "Registrace byla úspěšně odeslána a čeká na schválení administrátorem.",
-        }
-
-    access_token = create_access_token(data={"sub": user.username, "role": user.role})
     return {
-        "access_token": access_token,
+        "access_token": "",
         "token_type": "bearer",
         "username": user.username,
         "role": user.role,
-        "status": "approved",
+        "status": "pending",
+        "message": "Registrace byla úspěšně odeslána a čeká na schválení administrátorem.",
     }
 
 
@@ -239,7 +396,6 @@ async def google_auth(req: GoogleAuthRequest, db: AsyncSession = Depends(get_db)
         google_id = idinfo["sub"]
         base_name = (idinfo.get("name") or email.split("@")[0]).strip()[:80] or email.split("@")[0]
         picture = idinfo.get("picture")
-        is_admin_email = _is_root_admin_email(email)
 
         if is_mock_session(db):
             users = fs_list_collection("users")
@@ -257,15 +413,14 @@ async def google_auth(req: GoogleAuthRequest, db: AsyncSession = Depends(get_db)
                 if any(str(u.get("username", "")).lower() == candidate_username.lower() for u in users):
                     candidate_username = f"{base_name[:70]}_{uuid.uuid4().hex[:6]}"
                 uid = str(uuid.uuid4())
-                role = "ADMIN_OPERATOR" if is_admin_email else "STANDARD_USER"
                 user = User(
                     id=uid,
                     username=candidate_username,
                     email=email,
                     google_id=google_id,
-                    role=role,
+                    role="STANDARD_USER",
                     is_active=True,
-                    is_approved=True if is_admin_email else False,
+                    is_approved=False,
                     created_at=datetime.now(timezone.utc),
                 )
                 fs_set_doc(
@@ -276,12 +431,6 @@ async def google_auth(req: GoogleAuthRequest, db: AsyncSession = Depends(get_db)
                 )
                 needs_commit = True
 
-            user_role = "ADMIN_OPERATOR" if is_admin_email else user.role
-            user_approved = True if is_admin_email else user.is_approved
-            if user.role != user_role or user.is_approved != user_approved:
-                user.role = user_role
-                user.is_approved = user_approved
-                needs_commit = True
             if needs_commit:
                 _fs_save_user(user)
         else:
@@ -304,28 +453,19 @@ async def google_auth(req: GoogleAuthRequest, db: AsyncSession = Depends(get_db)
                     if existing_name.scalar_one_or_none():
                         candidate_username = f"{base_name[:70]}_{uuid.uuid4().hex[:6]}"
 
-                    role = "ADMIN_OPERATOR" if is_admin_email else "STANDARD_USER"
                     user = User(
                         username=candidate_username,
                         email=email,
                         google_id=google_id,
-                        role=role,
+                        role="STANDARD_USER",
                         is_active=True,
-                        is_approved=True if is_admin_email else False,
+                        is_approved=False,
                     )
                     db.add(user)
                     await db.flush()
                     profile = UserProfile(user_id=user.id, avatar_url=picture)
                     db.add(profile)
                     needs_commit = True
-
-            user_role = "ADMIN_OPERATOR" if is_admin_email else user.role
-            user_approved = True if is_admin_email else user.is_approved
-
-            if user.role != user_role or user.is_approved != user_approved:
-                user.role = user_role
-                user.is_approved = user_approved
-                needs_commit = True
 
             if needs_commit:
                 await db.commit()
@@ -334,7 +474,7 @@ async def google_auth(req: GoogleAuthRequest, db: AsyncSession = Depends(get_db)
         if not user.is_active:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Uživatelský účet byl deaktivován.")
 
-        if not user.is_approved and not is_admin_email:
+        if not user.is_approved:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Váš účet čeká na schválení administrátorem.")
 
         access_token = create_access_token(data={"sub": user.username, "role": user.role, "email": user.email})
@@ -381,7 +521,7 @@ async def get_profile(current_user: User = Depends(get_current_user), db: AsyncS
         "bio": profile.bio,
         "preferences_json": profile.preferences_json or {},
         "role": current_user.role,
-        "created_at": current_user.created_at
+        "created_at": current_user.created_at,
     }
 
 
@@ -389,7 +529,7 @@ async def get_profile(current_user: User = Depends(get_current_user), db: AsyncS
 async def update_profile(
     profile_in: UserProfileUpdate,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ):
     if is_mock_session(db):
         profile_doc = fs_get_doc("user_profiles", str(current_user.id)) or {
