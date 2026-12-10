@@ -108,7 +108,7 @@ def upgrade() -> None:
         op.create_table(
             "impact_matrix_metrics",
             sa.Column("id", sa.String(), primary_key=True),
-            sa.Column("message_id", sa.String(), sa.ForeignKey("messages.id"), nullable=False),
+            sa.Column("message_id", sa.Uuid(), sa.ForeignKey("messages.id"), nullable=False),
             sa.Column("conversation_id", sa.String(), sa.ForeignKey("conversations.id"), nullable=False),
             sa.Column("sys", sa.Float(), nullable=True),
             sa.Column("econ", sa.Float(), nullable=True),
