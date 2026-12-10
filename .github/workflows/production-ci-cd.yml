@@ -205,7 +205,8 @@ jobs:
     name: "Fáze 1C: SonarCloud Quality Gate (Zero Debt)"
     runs-on: ubuntu-latest
     needs: [ backend-security-and-quality-gate, android-detekt-and-unit-tests ]
-    if: ${{ secrets.SONAR_TOKEN != '' }}
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -218,7 +219,7 @@ jobs:
           name: backend-coverage-xml
 
       - name: SonarCloud Scan
+        if: ${{ env.SONAR_TOKEN != '' }}
         uses: SonarSource/sonarcloud-github-action@ba3875ecf642b2129de2b589510c81a8b53dbf4e # master
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
