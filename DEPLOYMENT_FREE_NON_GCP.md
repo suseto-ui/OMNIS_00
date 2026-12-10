@@ -198,18 +198,28 @@ GEMINI_API_KEY_3=
 GEMINI_API_KEYS=
 OPENROUTER_API_KEY=<VAS_OPENROUTER_API_KEY>
 
-# Povinné produkční kryptografické klíče (včetně VAULT_MASTER_KEY pro Server Vault)
+# Povinné produkční kryptografické klíče, CORS, Admin Bootstrap & Guardrails
 SECRET_KEY=$(openssl rand -hex 32)
 AUDIT_HMAC_KEY=$(openssl rand -hex 32)
 OMNIS_SYNC_API_KEY=$(openssl rand -hex 24)
 OMNIS_ADMIN_SECRET_HASHES=
 VAULT_MASTER_KEY=$(openssl rand -hex 32)
+ALLOWED_ORIGINS=https://omnisbysuseto.duckdns.org
+ALLOWED_ORIGIN_REGEX=
+BOOTSTRAP_ADMIN_EMAIL=<VAS_ADMIN_EMAIL>
+ADMIN_BOOTSTRAP_TOKEN=$(openssl rand -hex 24)
+
+# Alembic migrace & limity inference / nahrávání
+ALEMBIC_RUN_MIGRATIONS=true
+MAX_UPLOAD_DECODED_BYTES=10485760
+RATE_LIMIT_REQUESTS_PER_MINUTE=30
+RATE_LIMIT_DAILY_TOKENS=250000
 EOF
 
 chmod 600 .env
 ```
 
-*(Nahraďte `<VAS_DUCKDNS_TOKEN>` a API klíče svými skutečnými hodnotami; volitelně vyplňte `GOOGLE_CLIENT_ID` a SHA-256 otisk admin kódu v `OMNIS_ADMIN_SECRET_HASHES`.)*
+*(Nahraďte `<VAS_DUCKDNS_TOKEN>`, `<VAS_ADMIN_EMAIL>` a API klíče svými skutečnými hodnotami; volitelně vyplňte `GOOGLE_CLIENT_ID` a SHA-256 otisk admin kódu v `OMNIS_ADMIN_SECRET_HASHES`. Hodnoty `BOOTSTRAP_ADMIN_EMAIL` a `ADMIN_BOOTSTRAP_TOKEN` slouží pro jednorázovou aktivaci prvního účtu `ADMIN_OPERATOR` přes `POST /api/auth/bootstrap-admin`.)*
 
 Nastavte cron job pro udržování DuckDNS záznamu (každých 5 minut) a denní zálohování PostgreSQL 17:
 
@@ -247,7 +257,7 @@ Při jakékoli budoucí aktualizaci kódu či databázového schématu na běž�
 - **Z Windows PowerShellu:** `pwsh -File scripts/deploy_oci_ps.ps1` (volitelně s `-SkipBackup`, `-BuildAndroid`, `-RollbackOnFail`)
 - **Přímo na OCI / z Linuxu:** `./scripts/deploy_oracle_cloud.sh`
 
-Oba skripty před aktualizací automaticky pořídí zálohu PostgreSQL 17 (`pg_dump`), zachovají existující `VAULT_MASTER_KEY` a klíče v `secret_vault` (doplní pouze chybějící proměnné z `.env.example`), aktualizují nejprve databázi (`db`) a schéma (včetně zajištění idempotentních `CREATE TABLE IF NOT EXISTS` pro `secret_vault`, `runtime_config`, `model_registry`, `prompt_policies`), ověří paritu před/po aktualizaci a zkontrolují živé endpointy (`/healthz`, `/api/v1/client-gate`, `/api/health`) přes `scripts/verify_cutover.sh`.
+Oba skripty před aktualizací automaticky pořídí zálohu PostgreSQL 17 (`pg_dump`), zachovají existující `VAULT_MASTER_KEY` a klíče v `secret_vault` (doplní pouze chybějící proměnné z `.env.example`), aktualizují nejprve databázi (`db`) a schéma (včetně verzovaných migrací **Alembic** a zajištění tabulek `secret_vault`, `runtime_config`, `model_registry`, `prompt_policies`), ověří datovou paritu před/po aktualizaci a zkontrolují živé sondy a endpointy (`/livez`, `/readyz`, `/healthz`, `/api/v1/health`, `/sync/health/ping`, `/api/v1/client-gate`, `/api/v1/inference/analyze`) přes `scripts/verify_cutover.sh`.
 
 ---
 
@@ -257,16 +267,16 @@ V repozitáři na GitHubu otevřete **Settings -> Secrets and variables -> Actio
 
 | Název Secretu | Hodnota | Použití |
 | :--- | :--- | :--- |
-| `OCI_VM_HOST` | Veřejná IPv4 adresa vašeho OCI serveru (např. `130.61.xxx.xxx`) | `deploy.yml` volitelný SSH deploy na OCI Ampere |
-| `OCI_VM_USER` | `ubuntu` | `deploy.yml` volitelný SSH deploy |
-| `OCI_SSH_PRIVATE_KEY` | Kompletní obsah privátního klíče `~/.ssh/omnis_oci_ed25519` | `deploy.yml` volitelný SSH deploy |
+| `OCI_VM_HOST` | Veřejná IPv4 adresa vašeho OCI serveru (např. `130.61.xxx.xxx`) | `deploy.yml` deterministický SSH deploy (`TARGET_SHA` + `/readyz` auto-rollback) na OCI Ampere |
+| `OCI_VM_USER` | `ubuntu` | `deploy.yml` SSH deploy |
+| `OCI_SSH_PRIVATE_KEY` | Kompletní obsah privátního klíče `~/.ssh/omnis_oci_ed25519` | `deploy.yml` SSH deploy |
 | `OMNIS_BACKEND_URL` | `https://omnisbysuseto.duckdns.org` | Build Android Release AAB/APK v `production-ci-cd.yml` & `deploy.yml` |
-| `OMNIS_KEYSTORE_BASE64` *(volitelně)* | Base64 zakódovaný `.jks` keystore (`base64 -w0 release.jks`) | `production-ci-cd.yml` kryptografický podpis Release APK/AAB (`SIGNING_STATUS=SIGNED`; bez něj `UNSIGNED_R8_ONLY`) |
-| `OMNIS_KEYSTORE_PASSWORD` *(volitelně)* | Heslo ke keystore souboru | `production-ci-cd.yml` Release signing |
-| `OMNIS_KEY_ALIAS` *(volitelně)* | Alias klíče v keystore | `production-ci-cd.yml` Release signing |
-| `OMNIS_KEY_PASSWORD` *(volitelně)* | Heslo ke klíči v keystore | `production-ci-cd.yml` Release signing |
+| `OMNIS_KEYSTORE_BASE64` *(povinné pro release)* | Base64 zakódovaný `.jks` keystore (`base64 -w0 release.jks`) | Povinný kryptografický podpis APK/AAB pro tagy `v*.*.*` a větve `release/*` (`SIGNING_STATUS=SIGNED`; při absenci release job selže `exit 1`) |
+| `OMNIS_KEYSTORE_PASSWORD` *(povinné pro release)* | Heslo ke keystore souboru | Release signing v CI |
+| `OMNIS_KEY_ALIAS` *(povinné pro release)* | Alias klíče v keystore | Release signing v CI |
+| `OMNIS_KEY_PASSWORD` *(povinné pro release)* | Heslo ke klíči v keystore | Release signing v CI |
 
-> Každý běh `production-ci-cd.yml` i lokální skript `./scripts/release_v4_5_0.sh` ukládá do výstupních artefaktů soubor `SIGNING_STATUS.txt` (`SIGNED` vs. `UNSIGNED_R8_ONLY`) a kontrolní součty `SHA256SUMS.txt`.
+> **Podpisová politika & Supply-Chain:** Na produkčních tazích `v*.*.*` a větvích `release/*` pipeline bez platného keystore okamžitě skončí chybou (`exit 1`). Nepodepsané artefakty jsou povoleny výhradně pro neprodukční/manuální běhy (`workflow_dispatch` s `allow_unsigned_debug=true` v `deploy.yml` nebo PR v `production-ci-cd.yml`), kde se ukládají s prefixem `UNSIGNED-DEBUG-` (`SIGNING_STATUS=UNSIGNED_DEBUG_ONLY`) a nikdy se nepublikují do GitHub Releases. Všechny GitHub Actions v `.github/workflows/*.yml` jsou připnuty na ověřené 40znaké commit SHA (týdenní aktualizace hlídá `.github/dependabot.yml`). Každý běh generuje `SIGNING_STATUS.txt` a `SHA256SUMS.txt`.
 
 ### Volitelné: Bezplatná statická analýza kódu (SonarQube Cloud Free)
 1. Přihlaste se přes GitHub na [https://sonarcloud.io/](https://sonarcloud.io/).
@@ -287,7 +297,7 @@ gradle :app:assembleDebug -POMNIS_BACKEND_URL=https://omnisbysuseto.duckdns.org 
 gradle :app:bundleRelease -POMNIS_BACKEND_URL=https://omnisbysuseto.duckdns.org --no-daemon
 ```
 
-Hotový APK balíček najdete v `app/build/outputs/apk/debug/app-debug.apk`. Veřejná registrace (`POST /api/auth/register`) pro hlavní administrátorský e-mail `susetofu@gmail.com` je z bezpečnostních důvodů blokována (HTTP 403); běžní uživatelé se registrují ke schválení nebo přihlašují přímo proti backendu přes `POST /api/auth/register`, `POST /api/auth/login` a Google Identity (`POST /api/auth/google`).
+Hotový APK balíček najdete v `app/build/outputs/apk/debug/app-debug.apk`. Zdrojový kód neobsahuje žádný hardcoded administrátorský e-mail (`[FIX-09]`): první administrátorský účet `ADMIN_OPERATOR` je nutné aktivovat jednorázově přes `POST /api/auth/bootstrap-admin` pomocí `ADMIN_BOOTSTRAP_TOKEN` a `BOOTSTRAP_ADMIN_EMAIL` z `.env` (po vytvoření prvního administrátora se endpoint trvale uzamkne s odpovědí `HTTP 409 Conflict`). Běžní uživatelé se registrují přes `POST /api/auth/register` (minimálně 12 znaků hesla, výchozí stav `STANDARD_USER` čekající na schválení) nebo přihlašují přes `POST /api/auth/login` a Google Identity (`POST /api/auth/google`).
 
 ### Stav suverénní Zero-Secret architektury
 - Serverový stack (`PostgreSQL 17 + ElectricSQL + FastAPI + Caddy`) i Android klient běží **100 % nezávisle na externích proprietárních BaaS platformách**.

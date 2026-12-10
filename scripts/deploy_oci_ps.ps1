@@ -654,7 +654,7 @@ docker compose up -d --remove-orphans
 
 STACK_OK=0
 for i in `$(seq 1 45); do
-    if docker compose exec -T backend python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)" >/dev/null 2>&1 \
+    if docker compose exec -T backend python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3)" >/dev/null 2>&1 \
        && docker compose exec -T electric curl -sf http://127.0.0.1:3000/v1/health >/dev/null 2>&1; then
         STACK_OK=1
         break
@@ -801,6 +801,8 @@ docker compose ps
     $syncApiKey = [string]$envMap["OMNIS_SYNC_API_KEY"]
     Invoke-RemoteBash -SshExe $SshExe -KeyFile $ResolvedKey -Target $RemoteTarget -Port $SshPort -ScriptContent @"
 set -euo pipefail
+curl -fsS http://127.0.0.1:8000/livez >/dev/null
+curl -fsS http://127.0.0.1:8000/readyz >/dev/null
 curl -fsS http://127.0.0.1:8000/healthz >/dev/null
 curl -fsS http://127.0.0.1:8000/api/v1/health >/dev/null
 curl -fsS http://127.0.0.1:8000/sync/health/ping >/dev/null
@@ -818,14 +820,14 @@ echo "LOCAL_E2E_OK=true"
     $httpsOk = $false
     for ($attempt = 1; $attempt -le 5; $attempt++) {
         try {
-            $h1 = Invoke-HttpStatusCheck "$baseHttps/healthz"
+            $h1 = Invoke-HttpStatusCheck "$baseHttps/readyz"
             $h2 = Invoke-HttpStatusCheck "$baseHttps/api/v1/health"
             $h3 = Invoke-HttpStatusCheck "$baseHttps/sync/health/ping"
             $hGate = Invoke-HttpStatusCheck "$baseHttps/api/v1/client-gate"
             $hUnauth = Invoke-HttpStatusCheck "$baseHttps/api/v1/config/bootstrap"
             if ($h1.StatusCode -eq 200 -and $h2.StatusCode -eq 200 -and $h3.StatusCode -eq 200 -and $hGate.StatusCode -eq 200 -and $hUnauth.StatusCode -eq 401) {
                 $gateObj = $hGate.Content | ConvertFrom-Json
-                Write-Log "HTTPS Caddy TLS + Client-Gate (min_ver=$($gateObj.min_supported_version_code), online_only=$($gateObj.online_only)) + RBAC 401 OK!" "PASS"
+                Write-Log "HTTPS Caddy TLS + /readyz + Client-Gate (min_ver=$($gateObj.min_supported_version_code), online_only=$($gateObj.online_only)) + RBAC 401 OK!" "PASS"
                 $httpsOk = $true
                 break
             }

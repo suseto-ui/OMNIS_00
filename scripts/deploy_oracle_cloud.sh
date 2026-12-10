@@ -170,7 +170,7 @@ docker compose up -d --remove-orphans
 
 STACK_HEALTHY=0
 for i in $(seq 1 45); do
-    if docker compose exec -T backend python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)" >/dev/null 2>&1 \
+    if docker compose exec -T backend python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3)" >/dev/null 2>&1 \
        && docker compose exec -T electric curl -sf http://127.0.0.1:3000/v1/health >/dev/null 2>&1; then
         STACK_HEALTHY=1
         break
@@ -249,6 +249,8 @@ SELECT pubname, pg_get_userbyid(pubowner) AS owner FROM pg_publication WHERE pub
 
 echo "[Gate 6/6] Finální E2E ověření API, RBAC 401 bran a testů trezoru..."
 docker compose exec -T backend python3 -m unittest backend/tests/test_vault_and_remote_config.py -v
+curl -fsS http://127.0.0.1:8000/livez >/dev/null
+curl -fsS http://127.0.0.1:8000/readyz >/dev/null
 curl -fsS http://127.0.0.1:8000/healthz >/dev/null
 curl -fsS http://127.0.0.1:8000/api/v1/health >/dev/null
 curl -fsS http://127.0.0.1:8000/sync/health/ping >/dev/null

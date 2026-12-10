@@ -23,7 +23,7 @@ graph TD
 1. **Předautentizační brána a hydratace konfigurace:** Ještě před přihlášením klient ověří veřejnou bránu `GET /api/v1/client-gate` (`min_supported_version_code = 450`, `online_only = true`, režim údržby, uvítací přehled `OmnisIntroPreviewScreen`). Po přihlášení (`POST /api/auth/login`, `/api/auth/register` nebo Google Sign-In `/api/auth/google`) služba `DynamicRuntimeConfigManager` hydratuje z `GET /api/v1/config/bootstrap` dynamickou mapu endpointů, modely (`model_registry`), systémové prompty/persony (`prompt_policies`), feature flagy a kvóty rolí.
 2. **Zero-Secret tenký klient (Android):** V APK (`BuildConfig`, `SharedPreferences`, `OmnisSecureStorage`) nejsou uloženy žádné API ani synchronizační klíče — `OmnisGeminiClient.KeyPool` při startu proaktivně vymaže případné historické sloty `custom_gemini_key_1..3` a veškeré volání AI, Vision OCR i extrakce dokumentů směruje výhradně přes autentizované backendové proxy endpointy. `OmnisViewModel.sendQuery` ověří limity vstupu, volitelný `OmnisPromptGateway` (v režimu `EXPERT`), uloží záznam do šifrované databáze **Room v19** (`omnis_encrypted_db`) + `omnis_sync_outbox` a předá dotaz `OmnisGeminiClient.synthesize`. Ten aplikuje sanitizaci (`OmnisPromptSanitizer`), `OmnisSemanticCache` a `RefusalLadderEngine`, poté volá proxy `/api/v1/inference/cascade` nebo `/api/v3/omnis/process` s hlídáním HTTP 429 `Retry-After` `[5, 300]` s v duálních jističích (`defense.OmnisCircuitBreaker` i `gateway.OmnisCircuitBreaker`). Při výpadku spojení nebo kaskády přejde rozhraní do **pohotovostního režimu jističe** bez falešné lokální AI emulace.
 3. **Validace, 8D harmonizace a výstup:** Vygenerovaný text projde autokorekční smyčkou `TensorMonitorService`, výpočtem 8D harmonického průměru $H_w = 8 / \sum (1 / \max(s_d, 0.01)) - p_{\sigma}$ (`AkgeTensorKernel`), kryptografickým ZK potvrzením (`OmnisConfidenceGate.generateZkCommitment` — `OMNIS-ZK-PROOF||...`) a RBAC filtrací v `UnifiedResponseEvaluator`.
-4. **Backendový průchod & Server Vault (FastAPI + PostgreSQL 17):** Všechny AI klíče jsou obálkově šifrovány v tabulce `secret_vault` pomocí `VAULT_MASTER_KEY` a spravovány za běhu z Admin Hubu (`/api/v1/admin/vault/keys*`) bez rekompilace APK. Inference proxy endpointy (`/api/omnis/synthesize-5phases`, `/api/process`, `/api/v3/omnis/process`, `/api/v1/inference/{cascade,vision-ocr,document-extract,dialectic,compare,summarize}`) vynucují `GatekeeperG1G6`, asynchronní 5fázový orchestrátor `await assemble_omnis_cognitive_cycle`, `ConsequenceRiskAnalyzer`, Shannonovu entropii $S < 2.08$ a append-only zápis do `public.zk_audit_ledger`.
+4. **Backendový průchod, Fail-Closed Runtime & Server Vault (FastAPI + PostgreSQL 17):** V `ENV=production` aplikace při startu deterministicky `await`-uje ověření PostgreSQL (`SELECT 1`), verzované migrace **Alembic** (`alembic/versions/0001_initial_schema.py`) a dešifrování serverového trezoru ještě před `yield` (bez tichého mock fallbacku); zdraví reportují oddělené sondy `/livez` a `/readyz`. Všechny AI klíče jsou obálkově šifrovány v tabulce `secret_vault` pomocí `VAULT_MASTER_KEY` a spravovány za běhu z Admin Hubu (`/api/v1/admin/vault/keys*`) bez rekompilace APK. Inference proxy endpointy (`/api/omnis/synthesize-5phases`, `/api/process`, `/api/v3/omnis/process`, `/api/v1/inference/{cascade,vision-ocr,document-extract,dialectic,compare,summarize}`) vynucují `GatekeeperG1G6`, přímou autentizační závislost `verify_omnis_auth` (`gateway_guard.py`), ochranu `rate_limit_guard.py` (Pydantic v2 `extra="forbid"`, Base64/magic-bytes validace, `504` timeouty, sliding-window rate limit a denní tokenové kvóty), `ConsequenceRiskAnalyzer`, Shannonovu entropii $S < 2.08$ a append-only zápis do `public.zk_audit_ledger`.
 
 ---
 
@@ -58,24 +58,25 @@ Duplicitní workflow soubory byly konsolidovány do **2 autoritativních pipelin
 
 | Workflow | Účel | Klíčové brány a výstupy |
 | :--- | :--- | :--- |
-| **`.github/workflows/production-ci-cd.yml`** | Primární QA, bezpečnost a CI release | Python 3.11 (`py_compile`, `ruff`, `bandit`, `radon`, `pre_deletion_gate.sh`, `verify_and_clean_legacy.sh --verify-only`, `pytest --cov-branch >= 80 %`), Detekt + `:app:testDebugUnitTest`, R8 APK/AAB (`SIGNING_STATUS.txt` + `SHA256SUMS.txt`), volitelný SonarCloud (`SONAR_TOKEN`). |
-| **`.github/workflows/deploy.yml`** | Tag release & volitelný OCI VM deploy | Validuje `pre_deletion_gate.sh`, `:app:testDebugUnitTest`, sestaví podepsaný/R8 AAB & APK (`OMNIS_BACKEND_URL` výchozí `https://omnisbysuseto.duckdns.org`), publikuje GitHub Release pro tagy `v*.*.*` a při nastavení `OCI_VM_HOST` nasadí stack přes SSH na Oracle Cloud Always Free VM. |
+| **`.github/workflows/production-ci-cd.yml`** | Primární QA, bezpečnost a CI release | Python 3.11 (`py_compile` nad `backend scripts alembic tests`, `ruff check backend/ scripts/ tests/`, `bandit -ll`, `radon cc --max B`, `pre_deletion_gate.sh`, `verify_and_clean_legacy.sh --verify-only`, `pytest backend/ tests/ --cov-branch >= 80 %`), Detekt + `:app:testDebugUnitTest`, R8 APK/AAB s povinným podpisem na release větvích/tazích (`exit 1` bez keystore; mimo release `UNSIGNED_DEBUG_ONLY` / `UNSIGNED-DEBUG-`, `SIGNING_STATUS.txt` + `SHA256SUMS.txt`), volitelný SonarCloud (`SONAR_TOKEN`), `.github/dependabot.yml`. |
+| **`.github/workflows/deploy.yml`** | Tag release & deterministický OCI VM deploy | Validuje `pre_deletion_gate.sh`, `verify_and_clean_legacy.sh --verify-only`, `:app:testDebugUnitTest`, vynucuje podepsaný release keystore (nepodepsaný build povolen pouze ručně přes `allow_unsigned_debug=true` s prefixem `UNSIGNED-DEBUG-` bez publikace Release), publikuje podepsaný GitHub Release pro tagy `v*.*.*` a deterministicky nasazuje přesný `TARGET_SHA` přes SSH na OCI VM s ověřením HTTP 200 `/readyz` a automatickým rollbackem. |
 
 ---
 
 ## 🚀 5. Příkazy pro sestavení, testování a idempotentní OCI provoz
 
 ```bash
-# 1. Kontrola syntaxe backendu a Vault/Schema/Legacy parity bran
-python3 -m py_compile $(find backend scripts -name "*.py")
+# 1. Kontrola syntaxe backendu, migrací, testů a Vault/Schema/Legacy parity bran
+python3 -m py_compile $(find backend scripts alembic tests -name "*.py")
 ./scripts/pre_deletion_gate.sh
 ./scripts/verify_and_clean_legacy.sh --verify-only
 
-# 2. Plný backend Quality Gate (vyžaduje závislosti z backend/requirements.txt)
-PYTHONPATH=. pytest backend/ --cov=backend --cov-branch --cov-report=xml:coverage.xml --cov-fail-under=80
+# 2. Plný backend & bezpečnostní Quality Gate (vyžaduje závislosti z backend/requirements.txt + pytest/ruff)
+ruff check backend/ scripts/ tests/
+PYTHONPATH=. pytest backend/ tests/ --cov=backend --cov-branch --cov-report=xml:coverage.xml --cov-fail-under=80
 python3 scripts/verify_quality_gate.py --coverage-xml coverage.xml
 
-# 3. Android Unit & Robolectric testy + produkční Release APK/AAB
+# 3. Android Unit & Robolectric testy + lokální Release APK/AAB
 gradle :app:testDebugUnitTest --no-daemon
 ./scripts/release_v4_5_0.sh
 
@@ -94,14 +95,17 @@ Podrobný návod krok za krokem pro OCI, DuckDNS, PostgreSQL 17 a Server Vault n
 ## 📦 6. Poznámky k vydání `v4.5.0-GA`
 
 - **Zero-Secret Thin Client & Server Vault:** Klientské API a synchronizační klíče byly z APK kompletně odstraněny (`BuildConfig` ani úložiště telefonu neobsahují žádná tajemství). Veškeré klíče poskytovatelů (`secret_vault`), modely (`model_registry`), systémové prompty (`prompt_policies`) a feature flagy (`runtime_config`) jsou centrálně šifrovány v PostgreSQL 17 pomocí `VAULT_MASTER_KEY` a řízeny ze serveru přes `/api/v1/client-gate`, `/api/v1/config/bootstrap`, `/api/v1/inference/*` a `/api/v1/admin/*`.
+- **Produkční Hardening (`[FIX-01]`–`[FIX-12]`):** Zrušen tichý DB mock fallback v `ENV=production` (`DatabaseUnavailableError` -> HTTP 503), opravena Apache AGE `ag_catalog` oprávnění v `backend/db/init.sql`, nasazeny verzované migrace `Alembic` (`alembic/`), zaveden deterministický `await` start DB/migrací/Vaultu před `yield` a oddělené sondy `/livez` a `/readyz`. CORS omezen na explicitní `ALLOWED_ORIGINS` bez wildcard regexů a s `allow_credentials=False`; odstraněn hardcoded root admin e-mail ve prospěch jednorázového `POST /api/auth/bootstrap-admin` (min. 12 znaků hesla, fail-closed SHA-256 strategie v `auth_strategy.py`).
+- **Gateway Guard, LLM/OCR Guardrails & Nové Testy:** Odstraněn záložní `None` fallback v `backend/security/__init__.py` a kruhový import DB v `backend/security/gateway_guard.py` přes línou závislost `_get_db_dependency()`. Modul `backend/security/rate_limit_guard.py` chrání `/api/v1/inference/cascade`, `vision-ocr` a `document-extract` před Base64 bombami, podvrženým MIME a vyčerpáním kvót; sada `tests/` pokrývá fail-fast DB, CORS, auth bootstrap a limity payloadů.
 - **Opravy logiky a výstupní syntézy:** Sjednocena formule harmonického průměru 8D v `backend/omnis_pipeline.py`, opravena serializace dataclass/Pydantic modelů v `engine.py` a `engine_router.py`, opraveno chybějící `await` u 5fázové orchestrace, odstraněny neexistující ID modelů (`gemini-3.6-flash` / `gemini-3.8-flash`) a sjednocen `OmnisCircuitBreaker` + `ChatStatusBanner`.
-- **Idempotentní OCI Update & DB zálohování:** `scripts/deploy_oci_ps.ps1` a `scripts/deploy_oracle_cloud.sh` automaticky zálohují PostgreSQL 17 před migrací, zachovávají stávající `VAULT_MASTER_KEY` a klíče v `secret_vault`, ověřují paritu před/po aktualizaci a testují živé endpointy přes `verify_cutover.sh`.
+- **Idempotentní OCI Update & DB zálohování:** `scripts/deploy_oci_ps.ps1`, `scripts/deploy_oracle_cloud.sh` a `scripts/verify_cutover.sh` automaticky zálohují PostgreSQL 17 před migrací, zachovávají stávající `VAULT_MASTER_KEY` a klíče v `secret_vault`, ověřují paritu před/po aktualizaci a testují živé sondy `/livez`, `/readyz` a inference endpointy.
 - **Topologická mapa & `_OMNIS_VAULT/`:** Všechny indexované artefakty ve Vaultu, `00_TOPOLOGY_GRAPH.json` a `00_OMNIS_MASTER_INDEX.md` jsou srovnány na verzi `v4.5.0-GA` (Room `v19`, 26 `OmnisTab` tras, aktuální SHA-256 otisky ověřované přes `pre_deletion_gate.sh`).
-- **Android Production Release:** `versionCode = 450`, `versionName = "4.5.0"`, R8 minifikace a shrink resources (`proguard-rules.pro`), volitelný produkční podpis přes `OMNIS_KEYSTORE_BASE64` / `OMNIS_KEYSTORE_FILE`.
+- **Android Production Release:** `versionCode = 450`, `versionName = "4.5.0"`, R8 minifikace a shrink resources (`proguard-rules.pro`), povinný podpis přes `OMNIS_KEYSTORE_BASE64` na release tazích/větvích (`v*.*.*`, `release/*`).
 
-### Volitelné GitHub Actions Secrets
+### GitHub Actions Secrets & Supply-Chain Poznámka
 - Backend & nasazení: `OMNIS_BACKEND_URL`, `OCI_VM_HOST`, `OCI_VM_USER`, `OCI_SSH_PRIVATE_KEY`, `SONAR_TOKEN`.
-- Produkční podpis APK/AAB: `OMNIS_KEYSTORE_BASE64`, `OMNIS_KEYSTORE_PASSWORD`, `OMNIS_KEY_ALIAS`, `OMNIS_KEY_PASSWORD` (při absenci CI označí výstup jako `UNSIGNED_R8_ONLY`).
+- Produkční podpis APK/AAB: `OMNIS_KEYSTORE_BASE64`, `OMNIS_KEYSTORE_PASSWORD`, `OMNIS_KEY_ALIAS`, `OMNIS_KEY_PASSWORD` (na release větvích a tazích je podpis povinný — při absenci pipeline selže `exit 1`; mimo release nebo při ručním `workflow_dispatch` s `allow_unsigned_debug=true` vznikají artefakty označené `UNSIGNED_DEBUG_ONLY` / `UNSIGNED-DEBUG-` bez publikace Release).
+- Všechny GitHub Actions v `.github/workflows/*.yml` jsou připnuté k ověřeným 40znakým commit SHA a automatizované týdenní aktualizace spravuje `.github/dependabot.yml`.
 
 ---
 

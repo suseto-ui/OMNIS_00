@@ -7,10 +7,10 @@ který deleguje inferenci na serverový LLMCascadeRouter a GeminiKeyPool (cognit
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, status
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.llm_cascade import get_llm_cascade
@@ -21,6 +21,13 @@ from backend.gateway import GatekeeperChainException, GatekeeperG1G6
 from backend.gemini_service import cognitive_service
 from backend.models import User
 from backend.security import sanitize_prompt
+from backend.security.rate_limit_guard import (
+    estimate_messages_tokens,
+    estimate_tokens,
+    get_inference_timeout_seconds,
+    rate_limiter,
+    run_with_timeout,
+)
 from backend.vault_config_service import get_active_prompt_policy
 
 logger = logging.getLogger("omnis.v3_gateway")
@@ -40,9 +47,11 @@ class HybridExecutionPlanStep(BaseModel):
 
 
 class HybridOmnisProcessRequest(BaseModel):
-    user_input: Optional[str] = None
-    domain: Optional[str] = None
-    mode: Optional[str] = None
+    model_config = ConfigDict(extra="forbid")
+
+    user_input: Optional[str] = Field(default=None, min_length=1, max_length=16000)
+    domain: Optional[str] = Field(default=None, min_length=2, max_length=64)
+    mode: Optional[Literal["gemma4_local", "groq", "gemini", "openrouter", "all"]] = None
 
 
 class HybridOmnisResponse(BaseModel):
@@ -66,6 +75,8 @@ def _resolve_persona_and_domain(clean_text: str, explicit_domain: Optional[str])
 
 @omnis_v3_router.post("/process", response_model=HybridOmnisResponse)
 async def process_hybrid_omnis_intent(
+    request: Request,
+    response: Response,
     user_input: Optional[str] = Query(default=None, max_length=16000),
     payload: Optional[HybridOmnisProcessRequest] = Body(default=None),
     _current_user: User = Depends(get_current_user),
@@ -136,13 +147,35 @@ async def process_hybrid_omnis_intent(
     if master_prompt_text:
         cascade_messages.append({"role": "system", "content": master_prompt_text})
     cascade_messages.append({"role": "user", "content": clean_input})
-    cascade_result = await cascade.generate_completion(
-        cascade_messages,
-        override_mode=override_mode,
+
+    est_in = estimate_messages_tokens(cascade_messages)
+    ticket = await rate_limiter.check_and_reserve(
+        request=request,
+        user=_current_user,
+        estimated_input_tokens=est_in,
+        scope="inference",
+    )
+    response.headers["X-RateLimit-Limit"] = str(ticket.limit)
+    response.headers["X-RateLimit-Remaining"] = str(ticket.remaining)
+
+    timeout_s = get_inference_timeout_seconds()
+    cascade_result = await run_with_timeout(
+        cascade.generate_completion(cascade_messages, override_mode=override_mode),
+        timeout_seconds=timeout_s,
+        operation_name="omnis_v3_process",
     )
 
     if cascade_result.get("status") == "success" and str(cascade_result.get("content") or "").strip():
+        content_text = str(cascade_result["content"]).strip()
         provider_label = str(cascade_result.get("provider") or "Sovereign Cascade")
+        await rate_limiter.record_usage_and_audit(
+            user=_current_user,
+            db=db,
+            endpoint="/api/v3/omnis/process",
+            model_used=provider_label,
+            prompt_tokens=est_in,
+            completion_tokens=estimate_tokens(content_text),
+        )
         return HybridOmnisResponse(
             intent="HYBRID_CASCADE_SYNTHESIS",
             confidence_score=0.92,
@@ -152,7 +185,7 @@ async def process_hybrid_omnis_intent(
                     action_description=f"Syntéza dokončena přes {provider_label}",
                 )
             ],
-            immediate_response=str(cascade_result["content"]).strip(),
+            immediate_response=content_text,
             required_output_format="MARKDOWN_8D",
             active_persona=persona_name,
             system_entropy=0.08,
@@ -161,11 +194,24 @@ async def process_hybrid_omnis_intent(
     # Sekundární backendový fallback přes GeminiKeyPool (pokud jsou v prostředí klíče GEMINI_API_KEY2/3 nebo secrets)
     if cognitive_service.api_key:
         try:
-            answer, _thoughts, _followups, matrix, _forensics, _tokens, _adv, _flags = await cognitive_service.process_query(
-                query=clean_input,
-                ontology_domain=domain_name,
+            answer, _thoughts, _followups, matrix, _forensics, _tokens, _adv, _flags = await run_with_timeout(
+                cognitive_service.process_query(
+                    query=clean_input,
+                    ontology_domain=domain_name,
+                ),
+                timeout_seconds=timeout_s,
+                operation_name="omnis_v3_gemini_fallback",
             )
             if matrix.composite_score > 0.0 and answer.strip():
+                clean_answer = answer.strip()
+                await rate_limiter.record_usage_and_audit(
+                    user=_current_user,
+                    db=db,
+                    endpoint="/api/v3/omnis/process",
+                    model_used="gemini_keypool",
+                    prompt_tokens=est_in,
+                    completion_tokens=estimate_tokens(clean_answer),
+                )
                 return HybridOmnisResponse(
                     intent="BACKEND_GEMINI_KEYPOOL_SYNTHESIS",
                     confidence_score=round(float(matrix.composite_score), 3),
@@ -175,11 +221,13 @@ async def process_hybrid_omnis_intent(
                             action_description="Syntéza dokončena přes serverový GeminiKeyPool",
                         )
                     ],
-                    immediate_response=answer.strip(),
+                    immediate_response=clean_answer,
                     required_output_format="MARKDOWN_8D",
                     active_persona=persona_name,
                     system_entropy=0.09,
                 )
+        except HTTPException:
+            raise
         except Exception as exc:
             logger.warning("Sekundární GeminiKeyPool fallback v /api/v3/omnis/process selhal: %s", exc)
 

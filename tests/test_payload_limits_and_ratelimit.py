@@ -296,3 +296,58 @@ def test_daily_token_quota_enforced_per_user(
     second = client.post("/api/v1/inference/cascade", headers=quota_headers, json={"prompt": "B" * 40})
     assert second.status_code == 429
     assert "kvóta tokenů" in second.json()["detail"].lower()
+
+
+def test_v3_omnis_process_enforces_input_bounds_and_rate_limit(
+    monkeypatch: pytest.MonkeyPatch,
+    seed_authenticated_user: Callable[..., Tuple[object, Dict[str, str]]],
+) -> None:
+    _, headers = seed_authenticated_user(username="v3_rl_user", email="v3rl@omnis.local")
+    monkeypatch.setattr("backend.routers.omnis_v3.get_llm_cascade", lambda: _FakeCascade("V3 response"))
+    monkeypatch.setenv("RATE_LIMIT_REQUESTS_PER_MINUTE", "2")
+    monkeypatch.setenv("RATE_LIMIT_IP_REQUESTS_PER_MINUTE", "20")
+
+    client = TestClient(app)
+
+    # Oversized JSON payload (> 16000 chars) or unknown field -> 422
+    assert (
+        client.post(
+            "/api/v3/omnis/process",
+            headers=headers,
+            json={"user_input": "X" * 16001},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/v3/omnis/process",
+            headers=headers,
+            json={"user_input": "Valid query", "unexpected": 1},
+        ).status_code
+        == 422
+    )
+
+    assert (
+        client.post(
+            "/api/v3/omnis/process",
+            headers=headers,
+            json={"user_input": "First valid v3 request"},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/api/v3/omnis/process",
+            headers=headers,
+            json={"user_input": "Second valid v3 request"},
+        ).status_code
+        == 200
+    )
+    limited = client.post(
+        "/api/v3/omnis/process",
+        headers=headers,
+        json={"user_input": "Third request should hit rate limit"},
+    )
+    assert limited.status_code == 429
+    assert "Retry-After" in limited.headers
+

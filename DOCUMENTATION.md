@@ -142,7 +142,25 @@ flowchart TD
     SER --> PG[PostgreSQL 17: pgvector 64D + Apache AGE + zk_audit_ledger]
 ```
 
-#### Klíčové serverové komponenty a sjednocení formulek
+#### Klíčové serverové komponenty, Fail-Closed Runtime a sjednocení formulek
+- **`backend/config.py`, `backend/database.py` & `alembic/` (Fail-Fast DB + Verzované migrace):**
+  - V produkčním prostředí (`ENV=production`) je přísně zakázán tichý in-memory mock fallback (`_MockSession`, `_NullSessionFactory`, `_SyncMockSession`). Chybějící `DATABASE_URL`, neplatná produkční tajemství (`validate_production_secrets`) nebo nedostupná PostgreSQL vyvolají okamžitý pád při startu, případně `DatabaseUnavailableError` mapovaný na HTTP `503 Service Unavailable`.
+  - Veškeré DDL změny schématu jsou spravovány verzovaným systémem **Alembic** (`alembic.ini`, `alembic/env.py` pro async SQLAlchemy a `alembic/versions/0001_initial_schema.py`) spouštěným deterministicky uvnitř `init_db()` bez tichého polykání migračních chyb.
+- **`backend/main.py` & `docker-compose.yml` (Deterministický `lifespan`, `/livez` & `/readyz`, uzavřený CORS):**
+  - `lifespan` provádí synchronní `await _initialize_runtime_state(application)` (DB konektivita + Alembic migrace + dešifrování a seed Server Vaultu) ještě **před `yield`**; příznak `app.state.ready = True` se nastaví až po dokončení všech fází.
+  - Sonda `GET /livez` ověřuje pouze běh ASGI procesu (`200 OK`), zatímco `GET /readyz` (používaný v `docker-compose.yml`, `Dockerfile` a při deploy rollbacku) provádí živý dotaz `SELECT 1`, kontroluje příznaky `ready` / `vault_loaded` / `migrations_applied` a vylučuje mock režim — při selhání vrací HTTP `503`.
+  - Middleware `CORSMiddleware` povoluje výhradně explicitní `ALLOWED_ORIGINS` (v produkci výchozí `https://omnisbysuseto.duckdns.org`, bez wildcard regexů `*.duckdns.org` / `*.run.app`) s `allow_credentials=False`.
+- **`backend/security/__init__.py` & `backend/security/gateway_guard.py` (Gateway Auth Guard):**
+  - Modul `backend/security/__init__.py` přímo exportuje `AuthenticatedCaller` a `verify_omnis_auth` bez záložního `None` fallbacku (eliminuje `AssertionError` při registraci `POST /api/v1/inference/analyze` v `backend/routers/inference.py`).
+  - `gateway_guard.py` načítá `get_db` líně přes asynchronní závislost `Depends(_get_db_dependency)` a `is_mock_session` uvnitř `_resolve_active_db_user`, čímž bezpečně přerušuje kruhový import s `backend.database`.
+- **`backend/auth_router.py` & `backend/auth_strategy.py` (Bezpečný Bootstrap & Fail-Closed RBAC):**
+  - Odstraněn hardcoded root administrátorský e-mail; veřejná registrace `/api/auth/register` i Google Sign-In `/api/auth/google` zakládají vždy jen neschválené účty `STANDARD_USER` a vyžadují heslo min. **12 znaků**.
+  - První účet `ADMIN_OPERATOR` se vytváří jednorázově přes `POST /api/auth/bootstrap-admin` s kryptografickým ověřením `ADMIN_BOOTSTRAP_TOKEN` (min. 16 znaků) a volitelného `BOOTSTRAP_ADMIN_EMAIL` přes `hmac.compare_digest`; po aktivaci prvního administrátora se endpoint trvale uzamkne (`HTTP 409 Conflict`).
+  - Strategie `AdminOperatorStrategy`, `StandardUserStrategy` i `AuditorStrategy` ověřují provozní sekrety fail-closed přes SHA-256 hash (`OMNIS_*_SECRET_HASHES`) bez možnosti obejití.
+- **`backend/security/rate_limit_guard.py`, `backend/remote_config_router.py` & `backend/routers/omnis_v3.py` (LLM/OCR Limity & Kvóty):**
+  - Endpointy `POST /api/v1/inference/cascade` a `POST /api/v3/omnis/process` vynucují striktní Pydantic v2 schémata (`CascadeInferenceRequest` / `HybridOmnisProcessRequest` s `extra="forbid"`, `max_length=16000`), validaci rolí a módů kaskády, whitelist modelů z `model_registry` a `asyncio.wait_for` timeout (`HTTP 504`).
+  - `InferenceRateLimiter` vynucuje per-user (`RATE_LIMIT_REQUESTS_PER_MINUTE=30`) i per-IP sliding-window limity a denní kvóty požadavků, tokenů (`RATE_LIMIT_DAILY_TOKENS=250000`) i odhadovaných nákladů (`HTTP 429` + `Retry-After`) se zápisem `INFERENCE_USAGE` do `AuditLog`.
+  - Endpointy `/api/v1/inference/vision-ocr` a `/api/v1/inference/document-extract` ověřují limit velikosti před i po Base64 dekódování (`MAX_UPLOAD_DECODED_BYTES=10485760`, `HTTP 413`), kontrolují magic bytes (JPEG, PNG, WEBP, GIF, PDF, DOCX, UTF-8 text bez SVG/HTML/PE/ELF hlaviček -> `HTTP 415`) a sanitizují názvy souborů.
 - **`backend/vault_config_service.py` & `backend/remote_config_router.py` (Server Vault & Remote Config):**
   - Centralizuje šifrované klíče poskytovatelů v PostgreSQL 17 tabulce `secret_vault` (obálkové šifrování pomocí `VAULT_MASTER_KEY` v `backend/security/vault_crypto.py`), katalog modelů (`model_registry`), verzované systémové prompty/persony/OCR politiky (`prompt_policies`) a feature flagy / verze APK / kvóty (`runtime_config`).
   - Administrátorské endpointy `/api/v1/admin/vault/keys*`, `/api/v1/admin/config/{models,prompts,flags}` umožňují živou rotaci klíčů, otestování slotu (`POST .../test`) i změnu promptů bez restartu nebo rekompilace klienta.
@@ -152,7 +170,7 @@ flowchart TD
   Tento vzorec garantuje, že kritické selhání jediné dimenze (např. bezpečnostní nebo právní bariéra `0.08`) propíše odpovídající penalizaci do celkového skóre (`0.43` místo maskovaného aritmetického průměru `0.78`).
 - **`backend/engine.py`, `backend/engine_router.py`, `backend/gemini_service.py`:** Všechny vstupní body jednotně používají `await assemble_omnis_cognitive_cycle(...)`, serverový klíčový fond krmený z `secret_vault` a helper `_serialize_model()` (který bezchybně serializuje Pydantic v2 modely i `@dataclass` objekty).
 - **`backend/app/llm_cascade.py`:** Serverová LLM kaskáda (`gemma4_local` → `groq` → `gemini` → `openrouter`) s vlastním `ProviderCircuitBreaker` (`CLOSED`/`OPEN`/`HALF-OPEN`, `Retry-After` `[5, 300]` s) a kryptografickým `HMAC-SHA256-HASH-CHAIN` podpisem.
-- **`backend/db/init.sql` & `backend/app/db_engine.py`:** PostgreSQL 17 s `pgvector` 64D HNSW (`m = 16, ef_construction = 128`), `Apache AGE` grafem `omnis_causal_graph` (lock-free `CsrGraphSnapshot` + `LISTEN omnis_graph_invalidated`), `retraction_watch_blacklist`, append-only `zk_audit_ledger` (`pg_advisory_xact_lock` + anti-UPDATE/DELETE/TRUNCATE triggery) a `ElectricSQL 1.8.1` replikační publikací `electric_publication_default` (`max_slot_wal_keep_size=2GB`).
+- **`backend/db/init.sql` & `backend/app/db_engine.py`:** PostgreSQL 17 s `pgvector` 64D HNSW (`m = 16, ef_construction = 128`), `Apache AGE` grafem `omnis_causal_graph` s korektními oprávněními ke schématu `ag_catalog` a dynamickému grafovému namespace pro `omnis_app_rw` (lock-free `CsrGraphSnapshot` + `LISTEN omnis_graph_invalidated`), `retraction_watch_blacklist`, append-only `zk_audit_ledger` (`pg_advisory_xact_lock` + anti-UPDATE/DELETE/TRUNCATE triggery pro `omnis_audit_append`) a `ElectricSQL 1.8.1` replikační publikací `electric_publication_default` (`max_slot_wal_keep_size=2GB`).
 
 ---
 
@@ -161,13 +179,15 @@ flowchart TD
 Historické duplicitní pipelines v `.github/workflows/` byly sloučeny do **2 produkčních workflow** pro jedinou autoritativní cestu QA a nasazení:
 
 1. **`.github/workflows/production-ci-cd.yml`** — *O.M.N.I.S. APEX v4.5.0-GA Production CI/CD*:
-   - **`backend-security-and-quality-gate`** (`ubuntu-latest`, Python 3.11): `py_compile`, `ruff check`, `bandit -ll`, `radon cc --max B`, `./scripts/pre_deletion_gate.sh`, `./scripts/verify_and_clean_legacy.sh --verify-only`, `pytest backend/ --cov=backend --cov-branch --cov-fail-under=80`, `verify_quality_gate.py`.
+   - **`backend-security-and-quality-gate`** (`ubuntu-latest`, Python 3.11): `py_compile` (`backend scripts alembic tests`), `ruff check backend/ scripts/ tests/`, `bandit -ll`, `radon cc --max B`, `./scripts/pre_deletion_gate.sh`, `./scripts/verify_and_clean_legacy.sh --verify-only`, `pytest backend/ tests/ --cov=backend --cov-branch --cov-fail-under=80`, `verify_quality_gate.py`.
    - **`android-detekt-and-unit-tests`** (JDK 17 Temurin, Android SDK): Kotlin statická analýza Detekt + `:app:testDebugUnitTest --no-daemon --stacktrace`.
-   - **`android-release-build-and-checksums`**: Volitelné dekódování `OMNIS_KEYSTORE_BASE64`, sestavení `:app:assembleRelease :app:bundleRelease`, vygenerování `SIGNING_STATUS.txt` (`SIGNED` / `UNSIGNED_R8_ONLY`) a `SHA256SUMS.txt`.
+   - **`android-release-build-and-checksums`**: Vynucení podpisového keystore na produkčních tazích (`refs/tags/v*`) a větvích (`refs/heads/release/*`) — při chybějících sekretech job okamžitě selže (`exit 1`); mimo release větve povolen pouze neprodukční build `UNSIGNED_DEBUG_ONLY` s prefixem artefaktů `UNSIGNED-DEBUG-`. Generuje `SIGNING_STATUS.txt` a `SHA256SUMS.txt`.
    - **`sonarcloud-quality-gate`**: Podmíněná analýza při vyplněném `SONAR_TOKEN`.
 2. **`.github/workflows/deploy.yml`** — *Deploy Production Android Release & Sovereign Stack*:
-   - **`verify_gates_and_release`**: Spustí `pre_deletion_gate.sh`, `verify_and_clean_legacy.sh --verify-only`, `:app:testDebugUnitTest`, sestaví Release AAB/APK mířící na `OMNIS_BACKEND_URL` (výchozí `https://omnisbysuseto.duckdns.org`) a při tagu `v*.*.*` publikuje GitHub Release.
-   - **`deploy_to_oci_ampere`**: Při tagu `v*.*.*` nebo volbě `deploy_oci_backend: true` (s nastaveným `OCI_VM_HOST`) obnoví `/opt/omnis` přes SSH a provede bezpečný rebuild Docker Compose stacku.
+   - **`verify_gates_and_release`**: Spustí `pre_deletion_gate.sh`, `verify_and_clean_legacy.sh --verify-only`, `:app:testDebugUnitTest`, vynutí podpisový keystore (`UNSIGNED-DEBUG-` je povolen pouze při ručním `workflow_dispatch` s `allow_unsigned_debug=true` a nikdy nepublikuje Release), sestaví Release AAB/APK mířící na `OMNIS_BACKEND_URL` (výchozí `https://omnisbysuseto.duckdns.org`) a výhradně pro podepsané tagy `v*.*.*` (`OMNIS_SIGNING_STATUS == 'SIGNED'`) publikuje GitHub Release.
+   - **`deploy_to_oci_ampere`**: Při tagu `v*.*.*` nebo volbě `deploy_oci_backend: true` (s nastaveným `OCI_VM_HOST`) provede deterministický `git fetch --tags --force origin && git checkout --force "${TARGET_SHA}"` v `/opt/omnis`, sestaví stack a ověří až 24 pokusy návratový kód `HTTP 200` na `http://127.0.0.1:8000/readyz` včetně automatického rollbacku na `PREV_SHA` při selhání.
+3. **Supply-Chain SHA Pinning & Dependabot (`.github/dependabot.yml`):**
+   - Všechny GitHub Actions v obou workflows jsou připnuty k ověřeným 40znakým commit SHA a jejich týdenní aktualizace pro ekosystém `github-actions` spravuje `.github/dependabot.yml`.
 
 ---
 
@@ -184,3 +204,23 @@ Veškeré ontologické registry, matice dopadů, referenční orchestrátor a z�
 - `_OMNIS_VAULT/04_AUDIT_AND_REMEDIATION/remediation_blueprints.md` (`FIX-001`..`FIX-005`)
 - `_OMNIS_VAULT/04_AUDIT_AND_REMEDIATION/impact_verifications.md` (`IMP-001`..`IMP-010`)
 - `_OMNIS_VAULT/04_AUDIT_AND_REMEDIATION/execution_roadmap.md` (`STEP-001`..`STEP-012`)
+
+---
+
+## 🛡️ ČÁST V: ARCHITEKTONICKÁ MATICE VYTVRZENÍ (`[FIX-01]`–`[FIX-12]`) A TESTOVACÍ SADA (`tests/`)
+
+| Uzel | Rozsah | Ověřená implementace |
+| :--- | :--- | :--- |
+| **`[FIX-01]`** | `backend/database.py`, `backend/config.py`, `backend/main.py` | Zákaz `_MockSession`, `_NullSessionFactory` a `_SyncMockSession` při `ENV=production`; `DatabaseUnavailableError` -> HTTP `503`. |
+| **`[FIX-02]`** | `backend/db/init.sql` | Odstranění neplatných `GRANT` na neexistující PG schema; oprávnění nad `ag_catalog` a dynamickým grafovým namespace pro `omnis_app_rw`. |
+| **`[FIX-03]`** | `backend/main.py`, `backend/config.py` | Explicitní `ALLOWED_ORIGINS` (výchozí `https://omnisbysuseto.duckdns.org`), zrušení wildcard regexů, `allow_credentials=False`. |
+| **`[FIX-04]`** | `backend/security/rate_limit_guard.py`, `backend/main.py`, `backend/remote_config_router.py` | `CascadeInferenceRequest` (`extra="forbid"`), whitelist modelů, magic-bytes & Base64 limit (`413`/`415`), timeout `504`, sliding-window rate limit + denní kvóty (`429`). |
+| **`[FIX-05]`** | `backend/main.py` | Synchronní `await _initialize_runtime_state(application)` pro DB, Alembic a Vault před `yield`; fail-fast v produkci. |
+| **`[FIX-06]`** | `backend/main.py`, `docker-compose.yml`, `Dockerfile`, `Caddyfile`, `scripts/*` | Oddělení `/livez` (200) a `/readyz` (`SELECT 1` + migrace + Vault + zákaz mocku -> 200/503). |
+| **`[FIX-07]`** | `.github/workflows/production-ci-cd.yml`, `.github/workflows/deploy.yml`, `scripts/release_v4_5_0.sh` | Povinné podepisování release tagů a větví (`exit 1` bez keystore); mimo release pouze `UNSIGNED_DEBUG_ONLY` / `UNSIGNED-DEBUG-`. |
+| **`[FIX-08]`** | `.github/workflows/deploy.yml` | Deterministický checkout `TARGET_SHA` a ověření `HTTP 200 /readyz` s automatickým rollbackem na `PREV_SHA`. |
+| **`[FIX-09]`** | `backend/auth_router.py`, `backend/auth_strategy.py`, `backend/config.py` | Zrušení hardcoded admin e-mailu, 12znakové min. heslo, jednorázový `POST /api/auth/bootstrap-admin` (HTTP 409 lock), fail-closed SHA-256 strategie. |
+| **`[FIX-10]`** | `alembic.ini`, `alembic/env.py`, `alembic/versions/0001_initial_schema.py`, `backend/database.py` | Verzované migrace Alembic místo tichých `try/except` SQL záplat; zahrnuto v `Dockerfile`. |
+| **`[FIX-11]`** | `tests/conftest.py`, `tests/test_*.py` | Izolovaná pytest sada: `test_prod_db_failfast.py`, `test_cors_policy.py`, `test_auth_and_bootstrap.py`, `test_payload_limits_and_ratelimit.py`. |
+| **`[FIX-12]`** | `.github/workflows/*.yml`, `.github/dependabot.yml` | Všechny akce připnuty na ověřené 40znaké commit SHA a týdenní aktualizace přes `.github/dependabot.yml`. |
+
