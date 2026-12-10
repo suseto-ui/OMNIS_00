@@ -143,9 +143,9 @@ class PromptCorrectionRecord(BaseModel):
     requires_user_authorization: bool = False
 
 class SelfHealingRequest(BaseModel):
-    prompt: str
-    domain: Optional[str] = "SYSTEMS_INTELLIGENCE"
-    user_role: Optional[str] = "ADMIN_OPERATOR"
+    prompt: str = Field(..., min_length=1, max_length=16000)
+    domain: Optional[str] = Field(default="SYSTEMS_INTELLIGENCE", max_length=64)
+    user_role: Optional[str] = Field(default="ADMIN_OPERATOR", max_length=32)
 
 class SelfHealingResponse(BaseModel):
     status: str = "SUCCESS"
@@ -157,9 +157,9 @@ class SelfHealingResponse(BaseModel):
 # ==========================================================
 
 class CoSynthesisRequest(BaseModel):
-    query: str
-    ontology_domain: Optional[str] = "SYSTEMS_INTELLIGENCE"
-    user_role: Optional[str] = "ADMIN_OPERATOR"
+    query: str = Field(..., min_length=1, max_length=16000)
+    ontology_domain: Optional[str] = Field(default="SYSTEMS_INTELLIGENCE", max_length=64)
+    user_role: Optional[str] = Field(default="ADMIN_OPERATOR", max_length=32)
 
 class CoSynthesisResponse(BaseModel):
     status: str = "SUCCESS"
@@ -265,11 +265,14 @@ class MemoryItem(BaseModel):
 # ==========================================================
 
 class QueryRequest(BaseModel):
-    query: str
-    conversation_id: Optional[str] = None
-    ontology_domain: Optional[str] = "SYSTEMS_INTELLIGENCE"
+    query: str = Field(..., min_length=1, max_length=16000)
+    conversation_id: Optional[str] = Field(default=None, max_length=128)
+    ontology_domain: Optional[str] = Field(default="SYSTEMS_INTELLIGENCE", max_length=64)
     enable_thinking: Optional[bool] = False
-    user_role: Optional[str] = "STANDARD_USER"
+    user_role: Optional[str] = Field(default="STANDARD_USER", max_length=32)
+    history: Optional[List[ChatMessage]] = Field(default=None, max_length=40)
+    image_data: Optional[str] = Field(default=None, max_length=22_000_000)
+    image_mime: Optional[str] = Field(default="image/jpeg", max_length=128)
 
 
 class ImpactMatrixScores(BaseModel):
@@ -295,11 +298,10 @@ class ConsequenceForensicsSchema(BaseModel):
 
 
 class CognitiveNodeMetricsSchema(BaseModel):
-    density_index: float = 0.5
-    coherence_score: float = 0.9
-    epistemic_depth: int = 3
-    dialectical_entropy: float = 0.1
-    active_nodes: List[str] = Field(default_factory=list)
+    entity_density_pct: float = 82.0
+    entropy_val: float = 0.12
+    homeostasis_pct: float = 98.0
+    stochastic_branches: int = 2
 
 
 class TokenUsageStats(BaseModel):
@@ -321,19 +323,21 @@ class QueryResponse(BaseModel):
     token_usage: TokenUsageStats = Field(default_factory=TokenUsageStats)
     related_memories_count: int = 0
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    adversarial_score: Optional[float] = None
+    flagged_issues: List[str] = Field(default_factory=list)
 
 
 class AdversarialReviewRequest(BaseModel):
-    answer: str
-    query: Optional[str] = ""
-    ontology_domain: Optional[str] = "SYSTEMS_INTELLIGENCE"
+    answer: str = Field(..., min_length=1, max_length=32000)
+    query: Optional[str] = Field(default="", max_length=16000)
+    ontology_domain: Optional[str] = Field(default="SYSTEMS_INTELLIGENCE", max_length=64)
 
 
 class AdversarialReviewResponse(BaseModel):
-    critique: str
-    risk_score: float = 0.1
-    suggested_revisions: List[str] = Field(default_factory=list)
-    passes_audit: bool = True
+    vulnerabilities: List[str] = Field(default_factory=list)
+    critique_summary: str = ""
+    adversarial_score: float = 0.0
+    flagged_issues: List[str] = Field(default_factory=list)
 
 
 # ==========================================================
@@ -373,16 +377,18 @@ class ConvergenceEvaluationResponse(BaseModel):
 class AgentPerspective(BaseModel):
     agent_id: str
     agent_name: str
-    perspective: str
+    role_description: str = ""
+    stance: str = "SUPPORT"
+    argumentation: str = ""
     confidence: float = 0.85
-    identified_risks: List[str] = Field(default_factory=list)
-    recommendation: str = ""
+    key_recommendation: str = ""
+    risk_factor: float = 0.2
 
 
 class MultiAgentDeliberationRequest(BaseModel):
-    query: str
-    current_answer: Optional[str] = ""
-    ontology_domain: Optional[str] = "SYSTEMS_INTELLIGENCE"
+    query: str = Field(..., min_length=1, max_length=16000)
+    current_answer: Optional[str] = Field(default="", max_length=32000)
+    ontology_domain: Optional[str] = Field(default="SYSTEMS_INTELLIGENCE", max_length=64)
 
 
 class MultiAgentDeliberationResponse(BaseModel):
@@ -390,6 +396,8 @@ class MultiAgentDeliberationResponse(BaseModel):
     consensus_status: str
     perspectives: List[AgentPerspective] = Field(default_factory=list)
     synthesis_action: str
+    penalized_dimensions: List[str] = Field(default_factory=list)
+    deliberation_summary: str = ""
 
 
 # ==========================================================

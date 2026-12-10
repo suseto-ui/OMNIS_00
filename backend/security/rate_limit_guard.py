@@ -530,15 +530,22 @@ class InferenceRateLimiter:
                     merge=False,
                 )
             else:
-                db.add(
-                    AuditLog(
-                        actor_email=actor,
-                        target_email=endpoint,
-                        action="INFERENCE_USAGE",
-                        details=snapshot,
+                try:
+                    db.add(
+                        AuditLog(
+                            actor_email=actor,
+                            target_email=endpoint,
+                            action="INFERENCE_USAGE",
+                            details=snapshot,
+                        )
                     )
-                )
-                await db.commit()
+                    await db.commit()
+                except Exception as exc:
+                    logger.warning("AuditLog zápis pro INFERENCE_USAGE selhal (kvóta v paměti byla přesto započtena): %s", exc)
+                    try:
+                        await db.rollback()
+                    except Exception:
+                        pass
         return snapshot
 
 

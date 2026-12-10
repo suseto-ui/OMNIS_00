@@ -8,9 +8,11 @@ from __future__ import annotations
 import json
 import logging
 from typing import List, Dict, Any, Optional
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.auth_router import get_current_user
+from backend.database import get_db
 from backend.models import User
 from backend.schemas import (
     MultiAgentDeliberationRequest,
@@ -19,6 +21,12 @@ from backend.schemas import (
 )
 from backend.gemini_service import cognitive_service
 from backend.app.llm_cascade import get_llm_cascade
+from backend.security.rate_limit_guard import (
+    estimate_tokens,
+    get_inference_timeout_seconds,
+    rate_limiter,
+    run_with_timeout,
+)
 
 logger = logging.getLogger("omnis.multi_agent")
 multi_agent_router = APIRouter(prefix="/api/multi-agent", tags=["Multi-Agent Deliberation"])
@@ -106,7 +114,10 @@ def _calculate_consensus(perspectives: List[AgentPerspective]) -> tuple[float, s
 @multi_agent_router.post("/deliberate", response_model=MultiAgentDeliberationResponse)
 async def conduct_multi_agent_deliberation(
     request: MultiAgentDeliberationRequest,
-    _current_user: User = Depends(get_current_user),
+    http_request: Request,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ):
     """
     Runs multi-agent adversarial deliberation on user query and candidate solution.
@@ -145,23 +156,47 @@ async def conduct_multi_agent_deliberation(
         f"AKTUÁLNÍ ODPOVĚĎ/NÁVRH:\n{request.current_answer or '(Zatím nenavrhnuto - proveďte primární rozbor)'}\n"
     )
 
+    est_in = estimate_tokens(user_prompt) + estimate_tokens(sys_instruction)
+    ticket = await rate_limiter.check_and_reserve(
+        request=http_request,
+        user=current_user,
+        estimated_input_tokens=est_in,
+        scope="inference",
+    )
+    response.headers["X-RateLimit-Limit"] = str(ticket.limit)
+    response.headers["X-RateLimit-Remaining"] = str(ticket.remaining)
+
     perspectives: List[AgentPerspective] = []
     synthesis_action = "Inkorporovat bezpečnostní a architektonické připomínky do finálního plánu."
     deliberation_summary = "Agenti provedli křížové posouzení návrhu."
+    raw_resp = ""
+    used_model = "deterministic_fallback"
+    timeout_s = get_inference_timeout_seconds()
 
     try:
-        raw_resp, _used_model, _err = await cognitive_service.generate_raw_text(
-            prompt=user_prompt,
-            system_instruction=sys_instruction,
-            temperature=0.3,
+        raw_resp, used_model_raw, _err = await run_with_timeout(
+            cognitive_service.generate_raw_text(
+                prompt=user_prompt,
+                system_instruction=sys_instruction,
+                temperature=0.3,
+            ),
+            timeout_seconds=timeout_s,
+            operation_name="multi_agent_raw",
         )
+        if used_model_raw:
+            used_model = str(used_model_raw)
         if not raw_resp:
-            cascade_res = await get_llm_cascade().generate_completion([
-                {"role": "system", "content": sys_instruction},
-                {"role": "user", "content": user_prompt},
-            ])
+            cascade_res = await run_with_timeout(
+                get_llm_cascade().generate_completion([
+                    {"role": "system", "content": sys_instruction},
+                    {"role": "user", "content": user_prompt},
+                ]),
+                timeout_seconds=timeout_s,
+                operation_name="multi_agent_cascade",
+            )
             if cascade_res.get("status") == "success":
                 raw_resp = str(cascade_res.get("content") or "")
+                used_model = str(cascade_res.get("provider") or "cascade")
         if not raw_resp:
             raise RuntimeError(_err or "Žádný LLM poskytovatel nevrátil odpověď.")
 
@@ -190,6 +225,8 @@ async def conduct_multi_agent_deliberation(
         synthesis_action = str(parsed.get("synthesis_action", synthesis_action))
         deliberation_summary = str(parsed.get("deliberation_summary", deliberation_summary))
 
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.warning(f"Fallback during multi-agent deliberation: {exc}")
         # Deterministic robust fallback
@@ -238,6 +275,14 @@ async def conduct_multi_agent_deliberation(
         synthesis_action = "Schváleno k realizaci s aplikací ochranných opatření Skeptika."
         deliberation_summary = "Převažující konsenzus týmu agentů pro realizaci (Vážené skóre: 88%)."
 
+    await rate_limiter.record_usage_and_audit(
+        user=current_user,
+        db=db,
+        endpoint="/api/multi-agent/deliberate",
+        model_used=used_model,
+        prompt_tokens=est_in,
+        completion_tokens=estimate_tokens(raw_resp or deliberation_summary),
+    )
     consensus_score, consensus_status, penalized_dims = _calculate_consensus(perspectives)
 
     return MultiAgentDeliberationResponse(

@@ -3,8 +3,8 @@ import asyncio
 import logging
 import uuid
 from datetime import datetime, timezone
-from typing import Optional, List
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from typing import Optional, List, Tuple
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,23 +25,34 @@ from backend.schemas import (
     AdversarialReviewResponse,
 )
 from backend.memory import background_record_vector_memory
+from backend.security.rate_limit_guard import (
+    ALLOWED_VISION_MIMES,
+    estimate_tokens,
+    get_inference_timeout_seconds,
+    rate_limiter,
+    run_with_timeout,
+    validate_and_decode_base64_payload,
+)
 from sqlalchemy import text
 
 logger = logging.getLogger("omnis.api")
 cognitive_router = APIRouter(prefix="/api", tags=["Cognitive Query"])
 
-_ALLOWED_IMAGE_MIMES = {"image/jpeg", "image/png", "image/webp", "application/pdf"}
-_MAX_IMAGE_DATA_CHARS = 10_000_000
+_ALLOWED_ATTACHMENT_MIMES: Tuple[str, ...] = ALLOWED_VISION_MIMES + ("application/pdf",)
 
 
-def _validate_image_attachment(image_data: Optional[str], image_mime: Optional[str]) -> None:
+def _validate_image_attachment(
+    image_data: Optional[str],
+    image_mime: Optional[str],
+) -> Tuple[Optional[str], Optional[str]]:
     if not image_data:
-        return
-    if len(image_data) > _MAX_IMAGE_DATA_CHARS:
-        raise HTTPException(status_code=413, detail="Přiložený obrázek překračuje maximální povolenou velikost.")
-    mime = (image_mime or "").strip().lower()
-    if mime not in _ALLOWED_IMAGE_MIMES:
-        raise HTTPException(status_code=400, detail="Nepodporovaný MIME typ přílohy.")
+        return None, None
+    clean_b64, _decoded_bytes, normalized_mime = validate_and_decode_base64_payload(
+        image_data,
+        image_mime or "image/jpeg",
+        _ALLOWED_ATTACHMENT_MIMES,
+    )
+    return clean_b64, normalized_mime
 
 async def hybrid_retrieve_memories(
     db: AsyncSession,
@@ -124,10 +135,22 @@ def calculate_cognitive_node_metrics(text: str) -> CognitiveNodeMetricsSchema:
 async def process_user_query(
     request: QueryRequest,
     background_tasks: BackgroundTasks,
+    http_request: Request,
+    response: Response,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> QueryResponse:
-    _validate_image_attachment(request.image_data, request.image_mime)
+    clean_image_b64, clean_image_mime = _validate_image_attachment(request.image_data, request.image_mime)
+    est_in = estimate_tokens(request.query) + (512 if clean_image_b64 else 0) + 128
+    ticket = await rate_limiter.check_and_reserve(
+        request=http_request,
+        user=current_user,
+        estimated_input_tokens=est_in,
+        scope="inference",
+    )
+    response.headers["X-RateLimit-Limit"] = str(ticket.limit)
+    response.headers["X-RateLimit-Remaining"] = str(ticket.remaining)
+
     await set_pg_rls_context(db, str(current_user.id), current_user.role)
 
     conv_id = request.conversation_id
@@ -238,14 +261,26 @@ async def process_user_query(
     except Exception as exc:
         logger.debug(f"pgvector hybrid query note (normal during first run without data): {exc}")
 
-    answer, thoughts, follow_ups, impact_matrix, consequence_forensics, token_stats, adv_score, flagged_issues = await cognitive_service.process_query(
-        query=request.query,
-        ontology_domain=request.ontology_domain,
-        context_memories=context_memories,
-        enable_thinking=request.enable_thinking,
-        history=request.history,
-        image_data=request.image_data,
-        image_mime=request.image_mime,
+    answer, thoughts, follow_ups, impact_matrix, consequence_forensics, token_stats, adv_score, flagged_issues = await run_with_timeout(
+        cognitive_service.process_query(
+            query=request.query,
+            ontology_domain=request.ontology_domain,
+            context_memories=context_memories,
+            enable_thinking=request.enable_thinking,
+            history=request.history,
+            image_data=clean_image_b64,
+            image_mime=clean_image_mime,
+        ),
+        timeout_seconds=get_inference_timeout_seconds(),
+        operation_name="cognitive_query",
+    )
+    await rate_limiter.record_usage_and_audit(
+        user=current_user,
+        db=db,
+        endpoint="/api/query",
+        model_used="cognitive_service",
+        prompt_tokens=est_in,
+        completion_tokens=estimate_tokens(answer or ""),
     )
 
     user_msg = Message(
@@ -335,17 +370,42 @@ async def process_user_query(
 @cognitive_router.post("/adversarial-review", response_model=AdversarialReviewResponse)
 async def perform_adversarial_review(
     request: AdversarialReviewRequest,
-    _current_user: User = Depends(get_current_user),
+    http_request: Request,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ) -> AdversarialReviewResponse:
     """
     Triggers an independent adversarial critique pass by a secondary model
     tasked with acting as a 'Skeptical Opponent' to evaluate primary reasoning.
     """
-    vulnerabilities, critique_summary, adv_score, flagged_issues = await cognitive_service.run_adversarial_red_team(
-        query=request.query,
-        answer=request.answer,
-        ontology_domain=request.ontology_domain,
-        current_matrix={}
+    est_in = estimate_tokens(request.answer) + estimate_tokens(request.query or "") + 128
+    ticket = await rate_limiter.check_and_reserve(
+        request=http_request,
+        user=current_user,
+        estimated_input_tokens=est_in,
+        scope="inference",
+    )
+    response.headers["X-RateLimit-Limit"] = str(ticket.limit)
+    response.headers["X-RateLimit-Remaining"] = str(ticket.remaining)
+
+    vulnerabilities, critique_summary, adv_score, flagged_issues = await run_with_timeout(
+        cognitive_service.run_adversarial_red_team(
+            query=request.query,
+            answer=request.answer,
+            ontology_domain=request.ontology_domain,
+            current_matrix={},
+        ),
+        timeout_seconds=get_inference_timeout_seconds(),
+        operation_name="adversarial_review",
+    )
+    await rate_limiter.record_usage_and_audit(
+        user=current_user,
+        db=db,
+        endpoint="/api/adversarial-review",
+        model_used="cognitive_red_team",
+        prompt_tokens=est_in,
+        completion_tokens=estimate_tokens(critique_summary or ""),
     )
     return AdversarialReviewResponse(
         vulnerabilities=vulnerabilities,
@@ -359,6 +419,7 @@ async def perform_adversarial_review(
 async def process_user_query_stream(
     request: QueryRequest,
     background_tasks: BackgroundTasks,
+    http_request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -366,7 +427,14 @@ async def process_user_query_stream(
     Streams the 5-phase cognitive synthesis in real-time via Server-Sent Events (SSE).
     Emits events: init, phase_start, token_chunk, matrix_update, consequence_forensics, complete.
     """
-    _validate_image_attachment(request.image_data, request.image_mime)
+    clean_image_b64, clean_image_mime = _validate_image_attachment(request.image_data, request.image_mime)
+    est_in = estimate_tokens(request.query) + (512 if clean_image_b64 else 0) + 128
+    ticket = await rate_limiter.check_and_reserve(
+        request=http_request,
+        user=current_user,
+        estimated_input_tokens=est_in,
+        scope="inference",
+    )
     await set_pg_rls_context(db, str(current_user.id), current_user.role)
 
     conv_id = request.conversation_id
@@ -471,15 +539,27 @@ async def process_user_query_stream(
         yield f"event: phase_start\ndata: {json.dumps({'phase': 2, 'title': 'Fáze II: Transdisciplinární Izomorfismus & Pákový bod'})}\n\n"
         await asyncio.sleep(0.02)
 
-        # Execute cognitive query
-        answer, thoughts, follow_ups, impact_matrix, consequence_forensics, token_stats, adv_score, flagged_issues = await cognitive_service.process_query(
-            query=request.query,
-            ontology_domain=request.ontology_domain,
-            context_memories=context_memories,
-            enable_thinking=request.enable_thinking,
-            history=request.history,
-            image_data=request.image_data,
-            image_mime=request.image_mime,
+        # Execute cognitive query with timeout
+        answer, thoughts, follow_ups, impact_matrix, consequence_forensics, token_stats, adv_score, flagged_issues = await run_with_timeout(
+            cognitive_service.process_query(
+                query=request.query,
+                ontology_domain=request.ontology_domain,
+                context_memories=context_memories,
+                enable_thinking=request.enable_thinking,
+                history=request.history,
+                image_data=clean_image_b64,
+                image_mime=clean_image_mime,
+            ),
+            timeout_seconds=get_inference_timeout_seconds(),
+            operation_name="cognitive_query_stream",
+        )
+        await rate_limiter.record_usage_and_audit(
+            user=current_user,
+            db=db,
+            endpoint="/api/query/stream",
+            model_used="cognitive_service",
+            prompt_tokens=est_in,
+            completion_tokens=estimate_tokens(answer or ""),
         )
 
         yield f"event: phase_start\ndata: {json.dumps({'phase': 3, 'title': 'Fáze III: Kvantitativní Formule & Poměr úsilí ku páce'})}\n\n"
@@ -579,6 +659,8 @@ async def process_user_query_stream(
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
+            "X-RateLimit-Limit": str(ticket.limit),
+            "X-RateLimit-Remaining": str(ticket.remaining),
         }
     )
 

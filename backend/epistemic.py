@@ -39,9 +39,9 @@ def _sanitize_upload_filename(raw_name: Optional[str]) -> str:
 
 
 class DocumentIngestRequest(BaseModel):
-    title: str = Field(..., description="Název dokumentu nebo entity")
-    content: str = Field(..., description="Celý text dokumentu k indexaci")
-    domain: str = Field("SYSTEMS_INTELLIGENCE", description="Ontologická doména dokumentu")
+    title: str = Field(..., min_length=1, max_length=256, description="Název dokumentu nebo entity")
+    content: str = Field(..., min_length=1, max_length=500_000, description="Celý text dokumentu k indexaci")
+    domain: str = Field("SYSTEMS_INTELLIGENCE", min_length=2, max_length=64, description="Ontologická doména dokumentu")
     chunk_size: int = Field(500, ge=100, le=2000, description="Délka jednoho sémantického chunku")
     chunk_overlap: int = Field(100, ge=0, le=500, description="Překryv mezi sousedními chunky")
     importance_score: float = Field(1.0, ge=0.1, le=5.0, description="Váha důležitosti pro RAG")
@@ -165,7 +165,7 @@ async def ingest_document_text(
 @epistemic_router.post("/upload")
 async def upload_document_file(
     file: UploadFile = File(...),
-    domain: str = Form("SYSTEMS_INTELLIGENCE"),
+    domain: str = Form("SYSTEMS_INTELLIGENCE", max_length=64),
     background_tasks: BackgroundTasks = BackgroundTasks(),
     _current_user: User = Depends(get_current_user),
 ) -> dict:

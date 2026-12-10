@@ -351,3 +351,72 @@ def test_v3_omnis_process_enforces_input_bounds_and_rate_limit(
     assert limited.status_code == 429
     assert "Retry-After" in limited.headers
 
+
+def test_cognitive_query_and_multi_agent_enforce_limits_and_schemas(
+    monkeypatch: pytest.MonkeyPatch,
+    seed_authenticated_user: Callable[..., Tuple[object, Dict[str, str]]],
+) -> None:
+    monkeypatch.setenv("MAX_UPLOAD_DECODED_BYTES", "1024")
+    monkeypatch.setenv("RATE_LIMIT_REQUESTS_PER_MINUTE", "2")
+    monkeypatch.setenv("RATE_LIMIT_IP_REQUESTS_PER_MINUTE", "20")
+    _, headers = seed_authenticated_user(username="cog_ma_user", email="cogma@omnis-security.org")
+    client = TestClient(app)
+
+    # 1. Oversized QueryRequest.query (> 16000 chars) -> 422
+    assert (
+        client.post(
+            "/api/query",
+            headers=headers,
+            json={"query": "Q" * 16001},
+        ).status_code
+        == 422
+    )
+
+    # 2. Spoofed MZ binary masquerading as image/jpeg -> 415
+    mz_b64 = base64.b64encode(b"MZ\x90\x00\x03\x00\x00\x00").decode("ascii")
+    assert (
+        client.post(
+            "/api/query",
+            headers=headers,
+            json={"query": "Analyze image", "image_data": mz_b64, "image_mime": "image/jpeg"},
+        ).status_code
+        == 415
+    )
+
+    # 3. Oversized attachment in /api/query (> 1024 B) -> 413
+    big_png = b"\x89PNG\r\n\x1a\n" + (b"Z" * 1500)
+    assert (
+        client.post(
+            "/api/query",
+            headers=headers,
+            json={
+                "query": "Analyze big image",
+                "image_data": base64.b64encode(big_png).decode("ascii"),
+                "image_mime": "image/png",
+            },
+        ).status_code
+        == 413
+    )
+
+    # 4. /api/multi-agent/deliberate schema alignment + per-user rate limit (2 RPM)
+    async def _no_raw(**_kwargs):
+        return "", None, "offline"
+
+    monkeypatch.setattr("backend.multi_agent_orchestrator.cognitive_service.generate_raw_text", _no_raw)
+    monkeypatch.setattr("backend.multi_agent_orchestrator.get_llm_cascade", lambda: _FakeCascade('{"perspectives":[{"agent_id":"architect","agent_name":"Architekt","role_description":"Arch","stance":"SUPPORT","argumentation":"OK","confidence":0.9,"key_recommendation":"Keep","risk_factor":0.1}],"synthesis_action":"Proceed","deliberation_summary":"OK"}'))
+
+    ok_1 = client.post("/api/multi-agent/deliberate", headers=headers, json={"query": "First deliberation"})
+    assert ok_1.status_code == 200
+    body_1 = ok_1.json()
+    assert "perspectives" in body_1 and len(body_1["perspectives"]) == 1
+    assert "penalized_dimensions" in body_1
+    assert body_1["deliberation_summary"] == "OK"
+
+    ok_2 = client.post("/api/multi-agent/deliberate", headers=headers, json={"query": "Second deliberation"})
+    assert ok_2.status_code == 200
+
+    blocked_3 = client.post("/api/multi-agent/deliberate", headers=headers, json={"query": "Third deliberation"})
+    assert blocked_3.status_code == 429
+    assert "Retry-After" in blocked_3.headers
+
+
