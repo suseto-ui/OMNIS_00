@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -31,9 +32,13 @@ import androidx.work.WorkManager
 import com.example.data.OmnisBatchSyncScheduler
 import com.example.data.OmnisBatchSyncWorker
 import com.example.data.SyncLogManager
+import com.example.data.sync.BackendReadinessStatus
+import com.example.data.sync.ReadinessProbeRepository
+import com.example.ui.chat.ReadinessStatusBadge
 import com.example.ui.localization.AppLanguage
 import com.example.ui.localization.AppLocaleManager
 import com.example.ui.theme.*
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -41,11 +46,13 @@ import java.util.*
 fun SyncStatusComponent(
     modifier: Modifier = Modifier,
     onTriggerSync: () -> Unit = {},
-    onOpenLogs: () -> Unit = {}
+    onOpenLogs: () -> Unit = {},
+    onRecheckReadiness: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
     val isEnglish = currentLang == AppLanguage.EN
+    val coroutineScope = rememberCoroutineScope()
     val workManager = remember { WorkManager.getInstance(context) }
 
     val periodicInfos by workManager.getWorkInfosForUniqueWorkFlow(OmnisBatchSyncScheduler.PERIODIC_WORK_NAME)
@@ -55,6 +62,17 @@ fun SyncStatusComponent(
     val recoveryInfos by workManager.getWorkInfosForUniqueWorkFlow(OmnisBatchSyncScheduler.NETWORK_RECOVERY_WORK_NAME)
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val logLastSuccessTime by SyncLogManager.lastSuccessfulSyncTime.collectAsStateWithLifecycle()
+    val readiness by ReadinessProbeRepository.readiness.collectAsStateWithLifecycle()
+
+    val triggerReadiness: () -> Unit = {
+        if (onRecheckReadiness != null) {
+            onRecheckReadiness()
+        } else {
+            coroutineScope.launch {
+                ReadinessProbeRepository.probeReadiness()
+            }
+        }
+    }
 
     val allInfos = remember(periodicInfos, immediateInfos, recoveryInfos) {
         periodicInfos + immediateInfos + recoveryInfos
@@ -99,8 +117,8 @@ fun SyncStatusComponent(
 
     val statusColor = when {
         isRunning || isEnqueued -> OmnisCyan
-        hasFailed -> OmnisRed
-        isBlocked -> OmnisAmber
+        hasFailed || readiness.status == BackendReadinessStatus.UNREACHABLE -> OmnisRed
+        isBlocked || readiness.status == BackendReadinessStatus.DEGRADED_503 -> OmnisAmber
         lastSuccessWork != null || logLastSuccessTime != null -> OmnisEmerald
         else -> OmnisTextMuted
     }
@@ -185,6 +203,18 @@ fun SyncStatusComponent(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
+                        onClick = triggerReadiness,
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("readiness_recheck_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = if (isEnglish) "Recheck /readyz" else "Ověřit /readyz",
+                            tint = OmnisTextMuted
+                        )
+                    }
+                    IconButton(
                         onClick = onOpenLogs,
                         modifier = Modifier
                             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
@@ -222,6 +252,27 @@ fun SyncStatusComponent(
                 )
             }
 
+            if (readiness.status == BackendReadinessStatus.DEGRADED_503 && readiness.reasons.isNotEmpty()) {
+                Text(
+                    text = if (isEnglish)
+                        "Backend /readyz degraded: ${readiness.reasons.joinToString(", ")}"
+                    else
+                        "Backend /readyz degradován: ${readiness.reasons.joinToString(", ")}",
+                    color = OmnisAmber,
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+            } else if (readiness.legacyHealthFallbackUsed) {
+                Text(
+                    text = if (isEnglish)
+                        "Legacy /healthz fallback active — DB/Vault/Migrations unverified."
+                    else
+                        "Použit záložní /healthz — DB/Vault/Migrace neověřeny.",
+                    color = OmnisAmber,
+                    fontSize = 10.sp
+                )
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -231,20 +282,27 @@ fun SyncStatusComponent(
                     text = if (isEnglish) "Last successful sync: $lastSuccessTimeStr" else "Poslední úspěšná synchronizace: $lastSuccessTimeStr",
                     color = OmnisTextMuted,
                     fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.weight(1f)
                 )
 
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = statusColor.copy(alpha = 0.2f)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = badgeLabel,
-                        color = statusColor,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
+                    ReadinessStatusBadge(readiness = readiness, isEnglish = isEnglish)
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = statusColor.copy(alpha = 0.2f)
+                    ) {
+                        Text(
+                            text = badgeLabel,
+                            color = statusColor,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                 }
             }
         }

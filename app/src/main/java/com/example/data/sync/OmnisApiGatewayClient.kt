@@ -5,6 +5,7 @@ import com.example.auth.OmnisAuthService
 import com.example.config.DynamicRuntimeConfigManager
 import com.example.data.OmnisRecord
 import com.example.data.OmnisSyncOutboxEntity
+import com.example.gateway.HttpResponseTelemetryParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -56,51 +57,53 @@ object OmnisApiGatewayClient {
     }
 
     /**
-     * Otestuje dostupnost a latenci Sovereign PostgreSQL 17 REST API Gateway.
+     * Otestuje připravenost a latenci Sovereign PostgreSQL 17 REST API Gateway přes /readyz.
      */
     suspend fun pingGateway(): Pair<Boolean, String> = withContext(Dispatchers.IO) {
         if (com.example.defense.DatabaseConfig.isTesting) {
             return@withContext Pair(true, "PostgreSQL 17 API Gateway aktivní (MOCK)")
         }
         _gatewayStatus.value = GatewayStatus.Synchronizing
-        val startTime = System.currentTimeMillis()
 
-        try {
-            val reqBuilder = Request.Builder()
-                .url("$GATEWAY_BASE_URL/api/v1/health")
-                .header("User-Agent", "OMNIS-by-Suseto-Android/4.5")
-                .get()
+        val readiness = ReadinessProbeRepository.probeReadiness(GATEWAY_BASE_URL)
+        val latency = readiness.latencyMs ?: 0L
 
-            httpClient.newCall(reqBuilder.build()).execute().use { response ->
-                val latency = System.currentTimeMillis() - startTime
-                if (response.isSuccessful) {
-                    isCircuitBreakerOpen = false
-                    _isCloudOnline.value = true
-                    val msg = "PostgreSQL 17 API Gateway aktivní (HTTPS TLSv1.3 | Latence: ${latency}ms | ElectricSQL WAL)"
-                    _gatewayStatus.value = GatewayStatus.Connected(latency, msg)
-                    Pair(true, msg)
+        return@withContext when (readiness.status) {
+            BackendReadinessStatus.READY -> {
+                isCircuitBreakerOpen = false
+                _isCloudOnline.value = true
+                val suffix = if (readiness.legacyHealthFallbackUsed) {
+                    "Legacy /healthz fallback (${latency}ms)"
                 } else {
-                    isCircuitBreakerOpen = true
-                    _isCloudOnline.value = false
-                    val errorMsg = "PG17 Gateway vrátil kód ${response.code}: ${response.message}"
-                    _gatewayStatus.value = GatewayStatus.FallbackMode(errorMsg, circuitOpen = true)
-                    Pair(false, errorMsg)
+                    "PostgreSQL 17 + Vault + Migrace ověřeny (${latency}ms)"
                 }
+                val msg = "Sovereign Gateway READY: $suffix"
+                _gatewayStatus.value = GatewayStatus.Connected(latency, msg)
+                Pair(true, msg)
             }
-        } catch (e: Exception) {
-            isCircuitBreakerOpen = true
-            _isCloudOnline.value = false
-            val errorMsg = "Spojení s PostgreSQL 17 Gateway selhalo: ${e.localizedMessage ?: "Timeout"}"
-            _gatewayStatus.value = GatewayStatus.FallbackMode(errorMsg, circuitOpen = true)
-            Log.w(TAG, errorMsg)
-            Pair(false, errorMsg)
+            BackendReadinessStatus.DEGRADED_503 -> {
+                isCircuitBreakerOpen = true
+                _isCloudOnline.value = false
+                val reasons = if (readiness.reasons.isNotEmpty()) readiness.reasons.joinToString(", ") else "not_ready"
+                val errorMsg = "PG17 Gateway DEGRADED (503): $reasons"
+                _gatewayStatus.value = GatewayStatus.FallbackMode(errorMsg, circuitOpen = true)
+                Pair(false, errorMsg)
+            }
+            BackendReadinessStatus.UNREACHABLE,
+            BackendReadinessStatus.UNKNOWN -> {
+                isCircuitBreakerOpen = true
+                _isCloudOnline.value = false
+                val errorMsg = "Spojení s PostgreSQL 17 Gateway selhalo: ${readiness.detailMessage ?: "Nedostupné"}"
+                _gatewayStatus.value = GatewayStatus.FallbackMode(errorMsg, circuitOpen = true)
+                Log.w(TAG, errorMsg)
+                Pair(false, errorMsg)
+            }
         }
     }
 
     /**
      * Ověří konzistenci replikace ElectricSQL 1.8.1 Shape API (/v1/shape?table=messages&offset=-1),
-     * případně při absenci reverse proxy pro /v1/shape potvrdí dostupnost PostgreSQL 17 Gateway (/api/v1/health).
-     * Vrací Triple(ok, payloadBytes, statusMessage).
+     * případně při absenci reverse proxy pro /v1/shape potvrdí připravenost backendu (/readyz).
      */
     suspend fun verifyElectricShapeConsistency(): Triple<Boolean, Long, String> = withContext(Dispatchers.IO) {
         if (com.example.defense.DatabaseConfig.isTesting) {
@@ -129,28 +132,20 @@ object OmnisApiGatewayClient {
                 }
             }
 
-            // Fallback: kontrola health endpointu PostgreSQL 17 / ElectricSQL brány
-            val healthReq = Request.Builder()
-                .url("$GATEWAY_BASE_URL/api/v1/health")
-                .header("User-Agent", "OMNIS-by-Suseto-Android/4.5")
-                .get()
-
-            httpClient.newCall(healthReq.build()).execute().use { healthResp ->
-                val byteCount = healthResp.body?.bytes()?.size?.toLong() ?: 0L
-                val latency = System.currentTimeMillis() - startTime
-                if (healthResp.isSuccessful) {
-                    isCircuitBreakerOpen = false
-                    _isCloudOnline.value = true
-                    val msg = "Konzistence s PostgreSQL 17 Gateway ověřena (${latency}ms, žádné čekající změny)."
-                    _gatewayStatus.value = GatewayStatus.Connected(latency, msg)
-                    Triple(true, byteCount, msg)
-                } else {
-                    isCircuitBreakerOpen = true
-                    _isCloudOnline.value = false
-                    val err = "Kontrola konzistence ElectricSQL/PG17 selhala (HTTP ${healthResp.code})."
-                    _gatewayStatus.value = GatewayStatus.FallbackMode(err, circuitOpen = true)
-                    Triple(false, byteCount, err)
-                }
+            val readiness = ReadinessProbeRepository.probeReadiness(GATEWAY_BASE_URL)
+            val latency = readiness.latencyMs ?: (System.currentTimeMillis() - startTime)
+            if (readiness.status == BackendReadinessStatus.READY) {
+                isCircuitBreakerOpen = false
+                _isCloudOnline.value = true
+                val msg = "Konzistence s PostgreSQL 17 Gateway ověřena (${latency}ms, /readyz OK)."
+                _gatewayStatus.value = GatewayStatus.Connected(latency, msg)
+                Triple(true, 0L, msg)
+            } else {
+                isCircuitBreakerOpen = true
+                _isCloudOnline.value = false
+                val err = "Kontrola konzistence ElectricSQL/PG17 selhala (${readiness.detailMessage ?: readiness.status.name})."
+                _gatewayStatus.value = GatewayStatus.FallbackMode(err, circuitOpen = true)
+                Triple(false, 0L, err)
             }
         } catch (e: Exception) {
             isCircuitBreakerOpen = true
@@ -163,6 +158,7 @@ object OmnisApiGatewayClient {
 
     /**
      * Odeslání idempotentních položek z Transactional Outbox fronty na /api/v1/sync/batch.
+     * Při HTTP 429 okamžitě zastaví dávkovou smyčku bez spuštění chatového inferenčního jističe.
      */
     suspend fun syncOutboxBatchToGateway(entries: List<OmnisSyncOutboxEntity>): Pair<Int, String> = withContext(Dispatchers.IO) {
         if (com.example.defense.DatabaseConfig.isTesting) {
@@ -212,10 +208,21 @@ object OmnisApiGatewayClient {
                     .post(body)
 
                 httpClient.newCall(reqBuilder.build()).execute().use { response ->
-                    if (response.isSuccessful) {
-                        syncedTotal += chunk.size
-                    } else {
-                        throw IllegalStateException("Chyba batch outbox synchronizace (HTTP ${response.code})")
+                    val respBody = response.body?.string().orEmpty()
+                    val telemetry = HttpResponseTelemetryParser.fromOkHttpResponse(response, respBody)
+                    when {
+                        response.isSuccessful -> {
+                            syncedTotal += chunk.size
+                        }
+                        response.code == 429 -> {
+                            val retrySec = telemetry.retryAfterSeconds ?: HttpResponseTelemetryParser.DEFAULT_429_RETRY_AFTER_SEC
+                            val errMsg = "Outbox synchronizace pozastavena (HTTP 429, Retry-After: ${retrySec}s)."
+                            _gatewayStatus.value = GatewayStatus.FallbackMode(errMsg, circuitOpen = false)
+                            return@withContext Pair(syncedTotal, errMsg)
+                        }
+                        else -> {
+                            throw IllegalStateException("Chyba batch outbox synchronizace (HTTP ${response.code})")
+                        }
                     }
                 }
                 yield()
@@ -238,6 +245,7 @@ object OmnisApiGatewayClient {
 
     /**
      * Dávková synchronizace zpráv na REST API Gateway PostgreSQL 17.
+     * Při HTTP 429 okamžitě ukončí zbývající dávky a zachová neodeslané zprávy pro další pokus.
      */
     suspend fun syncBatchToGateway(records: List<OmnisRecord>): Pair<Int, String> = withContext(Dispatchers.IO) {
         if (com.example.defense.DatabaseConfig.isTesting) {
@@ -309,10 +317,21 @@ object OmnisApiGatewayClient {
                     .post(body)
 
                 httpClient.newCall(reqBuilder.build()).execute().use { response ->
-                    if (response.isSuccessful) {
-                        syncedTotal += chunk.size
-                    } else {
-                        throw IllegalStateException("Chyba synchronizace dávky (HTTP ${response.code})")
+                    val respBody = response.body?.string().orEmpty()
+                    val telemetry = HttpResponseTelemetryParser.fromOkHttpResponse(response, respBody)
+                    when {
+                        response.isSuccessful -> {
+                            syncedTotal += chunk.size
+                        }
+                        response.code == 429 -> {
+                            val retrySec = telemetry.retryAfterSeconds ?: HttpResponseTelemetryParser.DEFAULT_429_RETRY_AFTER_SEC
+                            val errMsg = "Synchronizace zpráv pozastavena (HTTP 429, Retry-After: ${retrySec}s)."
+                            _gatewayStatus.value = GatewayStatus.FallbackMode(errMsg, circuitOpen = false)
+                            return@withContext Pair(syncedTotal, errMsg)
+                        }
+                        else -> {
+                            throw IllegalStateException("Chyba synchronizace dávky (HTTP ${response.code})")
+                        }
                     }
                 }
                 yield()

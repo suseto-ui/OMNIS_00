@@ -5,6 +5,9 @@ import android.util.Log
 import com.example.BuildConfig
 import com.example.auth.OmnisAuthService
 import com.example.data.OmnisDatabase
+import com.example.data.sync.BackendReadinessStatus
+import com.example.data.sync.ReadinessProbeRepository
+import com.example.gateway.HttpResponseTelemetryParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -14,6 +17,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.logging.HttpLoggingInterceptor
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 
 class OmnisSyncRepository(private val context: Context) {
     private val TAG = "OmnisSyncRepository"
@@ -36,18 +40,8 @@ class OmnisSyncRepository(private val context: Context) {
     }
 
     suspend fun pingSovereignBackend(): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val request = Request.Builder()
-                .url("$backendUrl/healthz")
-                .get()
-                .build()
-            okHttpClient.newCall(request).execute().use { response ->
-                return@withContext response.isSuccessful
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Sovereign backend ping failed: ${e.message}")
-            false
-        }
+        val result = ReadinessProbeRepository.probeReadiness(backendUrl)
+        result.status == BackendReadinessStatus.READY
     }
 
     suspend fun syncLocalOutboxBatch(): Int = withContext(Dispatchers.IO) {
@@ -101,6 +95,9 @@ class OmnisSyncRepository(private val context: Context) {
 
             okHttpClient.newCall(reqBuilder.build()).execute().use { response ->
                 val durationMs = System.currentTimeMillis() - startMs
+                val responseBody = response.body?.string().orEmpty()
+                val telemetry = HttpResponseTelemetryParser.fromOkHttpResponse(response, responseBody)
+
                 if (response.isSuccessful) {
                     db.outboxDao().markSynced(pendingItems.map { it.id })
                     val messageIds = pendingItems
@@ -118,8 +115,21 @@ class OmnisSyncRepository(private val context: Context) {
                         message = "Odesláno ${pendingItems.size} položek do PostgreSQL 17 / ElectricSQL (HTTP ${response.code})."
                     )
                     pendingItems.size
+                } else if (response.code == 429 || response.code == 503) {
+                    val retryNote = telemetry.retryAfterSeconds?.let { " (Retry-After: ${it}s)" } ?: ""
+                    val transientMsg = "Dočasné pozastavení syncu HTTP ${response.code}$retryNote: položky zůstávají ve frontě."
+                    Log.w(TAG, transientMsg)
+                    com.example.data.SyncLogManager.logSync(
+                        taskType = "ElectricSQL / Outbox Repository",
+                        success = false,
+                        syncedCount = 0,
+                        payloadSizeBytes = attemptPayloadBytes,
+                        durationMs = durationMs,
+                        message = transientMsg
+                    )
+                    0
                 } else {
-                    val failMsg = "HTTP status ${response.code}: ${response.message}"
+                    val failMsg = "HTTP status ${response.code}: ${telemetry.serverDetail ?: response.message}"
                     pendingItems.forEach { db.outboxDao().markFailed(it.id, failMsg.take(250)) }
                     com.example.data.SyncLogManager.logSync(
                         taskType = "ElectricSQL / Outbox Repository",
@@ -132,6 +142,19 @@ class OmnisSyncRepository(private val context: Context) {
                     0
                 }
             }
+        } catch (e: IOException) {
+            val durationMs = System.currentTimeMillis() - startMs
+            val errMsg = e.message ?: "Síťový výpadek"
+            Log.w(TAG, "Transient network error during outbox sync (entries retained): $errMsg")
+            com.example.data.SyncLogManager.logSync(
+                taskType = "ElectricSQL / Outbox Repository",
+                success = false,
+                syncedCount = 0,
+                payloadSizeBytes = attemptPayloadBytes,
+                durationMs = durationMs,
+                message = "Dočasný výpadek sítě ($errMsg) — položky zůstávají ve frontě."
+            )
+            0
         } catch (e: Exception) {
             val durationMs = System.currentTimeMillis() - startMs
             val errMsg = e.message ?: "Unknown error"

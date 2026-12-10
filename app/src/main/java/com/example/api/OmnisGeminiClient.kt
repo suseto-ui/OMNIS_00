@@ -129,6 +129,12 @@ object OmnisGeminiClient {
     @Volatile
     private var lastBackendProxyReason: String? = null
 
+    @Volatile
+    private var lastBackendHttpTelemetry: com.example.gateway.HttpResponseTelemetry? = null
+
+    @Volatile
+    private var lastFailureReportedToBreaker: Boolean = false
+
     private val _activePersona = MutableStateFlow<String?>("O.M.N.I.S. Core")
     val activePersona: StateFlow<String?> = _activePersona.asStateFlow()
 
@@ -493,19 +499,25 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
         return null
     }
 
-    private fun extractProxyErrorReason(httpCode: Int, rawBody: String): String {
-        val parsedMsg = try {
-            val root = JSONObject(rawBody)
-            when (val detail = root.opt("detail")) {
-                is JSONObject -> detail.optString("message", "").ifBlank { detail.toString() }
-                is String -> detail
-                else -> root.optString("message", "")
-            }.trim()
-        } catch (_: Exception) {
-            rawBody.trim()
-        }.take(220)
+    private fun extractProxyErrorReason(
+        httpCode: Int,
+        rawBody: String,
+        telemetry: com.example.gateway.HttpResponseTelemetry? = null
+    ): String {
+        val parsedMsg = (telemetry?.serverDetail
+            ?: com.example.gateway.HttpResponseTelemetryParser.extractServerDetail(rawBody).orEmpty())
+            .take(220)
 
         return when (httpCode) {
+            429 -> {
+                val waitSec = telemetry?.retryAfterSeconds
+                    ?: com.example.gateway.HttpResponseTelemetryParser.DEFAULT_429_RETRY_AFTER_SEC
+                if (parsedMsg.isNotBlank()) {
+                    "Backend omezil požadavky (HTTP 429, opakování za ${waitSec}s): $parsedMsg"
+                } else {
+                    "Backend omezil požadavky (HTTP 429, opakování za ${waitSec}s)."
+                }
+            }
             401, 403 -> if (parsedMsg.isNotBlank()) {
                 "Backend odmítl relaci (HTTP $httpCode): $parsedMsg"
             } else {
@@ -524,7 +536,12 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
         }
     }
 
-    private fun recordBackendProxySuccess(persona: String?, entropy: Float?, modelLabel: String = "omnis-backend-proxy") {
+    private fun recordBackendProxySuccess(
+        persona: String?,
+        entropy: Float?,
+        modelLabel: String = "omnis-backend-proxy",
+        httpTelemetry: com.example.gateway.HttpResponseTelemetry? = null
+    ) {
         val preferred = com.example.config.DynamicRuntimeConfigManager.getPreferredTextModel(_isEcoModeEnabled.value)
         val effectiveModel = if (modelLabel == "omnis-backend-proxy") preferred else modelLabel
         if (_activeModel.value != effectiveModel) {
@@ -534,10 +551,28 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
         _activeKeyName.value = "Sovereign Backend Vault"
         _lastOnlineError.value = null
         lastBackendProxyReason = null
+        lastBackendHttpTelemetry = httpTelemetry
+        lastFailureReportedToBreaker = false
         circuitBreaker.recordSuccess()
-        com.example.gateway.OmnisCircuitBreaker.reportSuccess()
+        com.example.gateway.OmnisCircuitBreaker.reportSuccess(httpTelemetry)
         persona?.let { _activePersona.value = it }
         entropy?.let { _systemEntropy.value = it }
+    }
+
+    private fun recordProxyHttpFailure(
+        telemetry: com.example.gateway.HttpResponseTelemetry,
+        reason: String,
+        reportToBreaker: Boolean
+    ) {
+        lastBackendHttpTelemetry = telemetry
+        lastBackendProxyReason = reason
+        _lastOnlineError.value = reason
+        if (reportToBreaker) {
+            com.example.gateway.OmnisCircuitBreaker.reportFailure(telemetry, reason)
+            lastFailureReportedToBreaker = true
+        } else if (telemetry.rateLimitLimit != null || telemetry.rateLimitRemaining != null) {
+            com.example.gateway.OmnisCircuitBreaker.updateQuotaFromTelemetry(telemetry)
+        }
     }
 
     private fun tryLegacyCascadeFallback(
@@ -545,7 +580,7 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
         token: String,
         safeRaw: String,
         useLite: Boolean = _isEcoModeEnabled.value
-    ): HybridOmnisResponse? {
+    ): com.example.gateway.BackendProxyResponse<HybridOmnisResponse> {
         val cascadeUrl = com.example.config.DynamicRuntimeConfigManager.endpoint("cascade", "/api/v1/inference/cascade")
             .ifBlank { "$cleanBase/api/v1/inference/cascade" }
         val cascadePayload = JSONObject().apply {
@@ -568,13 +603,18 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
 
         okHttpClient.newCall(cascadeReq).execute().use { resp ->
             val bodyStr = resp.body?.string().orEmpty()
+            val telemetry = com.example.gateway.HttpResponseTelemetryParser.fromOkHttpResponse(resp, bodyStr)
             if (!resp.isSuccessful) {
-                lastBackendProxyReason = extractProxyErrorReason(resp.code, bodyStr)
-                return null
+                val reason = extractProxyErrorReason(resp.code, bodyStr, telemetry)
+                val shouldTripBreaker = resp.code == 429 || resp.code >= 500
+                recordProxyHttpFailure(telemetry, reason, reportToBreaker = shouldTripBreaker)
+                return com.example.gateway.BackendProxyResponse(null, telemetry)
             }
             if (bodyStr.isBlank()) {
+                lastBackendHttpTelemetry = telemetry
                 lastBackendProxyReason = "Serverová kaskáda /api/v1/inference/cascade vrátila prázdnou odpověď."
-                return null
+                com.example.gateway.OmnisCircuitBreaker.updateQuotaFromTelemetry(telemetry)
+                return com.example.gateway.BackendProxyResponse(null, telemetry)
             }
             val json = JSONObject(bodyStr)
             val statusStr = json.optString("status", "")
@@ -595,22 +635,27 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                     activePersona = _activePersona.value ?: "O.M.N.I.S. Core",
                     systemEntropy = 0.08f
                 )
-                recordBackendProxySuccess(mapped.activePersona, mapped.systemEntropy, providerStr)
-                return mapped
+                recordBackendProxySuccess(mapped.activePersona, mapped.systemEntropy, providerStr, telemetry)
+                return com.example.gateway.BackendProxyResponse(mapped, telemetry)
             }
             val tiers = json.optJSONArray("tiers_tried")?.let { arr ->
                 (0 until arr.length()).mapNotNull { idx -> arr.optString(idx).takeIf { it.isNotBlank() } }
             }.orEmpty()
+            lastBackendHttpTelemetry = telemetry
             lastBackendProxyReason = if (tiers.isEmpty()) {
                 "Backend /api/v1/inference/cascade běží, ale nemá v serverovém trezoru aktivní LLM klíč."
             } else {
                 "Serverová LLM kaskáda je dočasně vyčerpaná (vyzkoušeno: ${tiers.joinToString()})."
             }
-            return null
+            com.example.gateway.OmnisCircuitBreaker.updateQuotaFromTelemetry(telemetry)
+            return com.example.gateway.BackendProxyResponse(null, telemetry)
         }
     }
 
     private suspend fun tryBackendAiProxyResponse(userInput: String): HybridOmnisResponse? = withContext(ioDispatcher) {
+        lastFailureReportedToBreaker = false
+        lastBackendHttpTelemetry = null
+
         val token = com.example.auth.OmnisAuthService.currentSession.value?.token?.takeIf { it.isNotBlank() }
         if (token == null) {
             lastBackendProxyReason = "Uživatel není přihlášen vůči OMNIS backendu (vyžadováno online přihlášení)."
@@ -619,6 +664,13 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
         val cleanBase = baseUrl.trimEnd('/')
         if (cleanBase.isBlank() || cleanBase.contains("placeholder", ignoreCase = true)) {
             lastBackendProxyReason = "Adresa OMNIS backendu není nakonfigurována."
+            return@withContext null
+        }
+        if (!com.example.gateway.OmnisCircuitBreaker.tryAcquireRequestPermission()) {
+            val snapshot = com.example.gateway.OmnisCircuitBreaker.telemetry.value
+            val waitText = if (snapshot.cooldownRemainingSeconds > 0L) " (čekejte ${snapshot.cooldownRemainingSeconds}s)" else ""
+            lastBackendProxyReason = "Circuit Breaker ${snapshot.state.name}$waitText — požadavek pozdržen."
+            lastFailureReportedToBreaker = true
             return@withContext null
         }
 
@@ -642,30 +694,45 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
 
             okHttpClient.newCall(request).execute().use { response ->
                 val bodyString = response.body?.string().orEmpty()
+                val telemetry = com.example.gateway.HttpResponseTelemetryParser.fromOkHttpResponse(response, bodyString)
                 if (!response.isSuccessful) {
+                    if (response.code == 429) {
+                        val reason = extractProxyErrorReason(429, bodyString, telemetry)
+                        recordProxyHttpFailure(telemetry, reason, reportToBreaker = true)
+                        Log.w(TAG, "Sovereign Backend AI proxy vrátil HTTP 429 (cooldown=${telemetry.retryAfterSeconds}s): $reason")
+                        return@use null
+                    }
                     if (response.code == 404 || response.code == 405 || response.code >= 500) {
                         Log.d(TAG, "Endpoint /api/v3/omnis/process vrátil HTTP ${response.code}; zkouším /api/v1/inference/cascade.")
-                        return@use tryLegacyCascadeFallback(cleanBase, token, safeRaw)
+                        return@use tryLegacyCascadeFallback(cleanBase, token, safeRaw).data
                     }
-                    lastBackendProxyReason = extractProxyErrorReason(response.code, bodyString)
-                    Log.d(TAG, "Sovereign Backend AI proxy vrátil HTTP ${response.code}: $lastBackendProxyReason")
+                    val reason = extractProxyErrorReason(response.code, bodyString, telemetry)
+                    recordProxyHttpFailure(telemetry, reason, reportToBreaker = false)
+                    Log.d(TAG, "Sovereign Backend AI proxy vrátil HTTP ${response.code}: $reason")
                     return@use null
                 }
                 if (bodyString.isBlank()) {
-                    return@use tryLegacyCascadeFallback(cleanBase, token, safeRaw)
+                    com.example.gateway.OmnisCircuitBreaker.updateQuotaFromTelemetry(telemetry)
+                    return@use tryLegacyCascadeFallback(cleanBase, token, safeRaw).data
                 }
                 val parsed = moshi.adapter(HybridOmnisResponse::class.java).fromJson(bodyString)
                 if (parsed != null && (!parsed.immediateResponse.isNullOrBlank() || parsed.executionPlan.isNotEmpty())) {
-                    recordBackendProxySuccess(parsed.activePersona, parsed.systemEntropy)
+                    recordBackendProxySuccess(parsed.activePersona, parsed.systemEntropy, httpTelemetry = telemetry)
                     parsed
                 } else {
-                    tryLegacyCascadeFallback(cleanBase, token, safeRaw)
+                    com.example.gateway.OmnisCircuitBreaker.updateQuotaFromTelemetry(telemetry)
+                    tryLegacyCascadeFallback(cleanBase, token, safeRaw).data
                 }
             }
         } catch (e: Exception) {
-            lastBackendProxyReason = "Síťové spojení s OMNIS backendem ($cleanBase) selhalo: ${e.localizedMessage ?: e.javaClass.simpleName}."
+            val networkReason = "Síťové spojení s OMNIS backendem ($cleanBase) selhalo: ${e.localizedMessage ?: e.javaClass.simpleName}."
+            lastBackendProxyReason = networkReason
+            com.example.gateway.OmnisCircuitBreaker.reportFailure(httpCode = 503, errorMsg = networkReason)
+            lastFailureReportedToBreaker = true
             Log.d(TAG, "Sovereign Backend AI proxy nedostupný: ${e.message}")
             null
+        } finally {
+            com.example.gateway.OmnisCircuitBreaker.releaseHalfOpenProbeIfUnused()
         }
     }
 
@@ -745,12 +812,40 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
             return@withContext Result.failure(IllegalStateException(errMsg))
         }
 
-        val cleanBase = baseUrl.trimEnd('/')
-        val cascadeFirst = if (useLite) {
-            runCatching { tryLegacyCascadeFallback(cleanBase, token, prompt.take(4000), useLite = true) }.getOrNull()
-        } else null
+        if (!com.example.gateway.OmnisCircuitBreaker.tryAcquireRequestPermission()) {
+            val snap = com.example.gateway.OmnisCircuitBreaker.telemetry.value
+            val errMsg = if (snap.cooldownRemainingSeconds > 0L) {
+                "Circuit Breaker ${snap.state.name}: čekejte ${snap.cooldownRemainingSeconds}s před dalším pokusem."
+            } else {
+                "Circuit Breaker ${snap.state.name}: požadavek pozdržen."
+            }
+            _lastOnlineError.value = errMsg
+            return@withContext Result.failure(IllegalStateException(errMsg))
+        }
 
-        val proxyRes = cascadeFirst ?: tryBackendAiProxyResponse(prompt)
+        lastFailureReportedToBreaker = false
+        lastBackendHttpTelemetry = null
+
+        val cleanBase = baseUrl.trimEnd('/')
+        var cascadeOutcome: com.example.gateway.BackendProxyResponse<HybridOmnisResponse>? = null
+        if (useLite) {
+            cascadeOutcome = try {
+                tryLegacyCascadeFallback(cleanBase, token, prompt.take(4000), useLite = true)
+            } catch (e: Exception) {
+                lastBackendProxyReason = "Síťová chyba kaskády: ${e.localizedMessage ?: e.javaClass.simpleName}"
+                null
+            } finally {
+                com.example.gateway.OmnisCircuitBreaker.releaseHalfOpenProbeIfUnused()
+            }
+            if (cascadeOutcome?.telemetry?.httpCode == 429) {
+                val errMsg = lastBackendProxyReason ?: "HTTP 429: limit požadavků aktivní."
+                _lastOnlineError.value = errMsg
+                circuitBreaker.recordFailure()
+                return@withContext Result.failure(IllegalStateException(errMsg))
+            }
+        }
+
+        val proxyRes = cascadeOutcome?.data ?: tryBackendAiProxyResponse(prompt)
         val proxyText = proxyRes?.immediateResponse?.takeIf { it.isNotBlank() }
             ?: proxyRes?.executionPlan?.joinToString("\n") { "${it.stepNumber}. ${it.actionDescription}" }
 
@@ -761,10 +856,17 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
         val errMsg = lastBackendProxyReason ?: "Serverová LLM kaskáda je momentálně nedostupná."
         _lastOnlineError.value = errMsg
         circuitBreaker.recordFailure()
-        com.example.gateway.OmnisCircuitBreaker.reportFailure(
-            httpCode = 503,
-            errorMsg = errMsg
-        )
+        if (!lastFailureReportedToBreaker) {
+            val capturedTelemetry = lastBackendHttpTelemetry
+            if (capturedTelemetry != null) {
+                com.example.gateway.OmnisCircuitBreaker.reportFailure(capturedTelemetry, errMsg)
+            } else {
+                com.example.gateway.OmnisCircuitBreaker.reportFailure(
+                    httpCode = 503,
+                    errorMsg = errMsg
+                )
+            }
+        }
         return@withContext Result.failure(IllegalStateException(errMsg))
     }
 
@@ -956,8 +1058,12 @@ Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D ka
 
     suspend fun callGeminiBatchApi(items: List<BatchItem>): Map<String, SynthesisResult> = withContext(ioDispatcher) {
         if (items.isEmpty() || com.example.defense.DatabaseConfig.isTesting) return@withContext emptyMap()
+        if (!com.example.gateway.OmnisCircuitBreaker.tryAcquireRequestPermission()) return@withContext emptyMap()
         val token = com.example.auth.OmnisAuthService.currentSession.value?.token?.takeIf { it.isNotBlank() }
-            ?: return@withContext emptyMap()
+            ?: run {
+                com.example.gateway.OmnisCircuitBreaker.releaseHalfOpenProbeIfUnused()
+                return@withContext emptyMap()
+            }
 
         val batchPrompt = StringBuilder("Jsi O.M.N.I.S. Batch Orchestrator. Zpracuj následující nezávislé dotazy do jednoho JSON objektu.\n\n")
         items.forEach { item ->
@@ -986,8 +1092,18 @@ Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D ka
 
             okHttpClient.newCall(req).execute().use { response ->
                 val latency = System.currentTimeMillis() - startTime
-                if (!response.isSuccessful) return@use emptyMap()
-                val bodyString = response.body?.string() ?: return@use emptyMap()
+                val bodyString = response.body?.string().orEmpty()
+                val telemetry = com.example.gateway.HttpResponseTelemetryParser.fromOkHttpResponse(response, bodyString)
+                if (!response.isSuccessful) {
+                    val reason = extractProxyErrorReason(response.code, bodyString, telemetry)
+                    _lastOnlineError.value = reason
+                    if (response.code == 429 || response.code >= 500) {
+                        com.example.gateway.OmnisCircuitBreaker.reportFailure(telemetry, reason)
+                    }
+                    return@use emptyMap()
+                }
+                if (bodyString.isBlank()) return@use emptyMap()
+                com.example.gateway.OmnisCircuitBreaker.reportSuccess(telemetry)
                 val rawContent = JSONObject(bodyString).optString("content").trim()
                 val cleaned = rawContent.substringAfter("```json", rawContent).substringBefore("```").trim()
                 val resJson = JSONObject(cleaned)
@@ -1020,7 +1136,10 @@ Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D ka
             }
         } catch (e: Exception) {
             Log.e(TAG, "Backend batch API failed", e)
+            com.example.gateway.OmnisCircuitBreaker.reportFailure(503, e.localizedMessage ?: "Batch failure")
             emptyMap()
+        } finally {
+            com.example.gateway.OmnisCircuitBreaker.releaseHalfOpenProbeIfUnused()
         }
     }
 
@@ -1195,8 +1314,12 @@ Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D ka
         // 3. Vyzkoušet online AI syntézu výhradně přes Sovereign Backend Proxy
         var geminiResult = callGeminiApi(effectiveQuery, domain, injectionDetected, memoryFragments, threadHistory, userExperienceMode, executiveOverride)
 
-        // Self-Refine Reflection Loop: Pouze v plném režimu (pokud není aktivní Eco Mode)
-        if (!isEcoMode && geminiResult != null && (geminiResult.composite < 0.70f || (geminiResult.opponentCritique != null && geminiResult.defenseTier != "APPROVED"))) {
+        // Self-Refine Reflection Loop: Pouze v plném režimu a pokud jistič není otevřený
+        if (!isEcoMode &&
+            geminiResult != null &&
+            com.example.gateway.OmnisCircuitBreaker.getCurrentState() != com.example.gateway.CircuitState.OPEN &&
+            (geminiResult.composite < 0.70f || (geminiResult.opponentCritique != null && geminiResult.defenseTier != "APPROVED"))
+        ) {
             Log.w(TAG, "Self-Refine Reflection Loop spuštěna (Skóre: ${geminiResult.composite}, Obrana: ${geminiResult.defenseTier})")
             val reflectionPrompt = "INTERNÍ KOGNITIVNÍ KOREKCE (SELF-REFINE):\n" +
                 "Výtka oponenta: '${geminiResult.opponentCritique ?: "Nedostatečná specifičnost a nízké 8D skóre"}'\n" +
@@ -1315,10 +1438,16 @@ Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D ka
 
             okHttpClient.newCall(request).execute().use { response ->
                 val bodyString = response.body?.string().orEmpty()
+                val telemetry = com.example.gateway.HttpResponseTelemetryParser.fromOkHttpResponse(response, bodyString)
                 if (!response.isSuccessful || bodyString.isBlank()) {
-                    _lastOnlineError.value = extractProxyErrorReason(response.code, bodyString)
+                    val reason = extractProxyErrorReason(response.code, bodyString, telemetry)
+                    _lastOnlineError.value = reason
+                    if (response.code == 429 || response.code >= 500) {
+                        com.example.gateway.OmnisCircuitBreaker.reportFailure(telemetry, reason)
+                    }
                     return@use null
                 }
+                com.example.gateway.OmnisCircuitBreaker.updateQuotaFromTelemetry(telemetry)
                 val root = JSONObject(bodyString)
                 val extracted = root.optString("text", "").trim()
                 val modelUsed = root.optString("model_used", "gemini-vision-server")
@@ -1358,10 +1487,16 @@ Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D ka
 
             okHttpClient.newCall(request).execute().use { response ->
                 val bodyString = response.body?.string().orEmpty()
+                val telemetry = com.example.gateway.HttpResponseTelemetryParser.fromOkHttpResponse(response, bodyString)
                 if (!response.isSuccessful || bodyString.isBlank()) {
-                    _lastOnlineError.value = extractProxyErrorReason(response.code, bodyString)
+                    val reason = extractProxyErrorReason(response.code, bodyString, telemetry)
+                    _lastOnlineError.value = reason
+                    if (response.code == 429 || response.code >= 500) {
+                        com.example.gateway.OmnisCircuitBreaker.reportFailure(telemetry, reason)
+                    }
                     return@use null
                 }
+                com.example.gateway.OmnisCircuitBreaker.updateQuotaFromTelemetry(telemetry)
                 val root = JSONObject(bodyString)
                 val extracted = root.optString("text", "").trim()
                 val modelUsed = root.optString("model_used", "gemini-document-server")
@@ -1466,18 +1601,32 @@ Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D ka
             put("records", lines)
             put("thread_title", records.lastOrNull()?.threadTitle ?: "Vlákno")
         }
-        return@withContext runCatching {
+        var hitRateLimit429 = false
+        val summaryFromServer = runCatching {
             val req = Request.Builder()
                 .url(summarizeUrl)
                 .header("Authorization", "Bearer $token")
                 .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .build()
             okHttpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
                 val body = resp.body?.string().orEmpty()
+                val telemetry = com.example.gateway.HttpResponseTelemetryParser.fromOkHttpResponse(resp, body)
+                if (resp.code == 429) {
+                    hitRateLimit429 = true
+                    val reason = extractProxyErrorReason(429, body, telemetry)
+                    _lastOnlineError.value = reason
+                    com.example.gateway.OmnisCircuitBreaker.reportFailure(telemetry, reason)
+                    return@use null
+                }
+                if (!resp.isSuccessful) return@use null
+                com.example.gateway.OmnisCircuitBreaker.updateQuotaFromTelemetry(telemetry)
                 JSONObject(body).optString("summary", "").takeIf { it.isNotBlank() }
             }
-        }.getOrNull() ?: run {
+        }.getOrNull()
+
+        return@withContext summaryFromServer ?: if (hitRateLimit429) {
+            null
+        } else {
             val historyText = records.takeLast(20).joinToString("\n") { "[${it.role}]: ${it.content.take(500)}" }
             generateCascadeText("Stručně shrň konverzaci v češtině:\n$historyText", useLite = true).getOrNull()
         }

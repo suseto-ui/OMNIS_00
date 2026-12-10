@@ -16,7 +16,7 @@ import time
 import uuid
 from collections import defaultdict, deque
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Deque, Dict, List, Literal, Optional, Set, Tuple, TypeVar
 
 from fastapi import HTTPException, Request, status
@@ -407,6 +407,12 @@ class InferenceRateLimiter:
             self._daily_usage[user_id] = usage
         return usage
 
+    def _seconds_until_utc_midnight(self, now_utc: Optional[datetime] = None) -> int:
+        current = now_utc or datetime.now(timezone.utc)
+        next_midnight = (current + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        delta = int((next_midnight - current).total_seconds())
+        return max(1, min(86400, delta))
+
     async def check_and_reserve(
         self,
         *,
@@ -418,7 +424,9 @@ class InferenceRateLimiter:
         user_id = str(user.id)
         client_ip = resolve_client_ip(request)
         now = time.monotonic()
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        now_utc = datetime.now(timezone.utc)
+        today = now_utc.strftime("%Y-%m-%d")
+        midnight_retry = self._seconds_until_utc_midnight(now_utc)
         user_rpm, ip_rpm, daily_tokens, daily_requests, daily_cost = self._current_limits(str(user.role or "STANDARD_USER"))
 
         async with self._lock:
@@ -456,19 +464,31 @@ class InferenceRateLimiter:
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                     detail="Denní kvóta požadavků uživatele byla vyčerpána.",
-                    headers={"Retry-After": "3600", "X-RateLimit-Remaining": "0"},
+                    headers={
+                        "Retry-After": str(midnight_retry),
+                        "X-RateLimit-Limit": str(daily_requests),
+                        "X-RateLimit-Remaining": "0",
+                    },
                 )
             if (usage.tokens + max(0, estimated_input_tokens)) > daily_tokens:
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                     detail="Denní kvóta tokenů uživatele byla vyčerpána.",
-                    headers={"Retry-After": "3600", "X-RateLimit-Remaining": "0"},
+                    headers={
+                        "Retry-After": str(midnight_retry),
+                        "X-RateLimit-Limit": str(daily_tokens),
+                        "X-RateLimit-Remaining": "0",
+                    },
                 )
             if usage.cost_usd >= daily_cost:
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                     detail="Denní finanční limit spotřeby uživatele byl vyčerpán.",
-                    headers={"Retry-After": "3600", "X-RateLimit-Remaining": "0"},
+                    headers={
+                        "Retry-After": str(midnight_retry),
+                        "X-RateLimit-Limit": "1",
+                        "X-RateLimit-Remaining": "0",
+                    },
                 )
 
             u_win.append(now)

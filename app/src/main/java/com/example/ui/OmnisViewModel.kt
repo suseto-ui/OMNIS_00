@@ -46,11 +46,17 @@ class OmnisViewModel @JvmOverloads constructor(
 
 
     val dynamicConfig = com.example.config.DynamicRuntimeConfigManager.bootstrapConfig
+    val backendReadiness: StateFlow<com.example.data.sync.BackendReadiness> =
+        com.example.data.sync.ReadinessProbeRepository.readiness
 
     fun checkCloudConnection() {
         viewModelScope.launch {
             com.example.data.sync.OmnisApiGatewayClient.pingGateway()
         }
+    }
+
+    fun recheckBackendReadiness() {
+        checkCloudConnection()
     }
 
     fun setProficiencyLevel(level: com.example.auth.ProficiencyLevel) {
@@ -747,6 +753,7 @@ class OmnisViewModel @JvmOverloads constructor(
         }
         if (!com.example.data.DatabaseConfig.isTesting) {
             checkCloudConnection()
+            com.example.data.sync.ReadinessProbeRepository.startForegroundPolling(viewModelScope)
         }
 
         // Observe central telemetry

@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -26,9 +27,16 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.CloudSqlSyncManager
 import com.example.data.DatabaseConfig
+import com.example.data.sync.BackendReadinessStatus
+import com.example.data.sync.ReadinessProbeRepository
+import com.example.ui.chat.ReadinessStatusBadge
+import com.example.ui.localization.AppLanguage
+import com.example.ui.localization.AppLocaleManager
 import com.example.ui.theme.*
+import kotlinx.coroutines.launch
 
 @Composable
 fun AdminDbHealthCard(
@@ -41,6 +49,10 @@ fun AdminDbHealthCard(
     onSyncNow: () -> Unit = {},
     onTestConnection: () -> Unit = {}
 ) {
+    val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
+    val isEnglish = currentLang == AppLanguage.EN
+    val readiness by ReadinessProbeRepository.readiness.collectAsStateWithLifecycle()
+    val coroutineScope = rememberCoroutineScope()
     val isSyncing = syncStatus is CloudSqlSyncManager.SyncStatus.Syncing || syncStatus is CloudSqlSyncManager.SyncStatus.Connecting
     val rotation by rememberInfiniteTransition(label = "sync_spin").animateFloat(
         initialValue = 0f,
@@ -170,6 +182,56 @@ fun AdminDbHealthCard(
                             fontFamily = FontFamily.Monospace
                         )
                     }
+
+                    HorizontalDivider(color = OmnisBorderDark, modifier = Modifier.padding(vertical = 4.dp))
+
+                    fun subsystemStatusText(v: Boolean?): Pair<String, Color> = when (v) {
+                        true -> "OK" to OmnisEmerald
+                        false -> "FAILED" to Color(0xFFF87171)
+                        null -> (if (isEnglish) "UNVERIFIED" else "NEOVĚŘENO") to OmnisTextMuted
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Backend /readyz:", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                        ReadinessStatusBadge(readiness = readiness, isEnglish = isEnglish)
+                    }
+                    val (dbTxt, dbCol) = subsystemStatusText(readiness.databaseHealthy)
+                    val (vaultTxt, vaultCol) = subsystemStatusText(readiness.vaultLoaded)
+                    val (migTxt, migCol) = subsystemStatusText(readiness.migrationsApplied)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Database:", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                        Text(dbTxt, color = dbCol, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Server Vault:", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                        Text(vaultTxt, color = vaultCol, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Alembic Migrations:", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                        Text(migTxt, color = migCol, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    }
+                    if (readiness.legacyHealthFallbackUsed) {
+                        Text(
+                            text = if (isEnglish)
+                                "Legacy /healthz fallback active (HTTP 404 on /readyz) — subsystems unverified."
+                            else
+                                "Aktivní záložní /healthz (404 na /readyz) — podsystémy neověřeny.",
+                            color = OmnisAmber,
+                            fontSize = 9.5.sp
+                        )
+                    }
+                    if (readiness.status == BackendReadinessStatus.DEGRADED_503 && readiness.reasons.isNotEmpty()) {
+                        Text(
+                            text = "Reasons: ${readiness.reasons.joinToString(", ")}",
+                            color = OmnisAmber,
+                            fontSize = 9.5.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
                 }
             }
 
@@ -193,7 +255,7 @@ fun AdminDbHealthCard(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Interactive Actions: Live Sync Now + Test Connection
+            // Interactive Actions: Live Sync Now + Test Connection (min 48.dp touch targets)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -205,7 +267,7 @@ fun AdminDbHealthCard(
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .weight(1.2f)
-                        .height(38.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_live_cloudsql_sync"),
                     contentPadding = PaddingValues(horizontal = 10.dp)
                 ) {
@@ -228,13 +290,16 @@ fun AdminDbHealthCard(
                 }
 
                 OutlinedButton(
-                    onClick = onTestConnection,
+                    onClick = {
+                        coroutineScope.launch { ReadinessProbeRepository.probeReadiness() }
+                        onTestConnection()
+                    },
                     enabled = !isSyncing,
                     border = BorderStroke(1.dp, OmnisBorderDark),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(38.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_test_cloudsql_conn"),
                     contentPadding = PaddingValues(horizontal = 8.dp)
                 ) {
@@ -390,7 +455,7 @@ fun AdminSqlCipherAndAuthCard(
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(36.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("btn_test_biometric_prompt")
             ) {
                 Icon(
@@ -428,7 +493,7 @@ fun AdminSqlCipherAndAuthCard(
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(38.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_test_with_jwt"),
                     contentPadding = PaddingValues(horizontal = 4.dp)
                 ) {
@@ -449,7 +514,7 @@ fun AdminSqlCipherAndAuthCard(
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(38.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_test_without_jwt"),
                     contentPadding = PaddingValues(horizontal = 4.dp)
                 ) {
@@ -469,7 +534,7 @@ fun AdminSqlCipherAndAuthCard(
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(38.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_test_admin_jwt"),
                     contentPadding = PaddingValues(horizontal = 4.dp)
                 ) {

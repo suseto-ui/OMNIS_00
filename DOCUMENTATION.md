@@ -91,9 +91,9 @@ sequenceDiagram
     CLI->>CLI: Gatekeeper G1-G6 + 6-Gate RefusalLadder + Komprese f(σ)
     alt Online Backend Proxy dostupný
         CLI->>CLI: JWT Bearer -> /api/v1/inference/cascade nebo /api/v3/omnis/process
-        Note right of CLI: Server Vault (secret_vault AES-GCM) + HTTP 429 Retry-After [5..300s] do CircuitBreaker
+        Note right of CLI: Server Vault (secret_vault AES-GCM) + HttpResponseTelemetryParser (HTTP 429, Retry-After [5..300s], X-RateLimit-*)
     else Jistič OPEN nebo nedostupný backend
-        CLI->>CLI: Pohotovostní režim jističe (OmnisCircuitBreaker Standby)
+        CLI->>CLI: Pohotovostní režim jističe (OmnisCircuitBreaker Standby + 1s odpočet)
     end
     CLI-->>VM: Surový výstup + doménové vektory
     VM->>MON: shouldTriggerSelfHealing() -> max 1x autokorekční smyčka
@@ -101,16 +101,18 @@ sequenceDiagram
     VM->>OUT: OmnisConfidenceGate.generateZkCommitment(OMNIS-ZK-PROOF)
     VM->>OUT: evaluateResponseForRole(STANDARD_USER vs ADMIN_OPERATOR)
     OUT->>DB: Insert assistant OmnisRecord + ZK odznak + Outbox
-    DB-->>UI: StateFlow reaktivní vykreslení + ChatStatusBanner
+    DB-->>UI: StateFlow reaktivní vykreslení + ChatStatusBanner + ReadinessProbeRepository (/readyz)
 ```
 
 #### Kritické mechanizmy na straně Androidu
 1. **Zero-Secret architektura a správa klíčů (`OmnisGeminiClient.KeyPool` & `ProductionAuditManager`):**
    - Klientský APK soubor neobsahuje žádné API ani synchronizační klíče (`BuildConfig.GEMINI_API_KEY` a `OMNIS_SYNC_API_KEY` zůstávají prázdné). `OmnisGeminiClient.KeyPool.initFromContext` při startu proaktivně maže případná historická úložiště (`omnis_custom_keys_prefs`, `custom_gemini_key_1..3`).
-   - Veškerá inference (text, Vision OCR `/api/v1/inference/vision-ocr`, extrakce dokumentů `/api/v1/inference/document-extract`, dialektika `/api/v1/inference/dialectic`, komparace `/api/v1/inference/compare`, sumarizace `/api/v1/inference/summarize`) je směrována přes JWT autentizované backendové proxy endpointy.
-2. **Stav jističe a `ChatStatusBanner` (Online-Only Standby SOP):**
-   - Při výpadku sítě nebo vrácení HTTP `429`/`5xx` ze serverové kaskády přepne jistič `OmnisCircuitBreaker` do stavu `OPEN` na dobu `Retry-After` oříznutou do `[5, 300]` sekund, aby zabránil zahlcení backendu.
-   - `ChatStatusBanner` rozlišuje **OPEN** (živý odpočet cooldownu a tlačítko okamžitého resetu jističe) a **CLOSED bez platné relace / při výpadku backendu** (diagnostická výzva k ověření připojení nebo přihlášení k serveru — bez tvrzení o plnohodnotném offline provozu).
+   - Veškerá inference (text, Vision OCR `/api/v1/inference/vision-ocr`, extrakce dokumentů `/api/v1/inference/document-extract`, dialektika `/api/v1/inference/dialectic`, komparace `/api/v1/inference/compare`, sumarizace `/api/v1/inference/summarize`) je směrována přes JWT autentizované backendové proxy endpointy a `HttpResponseTelemetryParser` (`HttpResponseTelemetry.kt`). Ten zachovává reálný HTTP kód (včetně `429`), ořezává `Retry-After` do `[5, 300]` s (chybějící/poškozená `429` hlavička -> výchozích `15` s), načítá `X-RateLimit-Limit` / `X-RateLimit-Remaining` (při absenci ponechává `null` bez syntézy falešných čísel) a rediguje citlivé tokeny v `serverDetail` (max 240 znaků).
+2. **Stav jističe, sdílený 1s odpočet, `/readyz` sonda a rolemi řízené UI (`ChatStatusBanner`, `SyncStatusComponent`, `AdminDbHealthCard`, `CoreTelemetryHubView`):**
+   - Při `HTTP 429` (okamžitě) nebo po 2 selháních v řadě přepne `OmnisCircuitBreaker` do `OPEN` s absolutním termínem `cooldownExpiresAtMs` a jediným sdíleným 1s korutinovým tickerem. Po vypršení cooldownu přejde do `HALF_OPEN` a atomický zámek `tryAcquireRequestPermission()` propustí právě jeden testovací probe požadavek; během aktivního `429` cooldownu potlačuje `OmnisGeminiClient` duplicitní opakovací smyčky, legacy kaskádní fallbacky i Self-Refine.
+   - Během aktivního `429` cooldownu je běžné tlačítko `Reset` neaktivní (`canManualReset() == false`); pouze `ADMIN_OPERATOR` má k dispozici potvrzovací dialog (`confirm_operator_override_button`) spouštějící auditovaný `operatorOverrideReset()` (bez klamavého tvrzení o obnově serverové kvóty).
+   - `ReadinessProbeRepository` ve foreground životním cyklu `OmnisViewModel` periodicky sonduje `GET /readyz` (30s interval v klidu, 10s při `DEGRADED_503`/`UNREACHABLE`, ručně přes `48.dp` tlačítka `readiness_recheck_button` / `btn_test_cloudsql_conn`) bez zásahu do inferenčního jističe. Rozlišuje `READY`, `DEGRADED_503` (včetně `reasons`: `app_not_ready`, `vault_not_loaded`, `migrations_not_applied`, `database_query_failed`), `UNREACHABLE` a `UNKNOWN`; záložní `/healthz` volá výhradně při `HTTP 404` (`legacyHealthFallbackUsed = true`, podsystémy ponechány `null`).
+   - `ChatStatusBanner` odděluje klidnou pilulku pro `STANDARD_USER` (`gemini_status_standard`, `rate_limit_cooldown_pill`) od expertní/operátorské telemetrické karty (`gemini_fallback_banner`, `rate_limit_quota_detail`, `readiness_status_badge`). Synchronizační vrstvy (`OmnisSyncRepository`, `OmnisApiGatewayClient`) při přechodném `429`/`503` ponechávají outbox položky `PENDING` a zastavují dávku při `429`; všechny interaktivní prvky v `DbHealthSection.kt` splňují minimální výšku `48.dp`.
 3. **Dynamický katalog modelů (`model_registry` & `/api/v1/config/bootstrap`):**
    - Primární modely seedované a spravované na serveru v `backend/vault_config_service.py` (`DEFAULT_MODELS`):
      - `gemini-3.5-flash` (`tier = eco`, `is_default_eco = true`)
@@ -159,7 +161,7 @@ flowchart TD
   - Strategie `AdminOperatorStrategy`, `StandardUserStrategy` i `AuditorStrategy` ověřují provozní sekrety fail-closed přes SHA-256 hash (`OMNIS_*_SECRET_HASHES`) bez možnosti obejití.
 - **`backend/security/rate_limit_guard.py`, `backend/remote_config_router.py`, `backend/routers/omnis_v3.py`, `backend/cognitive.py` & `backend/multi_agent_orchestrator.py` (LLM/OCR Limity & Kvóty):**
   - Endpointy `POST /api/v1/inference/cascade`, `POST /api/v3/omnis/process`, `POST /api/query`, `POST /api/query/stream`, `POST /api/adversarial-review` a `POST /api/multi-agent/deliberate` vynucují striktní Pydantic v2 délkové a typové limity (`backend/schemas/base.py`, `CascadeInferenceRequest` / `HybridOmnisProcessRequest` s `extra="forbid"`, `max_length=16000`), validaci rolí a módů kaskády, whitelist modelů z `model_registry` a `asyncio.wait_for` timeout (`HTTP 504`). Stejná horní omezení vstupů (`max_length`) jsou vynucena i v `backend/epistemic.py` (`DocumentIngestRequest`).
-  - `InferenceRateLimiter` vynucuje per-user (`RATE_LIMIT_REQUESTS_PER_MINUTE=30`) i per-IP sliding-window limity a denní kvóty požadavků, tokenů (`RATE_LIMIT_DAILY_TOKENS=250000`) i odhadovaných nákladů (`HTTP 429` + `Retry-After`) se zápisem `INFERENCE_USAGE` do `AuditLog`.
+  - `InferenceRateLimiter` běží jako process-local in-memory limiter v jedno-workerové topologii Gunicorn (`--workers 1 --threads 4`, bez Redis či DB perzistence kvót) a vynucuje per-user (`RATE_LIMIT_REQUESTS_PER_MINUTE=30`) i per-IP sliding-window limity a denní kvóty požadavků, tokenů (`RATE_LIMIT_DAILY_TOKENS=250000`) i odhadovaných nákladů se zápisem `INFERENCE_USAGE` do `AuditLog`. Všechny `HTTP 429` odpovědi (včetně denních kvót) vystavují `X-RateLimit-Limit`, `X-RateLimit-Remaining: 0` a při denních kvótách přesný `Retry-After` do další UTC půlnoci (`[1, 86400]` s).
   - Endpointy `/api/v1/inference/vision-ocr`, `/api/v1/inference/document-extract`, `/api/query` a `/api/query/stream` ověřují limit velikosti před i po Base64 dekódování (`MAX_UPLOAD_DECODED_BYTES=10485760`, `HTTP 413`), kontrolují magic bytes (JPEG, PNG, WEBP, GIF, PDF, DOCX, UTF-8 text bez SVG/HTML/PE/ELF hlaviček -> `HTTP 415`) a sanitizují názvy souborů.
 - **`backend/vault_config_service.py` & `backend/remote_config_router.py` (Server Vault & Remote Config):**
   - Centralizuje šifrované klíče poskytovatelů v PostgreSQL 17 tabulce `secret_vault` (obálkové šifrování pomocí `VAULT_MASTER_KEY` v `backend/security/vault_crypto.py`), katalog modelů (`model_registry`), verzované systémové prompty/persony/OCR politiky (`prompt_policies`) a feature flagy / verze APK / kvóty (`runtime_config`).
@@ -221,6 +223,7 @@ Veškeré ontologické registry, matice dopadů, referenční orchestrátor a z�
 | **`[FIX-08]`** | `.github/workflows/deploy.yml` | Deterministický checkout `TARGET_SHA` a ověření `HTTP 200 /readyz` s automatickým rollbackem na `PREV_SHA`. |
 | **`[FIX-09]`** | `backend/auth_router.py`, `backend/auth_strategy.py`, `backend/config.py` | Zrušení hardcoded admin e-mailu, 12znakové min. heslo, jednorázový `POST /api/auth/bootstrap-admin` (HTTP 409 lock), fail-closed SHA-256 strategie. |
 | **`[FIX-10]`** | `alembic.ini`, `alembic/env.py`, `alembic/versions/0001_initial_schema.py`, `backend/database.py` | Verzované migrace Alembic místo tichých `try/except` SQL záplat; zahrnuto v `Dockerfile`. |
-| **`[FIX-11]`** | `tests/conftest.py`, `tests/test_*.py` | Izolovaná pytest sada: `test_prod_db_failfast.py`, `test_cors_policy.py`, `test_auth_and_bootstrap.py`, `test_payload_limits_and_ratelimit.py`. |
+| **`[FIX-11]`** | `tests/conftest.py`, `tests/test_*.py`, `app/src/test/java/com/example/**` | Izolovaná pytest sada (`test_prod_db_failfast.py`, `test_cors_policy.py`, `test_auth_and_bootstrap.py`, `test_payload_limits_and_ratelimit.py`) + Android/Robolectric testy (`HttpResponseTelemetryParserTest`, `OmnisCircuitBreakerTelemetryTest`, `ReadinessProbeRepositoryTest`, `ChatStatusBannerTest`). |
 | **`[FIX-12]`** | `.github/workflows/*.yml`, `.github/dependabot.yml` | Všechny akce připnuty na ověřené 40znaké commit SHA a týdenní aktualizace přes `.github/dependabot.yml`. |
+| **Parita Android telemetrie & UX** | `HttpResponseTelemetry.kt`, `OmnisCircuitBreaker.kt`, `ReadinessProbeRepository.kt`, `OmnisGeminiClient.kt`, `OmnisSyncRepository.kt`, `OmnisApiGatewayClient.kt`, `OmnisViewModel.kt`, `ChatStatusBanner.kt`, `SyncStatusComponent.kt`, `DbHealthSection.kt`, `CoreTelemetryHubView.kt`, `rate_limit_guard.py` | Sdílený 1s odpočet `HTTP 429 Retry-After` přes absolutní deadline, čestné `X-RateLimit-*` hlavičky, `GET /readyz` sonda (`404 -> /healthz` fallback bez klamných metrik), `ADMIN_OPERATOR` override dialog, `48.dp` dotykové cíle a přesný UTC-půlnoční `Retry-After` pro denní kvóty v jedno-workerovém režimu. |
 

@@ -296,6 +296,10 @@ def test_daily_token_quota_enforced_per_user(
     second = client.post("/api/v1/inference/cascade", headers=quota_headers, json={"prompt": "B" * 40})
     assert second.status_code == 429
     assert "kvóta tokenů" in second.json()["detail"].lower()
+    assert second.headers.get("X-RateLimit-Limit") == "120"
+    assert second.headers.get("X-RateLimit-Remaining") == "0"
+    retry_after = int(second.headers["Retry-After"])
+    assert 1 <= retry_after <= 86400
 
 
 def test_v3_omnis_process_enforces_input_bounds_and_rate_limit(

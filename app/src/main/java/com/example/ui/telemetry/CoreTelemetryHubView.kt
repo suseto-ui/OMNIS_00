@@ -468,28 +468,46 @@ private fun LiveCascadeTelemetryCard(modifier: Modifier = Modifier) {
                 }
 
                 if (breaker.isDegraded) {
+                    val canDirectReset = OmnisCircuitBreaker.canManualReset()
                     OutlinedButton(
+                        enabled = canDirectReset,
                         onClick = { OmnisCircuitBreaker.reset() },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("core_hub_breaker_reset"),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        border = BorderStroke(1.dp, OmnisEmerald)
+                        border = BorderStroke(1.dp, if (canDirectReset) OmnisEmerald else OmnisTextMuted)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = "Resetovat jistič",
-                            tint = OmnisEmerald,
+                            tint = if (canDirectReset) OmnisEmerald else OmnisTextMuted,
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Reset", color = OmnisEmerald, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
+                        Text(
+                            text = if (breaker.isRateLimitCooldownActive) {
+                                "Reset (${breaker.cooldownRemainingSeconds}s)"
+                            } else {
+                                "Reset"
+                            },
+                            color = if (canDirectReset) OmnisEmerald else OmnisTextMuted,
+                            fontSize = 10.5.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
                     }
                 }
             }
 
+            val quotaText = breaker.quota?.takeIf { it.hasRpmData }?.let {
+                " • Kvóta: ${it.remaining ?: "?"}/${it.limit ?: "?"}"
+            }.orEmpty()
+            val cooldownText = if (breaker.cooldownRemainingSeconds > 0L) {
+                " • Cooldown: ${breaker.cooldownRemainingSeconds}s"
+            } else ""
+
             Text(
-                text = "Zdroj: $activeKeyName • Breaker: ${breaker.state.name} (Selhání: ${breaker.consecutiveFailures})",
+                text = "Zdroj: $activeKeyName • Breaker: ${breaker.state.name} (Selhání: ${breaker.consecutiveFailures})$cooldownText$quotaText",
                 color = OmnisCyan,
                 fontSize = 10.5.sp,
                 fontFamily = FontFamily.Monospace
