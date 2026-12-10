@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# O.M.N.I.S. APEX v4.5 — VERIFIKAČNÍ ZÁVORA (Pre-Deletion & CI Integrity Gate)
+# O.M.N.I.S. APEX v4.5 - VERIFIKAČNÍ ZÁVORA (Pre-Deletion & CI Integrity Gate)
 # Ověřuje:
 #  1. Sjednocené PostgreSQL 17 schéma (backend/db/init.sql) a docker-compose.yml
 #  2. Integritu a SHA-256 kontrolní součty všech artefaktů v _OMNIS_VAULT/

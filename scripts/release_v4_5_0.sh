@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# O.M.N.I.S. APEX v4.5.0-GA — Production Release Pipeline
-# 1. Ověří všechny statické, databázové a kryptografické brány (Fáze 1–4)
+# O.M.N.I.S. APEX v4.5.0-GA - Production Release Pipeline
+# 1. Ověří všechny statické, databázové a kryptografické brány (Fáze 1-4)
 # 2. Spustí Python & Android (Unit + Robolectric) testovací sady
 # 3. Sestaví R8/ProGuard release APK & AAB a vygeneruje SHA-256 kontrolní součty
 # ==============================================================================
@@ -26,7 +26,7 @@ chmod +x scripts/pre_deletion_gate.sh scripts/verify_and_clean_legacy.sh
 ./scripts/verify_and_clean_legacy.sh --verify-only
 
 # 2. Spuštění Phase 3 & 4 hardening testů
-echo "[Gate 2/5] Spouštím Python Phase 2–4 unittest suite..."
+echo "[Gate 2/5] Spouštím Python Phase 2-4 unittest suite..."
 PYTHONPATH=. python3 -m unittest \
     backend/tests/test_unified_db_integrity.py \
     backend/tests/test_phase2_age_and_zk_ledger.py \
@@ -41,9 +41,9 @@ echo "[Gate 4/5] Sestavuji produkční Release APK & AAB (R8 Minification & Shri
 SIGNING_STATUS="UNSIGNED_DEBUG_ONLY"
 if [[ -n "${OMNIS_KEYSTORE_FILE:-}" && -f "${OMNIS_KEYSTORE_FILE:-}" ]]; then
     SIGNING_STATUS="SIGNED"
-    echo "INFO: Detekován produkční Android Keystore (${OMNIS_KEYSTORE_FILE}) — artefakty budou kryptograficky podepsány."
+    echo "INFO: Detekován produkční Android Keystore (${OMNIS_KEYSTORE_FILE}) - artefakty budou kryptograficky podepsány."
 else
-    echo "WARN: OMNIS_KEYSTORE_FILE není nastaven — sestavuji nepodepsaný lokální R8 build (SIGNING_STATUS=${SIGNING_STATUS}; v CI na release tagu je podpis povinný)."
+    echo "WARN: OMNIS_KEYSTORE_FILE není nastaven - sestavuji nepodepsaný lokální R8 build (SIGNING_STATUS=${SIGNING_STATUS}; v CI na release tagu je podpis povinný)."
 fi
 "$GRADLE_BIN" :app:assembleRelease :app:bundleRelease --no-daemon
 
@@ -80,7 +80,7 @@ cat > "${RELEASE_DIR}/RELEASE_NOTES.md" <<'EOF'
 - **Fail-Closed Produkční Runtime & Sondy:** Zákaz mock fallbacku DB v `ENV=production`, deterministický `await` start DB/migrací/Vaultu před `yield`, oddělené sondy `/livez` a `/readyz` (živý `SELECT 1`), explicitní CORS bez wildcard regexů a jednorázový kryptografický `POST /api/auth/bootstrap-admin`.
 - **Ochrana LLM/OCR Inference (`rate_limit_guard.py`):** Striktní Pydantic v2 schémata (`extra="forbid"`), kontrola Base64 a magic bytes, `asyncio.wait_for` timeouty (HTTP 504), per-user/per-IP sliding-window rate limiting a denní tokenové kvóty.
 - **Android Edge Persistence (Room v19 + SQLCipher AES-256):** Entita `OmnisLocalVectorEntity` (`omnis_local_vectors_64d`), migrace `MIGRATION_18_19` a transakční outbox (`omnis_sync_outbox`).
-- **Kognitivní Jádro AKGE-8D & Gatekeeper G1–G6:** Ošetření `NaN`/`Inf` napříč 8D maticí, deterministická L2-normalizace 64D vektorů, konečná Shannonova entropie $S = -\sum p_i \ln(p_i)$ v bráně G6, konstantně-časová verifikace `ZK Audit Ledger` (`OMNIS-ZK-PROOF`) a striktní RBAC izolace `STANDARD_USER` vs. `ADMIN_OPERATOR`.
+- **Kognitivní Jádro AKGE-8D & Gatekeeper G1-G6:** Ošetření `NaN`/`Inf` napříč 8D maticí, deterministická L2-normalizace 64D vektorů, konečná Shannonova entropie $S = -\sum p_i \ln(p_i)$ v bráně G6, konstantně-časová verifikace `ZK Audit Ledger` (`OMNIS-ZK-PROOF`) a striktní RBAC izolace `STANDARD_USER` vs. `ADMIN_OPERATOR`.
 - **Produkční Android Release:** `versionCode = 450`, `versionName = "4.5.0"`, aktivovaný R8/ProGuard (`isMinifyEnabled = true`, `isShrinkResources = true`) a povinný podpis přes `OMNIS_KEYSTORE_*` na release větvích a tazích.
 EOF
 

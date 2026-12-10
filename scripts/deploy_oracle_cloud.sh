@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# O.M.N.I.S. APEX v4.5.0-GA — Idempotent OCI Production Update (Zero Data Loss)
+# O.M.N.I.S. APEX v4.5.0-GA - Idempotent OCI Production Update (Zero Data Loss)
 # Cílový server: ubuntu@92.6.161.242 (/opt/omnis)
 # Doména: omnisbysuseto.duckdns.org
 # ==============================================================================

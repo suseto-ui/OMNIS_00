@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    O.M.N.I.S. APEX v4.5.0-GA — Idempotentni aktualizace beziciho OCI serveru a PostgreSQL 17 + Server Vaultu z PowerShell konzole.
+    O.M.N.I.S. APEX v4.5.0-GA - Idempotentni aktualizace beziciho OCI serveru a PostgreSQL 17 + Server Vaultu z PowerShell konzole.
 
 .DESCRIPTION
     Provede deterministickou, bezztratovou a opakovane spustitelnou aktualizaci bezici OCI instance:
@@ -173,7 +173,7 @@ function Invoke-RemoteBash {
             "-o", "ServerAliveCountMax=6",
             "-o", "StrictHostKeyChecking=accept-new",
             $Target,
-            "tr -d '\r' | bash -s"
+            "tr -d '\r' | sed '1s/^\xef\xbb\xbf//' | bash -s"
         )
 
         if ($CaptureOutput) {
@@ -242,7 +242,7 @@ $MutationStarted = $false
 
 try {
     Write-Log "=========================================================================" "GATE"
-    Write-Log "O.M.N.I.S. APEX v$ExpectedVersionName — Idempotentni Aktualizace OCI & PG17" "GATE"
+    Write-Log "O.M.N.I.S. APEX v$ExpectedVersionName - Idempotentni Aktualizace OCI & PG17" "GATE"
     Write-Log "Cilovy server : $RemoteTarget`:$SshPort ($RemoteDir)" "INFO"
     Write-Log "Domena HTTPS  : https://$DomainName" "INFO"
     Write-Log "Sync rezim    : $SyncMode | DryRun: $DryRun | AutoRollback: $AutoRollbackOnFail" "INFO"
@@ -532,7 +532,7 @@ fi
 "@
         if ($envUpdated) {
             $sb = New-Object System.Text.StringBuilder
-            [void]$sb.AppendLine("# O.M.N.I.S. APEX v4.5.0-GA — OCI Sovereign Production Environment")
+            [void]$sb.AppendLine("# O.M.N.I.S. APEX v4.5.0-GA - OCI Sovereign Production Environment")
             foreach ($entry in $envMap.GetEnumerator()) {
                 [void]$sb.AppendLine("$($entry.Key)=$($entry.Value)")
             }

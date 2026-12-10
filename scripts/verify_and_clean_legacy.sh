@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# O.M.N.I.S. APEX v4.5.0-GA — FÁZE 2: Parity Verification & Legacy Decommission
+# O.M.N.I.S. APEX v4.5.0-GA - FÁZE 2: Parity Verification & Legacy Decommission
 # Ověřuje 100% paritu PostgreSQL 17 (pgvector + AGE + pgcrypto), ElectricSQL,
 # Room SQLCipher v19 a _OMNIS_VAULT před bezpečným odstraněním starých GCP/TF/FS souborů.
 # ==============================================================================
