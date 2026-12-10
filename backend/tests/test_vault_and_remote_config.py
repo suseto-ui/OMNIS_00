@@ -137,7 +137,6 @@ class TestVaultConfigServiceAndEndpoints(unittest.TestCase):
     def test_05_http_routes_rbac_and_zero_secret_leak(self):
         from fastapi.testclient import TestClient
         from backend.main import app
-        from backend.models import User
         from backend.security import create_access_token
         from backend.security.in_memory_store import _COLLECTIONS, fs_set_doc
 

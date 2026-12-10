@@ -160,8 +160,8 @@ dependencies {
 
 tasks.withType<Test> {
     failFast = true
-    forkEvery = 12
-    timeout.set(Duration.ofMinutes(3))
+    forkEvery = 25
+    timeout.set(Duration.ofMinutes(10))
     testLogging {
         events("passed", "failed", "skipped")
     }

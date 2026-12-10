@@ -9,8 +9,8 @@ Deterministic, modular implementation of the 5 core functions:
 """
 
 from __future__ import annotations
-from typing import Any, Dict, List, Optional, Tuple, Annotated
-from pydantic import BaseModel, Field, ConfigDict, field_validator
+from typing import Any, Dict, List, Optional, Annotated
+from pydantic import BaseModel, Field, ConfigDict
 
 from .risk_forensics import ConsequenceRiskAnalyzer, ConsequenceForensicsResult
 

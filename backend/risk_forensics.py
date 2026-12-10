@@ -229,7 +229,6 @@ class ConsequenceRiskAnalyzer:
 
     def _generate_default_vectors(self) -> List[RiskVectorItem]:
         """Generuje deterministické vektory rizik pro 8 domén Oktagonu."""
-        dom = str(self.context.get("ontology_domain", "SYSTEMS_INTELLIGENCE"))
         return [
             RiskVectorItem(
                 domain="Zero-Trust Bezpečnost & Kryptografie",

@@ -54,15 +54,7 @@ fun AdminDbHealthCard(
     val readiness by ReadinessProbeRepository.readiness.collectAsStateWithLifecycle()
     val coroutineScope = rememberCoroutineScope()
     val isSyncing = syncStatus is CloudSqlSyncManager.SyncStatus.Syncing || syncStatus is CloudSqlSyncManager.SyncStatus.Connecting
-    val rotation by rememberInfiniteTransition(label = "sync_spin").animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "sync_spin_anim"
-    )
+    val rotation = if (isSyncing) rememberSyncSpinAngle() else 0f
 
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -556,4 +548,18 @@ fun AdminSqlCipherAndAuthCard(
             )
         }
     }
+}
+
+@Composable
+private fun rememberSyncSpinAngle(): Float {
+    val rotation by rememberInfiniteTransition(label = "sync_spin").animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "sync_spin_anim"
+    )
+    return rotation
 }

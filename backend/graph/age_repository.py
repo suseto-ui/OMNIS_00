@@ -15,6 +15,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+from backend.csr_graph import DOMAINS_8D, CsrKnowledgeGraph
+
 try:
     import numpy as np
 except ImportError:  # pragma: no cover
@@ -30,9 +32,35 @@ try:
 except ImportError:  # pragma: no cover
     asyncpg = None
 
-from backend.csr_graph import CsrKnowledgeGraph, DOMAINS_8D
-
 logger = logging.getLogger("omnis.age_graph")
+
+_CYPHER_NODES_QUERY_TEMPLATE = """
+SELECT code
+FROM ag_catalog.cypher('__GRAPH_NAME__', $$
+    MATCH (n:Domain)
+    RETURN n.code
+$$) AS (code agtype);
+"""
+
+_CYPHER_EDGES_QUERY_TEMPLATE = """
+SELECT src, tgt, weight, mechanism
+FROM ag_catalog.cypher('__GRAPH_NAME__', $$
+    MATCH (a:Domain)-[r:CAUSES]->(b:Domain)
+    RETURN a.code, b.code, r.weight, r.mechanism
+$$) AS (src agtype, tgt agtype, weight agtype, mechanism agtype);
+"""
+
+_CYPHER_UPSERT_QUERY_TEMPLATE = """
+SELECT * FROM ag_catalog.cypher('__GRAPH_NAME__', $$
+    MERGE (a:Domain {code: '__SRC__'})
+    MERGE (b:Domain {code: '__TGT__'})
+    MERGE (a)-[r:CAUSES]->(b)
+    SET r.weight = __WEIGHT__, r.mechanism = '__MECH__'
+    RETURN a.code, b.code
+$$) AS (src agtype, tgt agtype);
+"""
+
+_NOTIFY_INVALIDATION_SQL = "NOTIFY omnis_graph_invalidated, 'edge_upsert';"
 
 _VALID_DOMAIN_CODE_RE = re.compile(r"^[A-Z0-9_]{2,32}$")
 _VALID_GRAPH_NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]{1,62}$")
@@ -246,24 +274,10 @@ class AgeCausalGraphRepository:
                 await conn.execute("LOAD 'age';")
                 await conn.execute('SET search_path = ag_catalog, "$user", public;')
 
-                nodes_rows = await conn.fetch(
-                    f"""
-                    SELECT code
-                    FROM ag_catalog.cypher('{self.graph_name}', $$
-                        MATCH (n:Domain)
-                        RETURN n.code
-                    $$) AS (code agtype);
-                    """
-                )
-                edges_rows = await conn.fetch(
-                    f"""
-                    SELECT src, tgt, weight, mechanism
-                    FROM ag_catalog.cypher('{self.graph_name}', $$
-                        MATCH (a:Domain)-[r:CAUSES]->(b:Domain)
-                        RETURN a.code, b.code, r.weight, r.mechanism
-                    $$) AS (src agtype, tgt agtype, weight agtype, mechanism agtype);
-                    """
-                )
+                nodes_sql = _CYPHER_NODES_QUERY_TEMPLATE.replace("__GRAPH_NAME__", self.graph_name)
+                edges_sql = _CYPHER_EDGES_QUERY_TEMPLATE.replace("__GRAPH_NAME__", self.graph_name)
+                nodes_rows = await conn.fetch(nodes_sql)
+                edges_rows = await conn.fetch(edges_sql)
 
                 nodes: List[str] = []
                 for row in nodes_rows:
@@ -329,17 +343,16 @@ class AgeCausalGraphRepository:
             try:
                 await conn.execute("LOAD 'age';")
                 await conn.execute('SET search_path = ag_catalog, "$user", public;')
-                cypher_sql = f"""
-                SELECT * FROM ag_catalog.cypher('{self.graph_name}', $$
-                    MERGE (a:Domain {{code: '{src}'}})
-                    MERGE (b:Domain {{code: '{tgt}'}})
-                    MERGE (a)-[r:CAUSES]->(b)
-                    SET r.weight = {w}, r.mechanism = '{safe_mech}'
-                    RETURN a.code, b.code
-                $$) AS (src agtype, tgt agtype);
-                """
+                cypher_sql = (
+                    _CYPHER_UPSERT_QUERY_TEMPLATE
+                    .replace("__GRAPH_NAME__", self.graph_name)
+                    .replace("__SRC__", src)
+                    .replace("__TGT__", tgt)
+                    .replace("__WEIGHT__", str(w))
+                    .replace("__MECH__", safe_mech)
+                )
                 await conn.execute(cypher_sql)
-                await conn.execute(f"NOTIFY {self.INVALIDATION_CHANNEL}, 'edge_upsert';")
+                await conn.execute(_NOTIFY_INVALIDATION_SQL)
             finally:
                 await conn.close()
             return await self.load_from_postgres(dsn)
@@ -347,7 +360,7 @@ class AgeCausalGraphRepository:
         # In-memory / SQLite fallback s atomickou výměnou CsrGraphSnapshot
         curr = self.get_snapshot()
         edges_dict: Dict[Tuple[str, str], Tuple[float, str]] = {}
-        for u_code, u_idx in curr.node_mapping.items():
+        for u_code in curr.node_mapping:
             for v_code, edge_w in curr.knowledge_graph.get_neighbors(u_code):
                 edges_dict[(u_code, v_code)] = (
                     float(edge_w),

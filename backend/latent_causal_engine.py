@@ -12,7 +12,7 @@ import logging
 from typing import Dict, List, Any, Tuple, Optional
 from pydantic import BaseModel, Field
 
-from backend.domain_dictionaries import DomainDictionaryEngine, DOMAINS_8D
+from backend.domain_dictionaries import DOMAINS_8D
 
 logger = logging.getLogger("omnis.latent_causal_engine")
 

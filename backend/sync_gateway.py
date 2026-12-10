@@ -7,10 +7,8 @@ a PostgreSQL 17 (pgvector + Apache AGE + ElectricSQL 1.8.1) v Non-GCP architektu
 
 from __future__ import annotations
 
-import hmac
 import json
 import logging
-import os
 import time
 from typing import Any, Dict, List, Optional
 
@@ -19,19 +17,16 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.config import get_settings
-from backend.database import DATABASE_URL, get_db
+import backend.database as db_module
+from backend.database import get_db, is_mock_session
 from backend.models import (
     OmnisSyncMemory,
     OmnisSyncMessage,
     OmnisSyncTelemetry,
     SyncOutboxReceipt,
 )
-from backend.security import (
-    AuthenticatedCaller,
-    decode_access_token,
-    verify_omnis_auth,
-)
+from backend.security import AuthenticatedCaller, verify_omnis_auth
+from backend.security.in_memory_store import fs_get_doc, fs_set_doc
 
 logger = logging.getLogger("omnis.sync_gateway")
 
@@ -182,9 +177,15 @@ async def _insert_receipt_idempotent(
     Vloží potvrzení Transactional Outboxu pomocí ON CONFLICT (idempotency_key) DO NOTHING.
     Vrací True, pokud byl záznam nově vložen; False při opakovaném doručení (deduplikace).
     """
+    key = receipt_values["idempotency_key"]
+    if is_mock_session(db):
+        if fs_get_doc("sync_outbox_receipts", key) is not None:
+            return False
+        fs_set_doc("sync_outbox_receipts", key, receipt_values, merge=False)
+        return True
+
     bind = getattr(db, "bind", None)
     dialect_name = getattr(getattr(bind, "dialect", None), "name", "")
-    key = receipt_values["idempotency_key"]
 
     if dialect_name == "postgresql":
         from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -240,10 +241,11 @@ async def health_ping(db: AsyncSession = Depends(get_db)):
 
     db_status = "CONNECTED" if is_db_connected else ("DISCONNECTED" if error_detail else "STANDBY (MOCK/LOCAL)")
 
+    db_url = db_module.DATABASE_URL
     return HealthResponse(
-        status="HEALTHY" if is_db_connected or not DATABASE_URL else "DEGRADED",
+        status="HEALTHY" if is_db_connected or not db_url else "DEGRADED",
         database=db_status,
-        database_url_configured=bool(DATABASE_URL),
+        database_url_configured=bool(db_url),
         connection_pool={
             "pool_size": 10,
             "max_overflow": 10,

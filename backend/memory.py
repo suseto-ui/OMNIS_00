@@ -8,7 +8,8 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.auth_router import get_current_user
-from backend.database import get_db, async_session_factory, set_pg_rls_context
+import backend.database as db_module
+from backend.database import get_db, set_pg_rls_context
 from backend.gemini_service import cognitive_service
 from backend.models import Conversation, Message, VectorMemory, User
 from backend.schemas import ConversationDetail, MemoryItem
@@ -43,7 +44,9 @@ async def background_record_vector_memory(
     """Background task to asynchronously generate embedding and save vector imprint."""
     try:
         embedding = await cognitive_service.generate_embedding(content)
-        async with async_session_factory() as session:
+        if db_module.async_session_factory is None:
+            return
+        async with db_module.async_session_factory() as session:
             memory_entry = VectorMemory(
                 conversation_id=conversation_id,
                 content=content,

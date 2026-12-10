@@ -3,16 +3,18 @@ Unit a integrační testy pro FastAPI REST Sync Gateway vrstvu O.M.N.I.S.
 Testuje health ping, zprávy, paměťové fragmenty a 8D telemetrii.
 """
 
-import os
 import pytest
 from fastapi.testclient import TestClient
 
-TEST_SYNC_KEY = "unit-test-sync-api-key"
-os.environ["OMNIS_XOR_KEY"] = "test-xor-key-for-unit-tests"
-os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///:memory:"
-os.environ["OMNIS_SYNC_API_KEY"] = TEST_SYNC_KEY
-
 from backend.main import app
+
+TEST_SYNC_KEY = "unit-test-sync-api-key-with-safe-length"
+
+
+@pytest.fixture(autouse=True)
+def _sync_gateway_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OMNIS_XOR_KEY", "test-xor-key-for-unit-tests")
+    monkeypatch.setenv("OMNIS_SYNC_API_KEY", TEST_SYNC_KEY)
 
 
 def test_sync_gateway_health_ping():

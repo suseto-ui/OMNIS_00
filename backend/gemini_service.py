@@ -10,7 +10,7 @@ import logging
 import os
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 import base64
 
@@ -608,15 +608,7 @@ class GeminiCognitiveService:
                                     "regulatory_compliance_deltas": assembled.risk_forensics.regulatory_compliance_deltas,
                                     "thermodynamic_entropy_spike": assembled.risk_forensics.thermodynamic_entropy_spike,
                                     "identified_vectors": [
-                                        {
-                                            "domain": v.domain,
-                                            "vector": v.vector,
-                                            "severity": v.severity,
-                                            "probability": v.probability,
-                                            "mitigation": v.mitigation,
-                                            "cascade_timeline": v.cascade_timeline,
-                                            "entropy_impact": v.entropy_impact,
-                                        }
+                                        f"[{v.severity}/{v.cascade_timeline}] {v.domain}: {v.vector} -> Mitigace: {v.mitigation}"
                                         for v in assembled.risk_forensics.identified_vectors
                                     ],
                                     "mitigation_directives": assembled.risk_forensics.mitigation_directives,
@@ -714,7 +706,7 @@ class GeminiCognitiveService:
                 json_str_fixed = re.sub(r'^[^{]*', '', json_str)
                 json_str_fixed = re.sub(r'[^}]*$', '', json_str_fixed)
                 return json.loads(json_str_fixed)
-            except:
+            except Exception:
                 return None
         return None
 
@@ -733,7 +725,6 @@ class GeminiCognitiveService:
         pool_status_md = "\n".join(pool_summary_lines) if pool_summary_lines else "- Žádné klíče nebyly detekovány."
 
         if "402" in err_lower or "depleted" in err_lower or "prepayment" in err_lower:
-            status_title = "Předplacený kredit Gemini API byl vyčerpán (402 RESOURCE_EXHAUSTED)"
             diagnostic_explanation = (
                 "⚠️ **Gemini API: Předplacený kredit byl vyčerpán (402 RESOURCE_EXHAUSTED)**\n\n"
                 "Všechny dostupné klíče v serverovém fondu vyčerpaly svůj limit nebo předplacený kredit:\n\n"
@@ -744,7 +735,6 @@ class GeminiCognitiveService:
             )
             cognitive_reason = "Všechny klíče ve fondu vyčerpány (402 Prepayment credits depleted)."
         elif "429" in err_lower or "quota" in err_lower or "exhausted" in err_lower:
-            status_title = "Překročena rychlostní kvóta požadavků (429 Rate Limit)"
             diagnostic_explanation = (
                 "⚠️ **Google Gemini API: Překročena rychlostní kvóta požadavků (429 Rate Limit / Quota Exceeded)**\n\n"
                 f"### 🔑 Stav klíčů v serverovém fondu:\n{pool_status_md}\n\n"
@@ -752,14 +742,12 @@ class GeminiCognitiveService:
             )
             cognitive_reason = "Dočasné překročení rychlostní kvóty (429 Rate Limit)."
         elif not self.api_key:
-            status_title = "Chybějící aktivní klíč v Server Vaultu / .env"
             diagnostic_explanation = (
                 "⚠️ **Upozornění:** Model Gemini není v tomto prostředí aktivní (chybí aktivní klíč v Server Vaultu i `.env`).\n\n"
                 "Přidejte klíč v Admin Hub -> Server Vault (`POST /api/v1/admin/vault/keys`), případně jej nastavte na serveru v `.env` jako `GEMINI_API_KEY`, `GEMINI_API_KEY_2`, `GEMINI_API_KEY_3`."
             )
             cognitive_reason = "Absence aktivních klíčů v Server Vaultu a konfiguraci .env."
         else:
-            status_title = "Dočasná nedostupnost kognitivního jádra"
             diagnostic_explanation = (
                 f"⚠️ **Chyba spojení s modelem Gemini:**\n"
                 f"> {error_detail or 'Nespecifikovaná systémová chyba.'}\n\n"
@@ -772,7 +760,7 @@ class GeminiCognitiveService:
             f"## O.M.N.I.S. Systémové hlášení (Diagnostika API)\n\n"
             f"Vstup pro doménu **{ontology_domain}** byl přijat: *\"{query}\"*.\n\n"
             f"{diagnostic_explanation}\n\n"
-            "V souladu s architektonickým standardem O.M.N.I.S. systém **nevygeneroval žádná fiktivní ani simulovaná data**."
+            "V souladu s architektonickým standardem O.M.N.I.S. (Zero-Simulation Policy) systém **nevygeneroval žádná fiktivní ani simulovaná data**."
         )
 
         cognitive_thoughts = (
@@ -810,15 +798,7 @@ class GeminiCognitiveService:
             "regulatory_compliance_deltas": ["Plný soulad: Žádná falešná data nebyla emitována."],
             "thermodynamic_entropy_spike": "0.00 J/op (nulová režie)",
             "identified_vectors": [
-                {
-                    "domain": "Systémové inženýrství & Kybernetika",
-                    "vector": "Absence aktivního spojení s modelem",
-                    "severity": "LOW",
-                    "probability": "LOW",
-                    "mitigation": "Vložení GEMINI_API_KEY do konfigurace .env backendu",
-                    "cascade_timeline": "T+1_immediate",
-                    "entropy_impact": 0.01,
-                }
+                "[LOW/T+1_immediate] Systémové inženýrství & Kybernetika: Absence aktivního spojení s modelem -> Mitigace: Vložení GEMINI_API_KEY do konfigurace .env / Server Vaultu"
             ],
             "mitigation_directives": ["Aktivovat GEMINI_API_KEY pro plný běh."],
             "automatic_countermeasure_deployed": True,
@@ -881,7 +861,7 @@ class GeminiCognitiveService:
                 if val > 1.0:
                     val = val / 10.0
                 return max(0.0, min(1.0, val))
-            except:
+            except (TypeError, ValueError):
                 return 0.5
 
         data["impact_matrix"] = {
@@ -1020,7 +1000,7 @@ class GeminiCognitiveService:
                 try:
                     score_val = float(parsed.get("adversarial_score", 0.15))
                     adversarial_score = max(0.0, min(1.0, score_val))
-                except:
+                except (TypeError, ValueError):
                     pass
                 issues = parsed.get("flagged_issues")
                 if isinstance(issues, list):

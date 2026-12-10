@@ -1,11 +1,7 @@
-import pytest
 from backend.auth_strategy import (
-    UserRole,
-    SystemPermission,
     StrategyRegistry,
-    AdminOperatorStrategy,
-    StandardUserStrategy,
-    AuditorStrategy,
+    SystemPermission,
+    UserRole,
 )
 
 def test_admin_strategy_permissions(monkeypatch):

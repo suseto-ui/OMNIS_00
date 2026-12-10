@@ -8,7 +8,7 @@ import asyncio
 import os
 import sys
 import logging
-import urllib.request
+import httpx
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("omnis.db_test")
@@ -63,13 +63,16 @@ def test_electricsql_sync_health():
     logger.info("=== [Test 2/3] Ověřování ElectricSQL 1.8.1 Sync Engine ===")
     electric_url = (os.environ.get("ELECTRIC_URL") or "http://127.0.0.1:3000").rstrip("/")
     health_endpoint = f"{electric_url}/v1/health"
+    if not health_endpoint.startswith(("http://", "https://")):
+        logger.warning("Neplatné schéma ELECTRIC_URL: %s", electric_url)
+        return False
     try:
-        with urllib.request.urlopen(health_endpoint, timeout=2.5) as resp:
-            if resp.status == 200:
-                logger.info("ElectricSQL sync endpoint (%s) odpověděl HTTP 200.", health_endpoint)
-                return True
-            logger.warning("ElectricSQL endpoint (%s) vrátil HTTP %s.", health_endpoint, resp.status)
-            return False
+        resp = httpx.get(health_endpoint, timeout=2.5)
+        if resp.status_code == 200:
+            logger.info("ElectricSQL sync endpoint (%s) odpověděl HTTP 200.", health_endpoint)
+            return True
+        logger.warning("ElectricSQL endpoint (%s) vrátil HTTP %s.", health_endpoint, resp.status_code)
+        return False
     except Exception as exc:
         logger.info("ElectricSQL (%s) neběží v tomto lokálním prostředí (%s) — přeskočeno.", health_endpoint, exc)
         return False

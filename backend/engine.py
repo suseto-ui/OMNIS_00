@@ -2,9 +2,19 @@ from dataclasses import asdict, is_dataclass
 from typing import Any
 from fastapi import APIRouter, Depends
 from backend.auth_router import get_current_user
+from backend.gemini.prompt_engine import PromptEngine
+from backend.latent_causal_engine import LatentCausalEngine, LatentCausalState
 from backend.models import User
-from backend.schemas import QueryRequest
 from backend.omnis_pipeline import assemble_omnis_cognitive_cycle
+from backend.risk_forensics import ConsequenceRiskAnalyzer
+from backend.schemas import (
+    CoSynthesisRequest,
+    CoSynthesisResponse,
+    PromptCorrectionRecord,
+    QueryRequest,
+    SelfHealingRequest,
+    SelfHealingResponse,
+)
 
 engine_router = APIRouter(prefix="/api/omnis", tags=["OMNIS 5-Phase Engine"])
 
@@ -50,9 +60,6 @@ async def synthesize_five_phases(
         "composite_score": output.composite_score,
     }
 
-from backend.schemas import SelfHealingRequest, SelfHealingResponse, PromptCorrectionRecord
-from backend.gemini.prompt_engine import PromptEngine
-
 @engine_router.post("/self-heal-prompt", response_model=SelfHealingResponse)
 async def self_heal_prompt(
     req: SelfHealingRequest,
@@ -64,9 +71,6 @@ async def self_heal_prompt(
     result = PromptEngine.analyze_and_heal_prompt(req.prompt, req.domain or "SYSTEMS_INTELLIGENCE")
     record = PromptCorrectionRecord(**result)
     return SelfHealingResponse(status="SUCCESS", correction=record)
-
-from backend.schemas import CoSynthesisRequest, CoSynthesisResponse
-from backend.risk_forensics import ConsequenceRiskAnalyzer
 
 @engine_router.post("/co-synthesize-input", response_model=CoSynthesisResponse)
 async def co_synthesize_input(
@@ -122,8 +126,6 @@ async def co_synthesize_input(
         cascade_preview=cascade_preview,
         completion_proposals=proposals
     )
-
-from backend.latent_causal_engine import LatentCausalEngine, LatentCausalState
 
 @engine_router.post("/analyze-latent-causality", response_model=LatentCausalState)
 async def analyze_latent_causality(

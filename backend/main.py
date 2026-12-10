@@ -15,10 +15,6 @@ from typing import AsyncGenerator, List
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-try:
-    from fastapi.routing import _IncludedRouter
-except ImportError:
-    _IncludedRouter = None
 from sqlalchemy import delete as sql_delete, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -50,6 +46,7 @@ from backend import (
     sync_router,
     system_router,
 )
+from backend.audit_router import akge_router
 from backend.auth_router import get_current_user, router as auth_router, user_router
 from backend.config import OmnisSettings, get_settings
 from backend.remote_config_router import remote_config_router
@@ -63,6 +60,11 @@ from backend.security.rate_limit_guard import (
     run_with_timeout,
     validate_model_against_registry,
 )
+
+try:
+    from fastapi.routing import _IncludedRouter
+except ImportError:
+    _IncludedRouter = None
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("omnis.api")
@@ -413,6 +415,7 @@ app.add_middleware(
         "X-Omnis-Client-Version",
         "X-Omnis-Bootstrap-Token",
         "X-Sync-Api-Key",
+        "X-OMNIS-API-KEY",
     ],
     expose_headers=[
         "X-Config-Version",
@@ -542,7 +545,6 @@ app.include_router(user_router)
 app.include_router(thread_router)
 app.include_router(admin_router)
 app.include_router(sync_router)
-from backend.audit_router import akge_router
 app.include_router(audit_router)
 app.include_router(akge_router)
 app.include_router(apex_router)
@@ -659,9 +661,6 @@ async def get_llm_cascade_status(
     from backend.app.llm_cascade import get_llm_cascade
 
     return get_llm_cascade().get_breaker_status()
-
-
-from backend.system import health_check as healthz
 
 
 @app.get("/download/apk", tags=["System"])

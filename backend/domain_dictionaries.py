@@ -4,10 +4,9 @@ Manages domain-specific terminology, 28-pair correlation tensor weights, and but
 """
 
 from __future__ import annotations
-import re
 from typing import Dict, List, Any, Tuple
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 # Definice 8 kognitivních dimenzí
 DOMAINS_8D = ["SYS", "ECON", "PSYCH", "ECO", "LAW", "SEC", "PHYS", "SOC"]

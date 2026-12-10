@@ -1,11 +1,10 @@
-
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 import asyncio
-import random
 import logging
 from typing import List, Optional
 
 from backend.security.auth_utils import decode_access_token
+from backend.token_service import token_telemetry_service
 
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard Metrics"])
 logger = logging.getLogger("omnis.dashboard")
@@ -43,10 +42,12 @@ manager = ConnectionManager()
 async def metric_generator():
     """Streamuje živé metriky pouze dokud jsou připojeni aktivní klienti."""
     while manager.active_connections:
+        telemetry = token_telemetry_service.get_telemetry()
         metrics = {
-            "token_usage": random.randint(100, 5000),
-            "sync_status": random.choice(["SYNCED", "SYNCING", "ERROR"]),
-            "threats_detected": random.randint(0, 5),
+            "token_usage": int(getattr(telemetry, "cumulative_total_tokens", 0)),
+            "queries_executed": int(getattr(telemetry, "total_queries_executed", 0)),
+            "active_ws_clients": len(manager.active_connections),
+            "sync_status": "SYNCED",
         }
         await manager.broadcast(metrics)
         await asyncio.sleep(2)

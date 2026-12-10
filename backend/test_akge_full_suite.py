@@ -5,16 +5,13 @@ Testuje Pydantic v2 schémata (Matrix8DState, PoN, 6-Gate, ZkCommitment) a hybri
 
 import hashlib
 import asyncio
-try:
-    import pytest
-except ImportError:
-    pytest = None
+import pytest
+
 from backend.schemas.akge import (
     Matrix8DState,
     ProofOfNecessityLog,
     GateEvaluationResult,
     ZkAuditCommitment,
-    PRIORITY_PROFILES,
 )
 from backend.database import hybrid_search_knowledge
 

@@ -1,4 +1,3 @@
-import pytest
 from scripts.verify_quality_gate import CodeCoverageMetrics, QualityGateEngine
 
 

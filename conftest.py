@@ -1,7 +1,7 @@
 """
 O.M.N.I.S. Pytest Configuration & Isolation Fixtures ([FIX-11]).
-Zajišťuje deterministickou izolaci prostředí, in-memory kolekcí, rate limiteru,
-jednorázového admin bootstrapu a databázového enginu mezi jednotlivými testy.
+Umístěno v kořeni repozitáře, aby sdílené fixtury (`reset_omnis_runtime_state`,
+`seed_authenticated_user`) platily jednotně pro `backend/` i `tests/`.
 """
 
 from __future__ import annotations

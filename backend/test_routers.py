@@ -1,13 +1,15 @@
-import os
 import logging
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
+
+import pytest
 from fastapi.testclient import TestClient
 
-# Set dummy DATABASE_URL environment variable before importing main to prevent bootstrap failures
-os.environ["OMNIS_XOR_KEY"] = "test-xor-key-for-unit-tests"
-os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///:memory:"
-
 from backend.main import app
+
+
+@pytest.fixture(autouse=True)
+def _xor_key_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OMNIS_XOR_KEY", "test-xor-key-for-unit-tests")
 
 def test_aggregated_routers_are_mounted():
     """
@@ -71,6 +73,7 @@ def test_gemini_api_outage_zero_simulation_fallback():
     or fail with 500, but return a clean, structured diagnostic fallback with 0.0 scores.
     """
     from backend.auth_router import get_current_user
+    from backend.gemini_service import cognitive_service
     from backend.models import User
 
     test_user = User(
@@ -81,9 +84,13 @@ def test_gemini_api_outage_zero_simulation_fallback():
         is_active=True,
     )
     app.dependency_overrides[get_current_user] = lambda: test_user
+    saved_entries = list(cognitive_service.key_pool.entries)
+    saved_idx = cognitive_service.key_pool.active_index
+    cognitive_service.key_pool.entries = []
+    cognitive_service.key_pool.active_index = 0
     try:
-        # Force the cognitive service client to be None, simulating an API outage or missing credentials
-        with patch("backend.gemini_service.cognitive_service._client", None):
+        # Force empty key pool & None client, simulating an API outage or missing credentials
+        with patch.object(type(cognitive_service), "_client", new_callable=lambda: property(lambda self: None)):
             with TestClient(app) as client:
                 payload = {
                     "query": "Kritický test integrity systému při výpadku LLM",
@@ -99,6 +106,8 @@ def test_gemini_api_outage_zero_simulation_fallback():
                 assert data["impact_matrix"]["composite_score"] == 0.0
                 assert "Falešná simulace je zakázána." in data["impact_matrix"]["reasoning"]
     finally:
+        cognitive_service.key_pool.entries = saved_entries
+        cognitive_service.key_pool.active_index = saved_idx
         app.dependency_overrides.pop(get_current_user, None)
 
 def test_spa_fallback_removed_for_api_only_backend():
@@ -433,8 +442,7 @@ def test_v3_omnis_process_gateway_contract():
                     "content": "Fallback",
                 }
             )
-            with patch("backend.routers.omnis_v3.get_llm_cascade", return_value=mock_fallback_cascade), \
-                 patch.object(type(app), "__name__", "FastAPI", create=True):
+            with patch("backend.routers.omnis_v3.get_llm_cascade", return_value=mock_fallback_cascade):
                 from backend.gemini_service import cognitive_service
                 with patch.object(type(cognitive_service), "api_key", new_callable=lambda: property(lambda self: "")):
                     degraded_resp = client.post(

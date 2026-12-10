@@ -61,7 +61,7 @@ async def submit_feedback(
                 await db.commit()
     except HTTPException:
         raise
-    except Exception as exc:
+    except Exception:
         # Graceful handling for mock sessions or transient state
         pass
 

@@ -98,7 +98,7 @@ async def set_user_role(
     old_role = user.role
     if old_role == "ADMIN_OPERATOR" and new_role != "ADMIN_OPERATOR":
         cnt_res = await db.execute(
-            select(func.count(User.id)).where(User.role == "ADMIN_OPERATOR", User.is_active == True)  # noqa: E712
+            select(func.count(User.id)).where(User.role == "ADMIN_OPERATOR", User.is_active.is_(True))
         )
         if int(cnt_res.scalar_one() or 0) <= 1:
             raise HTTPException(
@@ -143,7 +143,7 @@ async def get_pending_users(
 
     result = await db.execute(
         select(User)
-        .where(User.is_approved == False)  # noqa: E712
+        .where(User.is_approved.is_(False))
         .order_by(User.created_at.desc())
     )
     users = result.scalars().all()

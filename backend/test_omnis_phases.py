@@ -22,7 +22,6 @@ from backend.omnis_pipeline import (
 from backend.risk_forensics import (
     ConsequenceRiskAnalyzer,
     ConsequenceForensicsResult,
-    RiskVectorItem,
 )
 
 

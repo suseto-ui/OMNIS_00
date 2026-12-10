@@ -9,7 +9,7 @@ import enum
 import logging
 import os
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, List, Optional
 
 logger = logging.getLogger("omnis.gemini.client")
 logger.setLevel(logging.INFO)

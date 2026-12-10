@@ -8,7 +8,7 @@ import asyncio
 import json
 import logging
 import time
-from typing import Any, AsyncGenerator, Dict, List, Optional
+from typing import AsyncGenerator, List, Optional
 
 logger = logging.getLogger("omnis.gemini.stream_handler")
 

@@ -12,7 +12,6 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.config import get_settings
 from backend.database import get_audit_db
 from backend.graph.csr_engine import (
     CsrKnowledgeGraph,

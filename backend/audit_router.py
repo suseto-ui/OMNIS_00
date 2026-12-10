@@ -1,5 +1,4 @@
 import logging
-import os
 import time
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -8,8 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.auth_router import get_current_user
-from backend.config import get_settings
-from backend.database import get_audit_db, get_db, hybrid_search_knowledge
+from backend.database import get_audit_db, get_db, hybrid_search_knowledge, is_mock_session
 from backend.graph.csr_engine import (
     CsrKnowledgeGraph,
     DOMAINS_8D,
@@ -162,7 +160,7 @@ async def list_zk_audit_ledger_entries(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Nedostatečná oprávnění: čtení zk_audit_ledger vyžaduje roli ADMIN_OPERATOR.",
         )
-    if getattr(db, "bind", None) is None:
+    if is_mock_session(db):
         return {"entries": [], "count": 0}
     res = await db.execute(
         select(ZkAuditLedgerEntry).order_by(ZkAuditLedgerEntry.seq_id.desc()).limit(limit)

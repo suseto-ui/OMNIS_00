@@ -7,7 +7,7 @@ first-principles deconstruction & adversarial testing, and strict Zero-Fluff out
 from __future__ import annotations
 import re
 from typing import List, Dict, Any, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from fastapi import APIRouter, Depends, HTTPException
 from backend.auth_router import get_current_user
 from backend.models import User

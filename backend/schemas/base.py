@@ -1,7 +1,7 @@
 from __future__ import annotations
 from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
-from pydantic import BaseModel, Field, EmailStr
+from pydantic import BaseModel, Field, EmailStr, field_validator
 
 # ==========================================================
 # User & Auth Schémata
@@ -295,6 +295,29 @@ class ConsequenceForensicsSchema(BaseModel):
     identified_vectors: List[str] = Field(default_factory=list)
     t_plus_1_systemic_drift: Optional[str] = ""
     thermodynamic_entropy_spike: Optional[str] = ""
+
+    @field_validator("identified_vectors", mode="before")
+    @classmethod
+    def _coerce_vectors_to_str(cls, raw_vectors: Any) -> List[str]:
+        if raw_vectors is None:
+            return []
+        if not isinstance(raw_vectors, list):
+            return [str(raw_vectors)]
+        normalized: List[str] = []
+        for item in raw_vectors:
+            if isinstance(item, dict):
+                severity = str(item.get("severity") or "MEDIUM")
+                timeline = str(item.get("cascade_timeline") or "T+1")
+                domain = str(item.get("domain") or "SYSTEM")
+                vector = str(item.get("vector") or item.get("description") or "")
+                mitigation = str(item.get("mitigation") or "")
+                text_val = f"[{severity}/{timeline}] {domain}: {vector}".strip()
+                if mitigation:
+                    text_val += f" -> Mitigace: {mitigation}"
+                normalized.append(text_val)
+            elif item is not None:
+                normalized.append(str(item))
+        return normalized
 
 
 class CognitiveNodeMetricsSchema(BaseModel):

@@ -8,7 +8,7 @@ import math
 import threading
 import time
 from dataclasses import dataclass, field, asdict
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 
 @dataclass

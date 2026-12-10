@@ -1,0 +1,17 @@
+[run]
+source = backend
+branch = True
+omit =
+    backend/test_*.py
+    backend/tests/*
+    backend/run_backend_audit_tests.py
+    backend/__init__.py
+    backend/*/__init__.py
+
+[report]
+exclude_lines =
+    pragma: no cover
+    if __name__ == .__main__.:
+    if TYPE_CHECKING:
+    raise NotImplementedError
+    \.\.\.

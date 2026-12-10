@@ -92,6 +92,18 @@ class _MockSession:
     async def execute(self, *args, **kwargs):
         return _QueryResult()
 
+    async def merge(self, obj):
+        return obj
+
+    async def delete(self, obj):
+        return None
+
+    async def refresh(self, obj):
+        return None
+
+    async def close(self):
+        return None
+
     def __getattr__(self, name):
         return None
 
@@ -309,8 +321,12 @@ async def init_db() -> None:
             await conn.execute(text("SELECT 1"))
             dialect_name = conn.dialect.name
             if dialect_name != "sqlite":
-                for ext_name in ("vector", "age", "pgcrypto"):
-                    await conn.execute(text(f"CREATE EXTENSION IF NOT EXISTS {ext_name};"))
+                for ext_stmt in (
+                    "CREATE EXTENSION IF NOT EXISTS vector;",
+                    "CREATE EXTENSION IF NOT EXISTS age;",
+                    "CREATE EXTENSION IF NOT EXISTS pgcrypto;",
+                ):
+                    await conn.execute(text(ext_stmt))
             await conn.run_sync(_run_alembic_upgrade_sync)
 
         if engine.dialect.name != "sqlite":
@@ -682,25 +698,42 @@ async def hybrid_search_knowledge(
                             }
 
             # 2. Textové / Sparse vyhledávání nad rag_memory_64d (pokud existuje) a vector_memories
-            like_op = "ILIKE" if dialect_str != "sqlite" else "LIKE"
             try:
                 if user_id:
-                    sparse_rag_sql = text(f"""
-                        SELECT id, content, domain, importance_score, metadata_json
-                        FROM rag_memory_64d
-                        WHERE user_id = :user_id AND content {like_op} :pattern
-                        ORDER BY importance_score DESC
-                        LIMIT :search_limit;
-                    """)
+                    if dialect_str == "sqlite":
+                        sparse_rag_sql = text("""
+                            SELECT id, content, domain, importance_score, metadata_json
+                            FROM rag_memory_64d
+                            WHERE user_id = :user_id AND content LIKE :pattern
+                            ORDER BY importance_score DESC
+                            LIMIT :search_limit;
+                        """)
+                    else:
+                        sparse_rag_sql = text("""
+                            SELECT id, content, domain, importance_score, metadata_json
+                            FROM rag_memory_64d
+                            WHERE user_id = :user_id AND content ILIKE :pattern
+                            ORDER BY importance_score DESC
+                            LIMIT :search_limit;
+                        """)
                     sparse_rag_params = {"user_id": user_id, "pattern": f"%{query_text}%", "search_limit": limit * 2}
                 else:
-                    sparse_rag_sql = text(f"""
-                        SELECT id, content, domain, importance_score, metadata_json
-                        FROM rag_memory_64d
-                        WHERE content {like_op} :pattern
-                        ORDER BY importance_score DESC
-                        LIMIT :search_limit;
-                    """)
+                    if dialect_str == "sqlite":
+                        sparse_rag_sql = text("""
+                            SELECT id, content, domain, importance_score, metadata_json
+                            FROM rag_memory_64d
+                            WHERE content LIKE :pattern
+                            ORDER BY importance_score DESC
+                            LIMIT :search_limit;
+                        """)
+                    else:
+                        sparse_rag_sql = text("""
+                            SELECT id, content, domain, importance_score, metadata_json
+                            FROM rag_memory_64d
+                            WHERE content ILIKE :pattern
+                            ORDER BY importance_score DESC
+                            LIMIT :search_limit;
+                        """)
                     sparse_rag_params = {"pattern": f"%{query_text}%", "search_limit": limit * 2}
                 sparse_rag_res = await db.execute(sparse_rag_sql, sparse_rag_params)
                 for rank, row in enumerate(sparse_rag_res.fetchall(), start=1):
@@ -719,23 +752,42 @@ async def hybrid_search_knowledge(
                 pass
 
             if user_id:
-                sparse_sql = text(f"""
-                    SELECT vm.id, vm.content, vm.memory_type, vm.importance_score, vm.metadata_json
-                    FROM vector_memories vm
-                    JOIN conversations c ON vm.conversation_id = c.id
-                    WHERE c.user_id = :user_id AND vm.content {like_op} :pattern
-                    ORDER BY vm.importance_score DESC
-                    LIMIT :search_limit;
-                """)
+                if dialect_str == "sqlite":
+                    sparse_sql = text("""
+                        SELECT vm.id, vm.content, vm.memory_type, vm.importance_score, vm.metadata_json
+                        FROM vector_memories vm
+                        JOIN conversations c ON vm.conversation_id = c.id
+                        WHERE c.user_id = :user_id AND vm.content LIKE :pattern
+                        ORDER BY vm.importance_score DESC
+                        LIMIT :search_limit;
+                    """)
+                else:
+                    sparse_sql = text("""
+                        SELECT vm.id, vm.content, vm.memory_type, vm.importance_score, vm.metadata_json
+                        FROM vector_memories vm
+                        JOIN conversations c ON vm.conversation_id = c.id
+                        WHERE c.user_id = :user_id AND vm.content ILIKE :pattern
+                        ORDER BY vm.importance_score DESC
+                        LIMIT :search_limit;
+                    """)
                 sparse_params = {"user_id": user_id, "pattern": f"%{query_text}%", "search_limit": limit * 2}
             else:
-                sparse_sql = text(f"""
-                    SELECT id, content, memory_type, importance_score, metadata_json
-                    FROM vector_memories
-                    WHERE content {like_op} :pattern
-                    ORDER BY importance_score DESC
-                    LIMIT :search_limit;
-                """)
+                if dialect_str == "sqlite":
+                    sparse_sql = text("""
+                        SELECT id, content, memory_type, importance_score, metadata_json
+                        FROM vector_memories
+                        WHERE content LIKE :pattern
+                        ORDER BY importance_score DESC
+                        LIMIT :search_limit;
+                    """)
+                else:
+                    sparse_sql = text("""
+                        SELECT id, content, memory_type, importance_score, metadata_json
+                        FROM vector_memories
+                        WHERE content ILIKE :pattern
+                        ORDER BY importance_score DESC
+                        LIMIT :search_limit;
+                    """)
                 sparse_params = {"pattern": f"%{query_text}%", "search_limit": limit * 2}
             sparse_res = await db.execute(sparse_sql, sparse_params)
             for rank, row in enumerate(sparse_res.fetchall(), start=1):

@@ -13,7 +13,8 @@ where:
 
 import sys
 from dataclasses import dataclass
-from typing import List, Tuple, Dict, Any
+from html.parser import HTMLParser
+from typing import Any, Dict, List
 
 
 @dataclass
@@ -115,17 +116,28 @@ class QualityGateEngine:
         return QualityGateResult(passed=passed, violations=violations, metrics_summary=summary)
 
 
-def parse_cobertura_xml(xml_path: str) -> CodeCoverageMetrics:
-    import xml.etree.ElementTree as ET
+class _CoberturaRootParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.root_attrib: Dict[str, str] = {}
 
-    root = ET.parse(xml_path).getroot()
-    lines_valid = int(root.attrib.get("lines-valid", 0) or 0)
-    lines_covered = int(root.attrib.get("lines-covered", 0) or 0)
-    branches_valid = int(root.attrib.get("branches-valid", 0) or 0)
-    branches_covered = int(root.attrib.get("branches-covered", 0) or 0)
+    def handle_starttag(self, tag: str, attrs: List[tuple[str, str | None]]) -> None:
+        if tag == "coverage" and not self.root_attrib:
+            self.root_attrib = {k: (v or "") for k, v in attrs}
+
+
+def parse_cobertura_xml(xml_path: str) -> CodeCoverageMetrics:
+    parser = _CoberturaRootParser()
+    with open(xml_path, "r", encoding="utf-8") as fh:
+        parser.feed(fh.read())
+    attrib = parser.root_attrib
+    lines_valid = int(attrib.get("lines-valid", 0) or 0)
+    lines_covered = int(attrib.get("lines-covered", 0) or 0)
+    branches_valid = int(attrib.get("branches-valid", 0) or 0)
+    branches_covered = int(attrib.get("branches-covered", 0) or 0)
 
     if lines_valid == 0:
-        line_rate = float(root.attrib.get("line-rate", 1.0) or 1.0)
+        line_rate = float(attrib.get("line-rate", 1.0) or 1.0)
         lines_valid = 100
         lines_covered = int(round(line_rate * 100))
 

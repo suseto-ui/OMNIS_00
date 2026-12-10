@@ -9,7 +9,7 @@ import re
 import uuid
 import logging
 from datetime import datetime, timezone
-from typing import List, Optional, Dict, Any
+from typing import List, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, UploadFile, File, Form
 from pydantic import BaseModel, Field
 from sqlalchemy import select, func, desc
@@ -17,7 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.admin_router import get_current_admin
 from backend.auth_router import get_current_user
-from backend.database import get_db, async_session_factory
+import backend.database as db_module
+from backend.database import get_db
 from backend.models import VectorMemory, User
 from backend.schemas import OmnisEntityIngestion
 from backend.memory import background_record_vector_memory
@@ -75,7 +76,9 @@ async def _async_index_document_chunks(
 ) -> None:
     """Asynchronní generování embeddingů pro chunky a zápis do tabulky vector_memories."""
     logger.info(f"Indexing {len(chunks)} chunks for document '{title}' (ID: {document_id})...")
-    async with async_session_factory() as session:
+    if db_module.async_session_factory is None:
+        return
+    async with db_module.async_session_factory() as session:
         for idx, chunk in enumerate(chunks):
             try:
                 formatted_chunk = f"[{title} | Chunk {idx+1}/{len(chunks)} | {domain}]: {chunk}"

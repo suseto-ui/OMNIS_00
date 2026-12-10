@@ -5,7 +5,7 @@ Handles extraction, storage, and retrieval of successful cognitive fragments (Kn
 
 from __future__ import annotations
 import logging
-from typing import Dict, Any, List, Optional
+from typing import Dict, List, Optional
 from sqlalchemy.orm import Session
 from .models import KnowledgeNode
 

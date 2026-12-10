@@ -2,6 +2,25 @@
 OMNIS by Suseto — Security & Cryptographic Subsystem Exports
 """
 
+from backend.security.in_memory_store import (
+    fs_delete_doc,
+    fs_find_one,
+    fs_get_doc,
+    fs_list_collection,
+    fs_set_doc,
+    store_delete_doc,
+    store_find_one,
+    store_get_doc,
+    store_list_collection,
+    store_set_doc,
+)
+
+try:
+    from backend.security.gateway_guard import AuthenticatedCaller, verify_omnis_auth
+except ImportError:
+    AuthenticatedCaller = None
+    verify_omnis_auth = None
+
 try:
     from backend.security.auth_utils import (
         ACCESS_TOKEN_EXPIRE_MINUTES,
@@ -22,8 +41,6 @@ except ImportError:
     get_password_hash = None
     pwd_context = None
     verify_password = None
-
-from backend.security.gateway_guard import AuthenticatedCaller, verify_omnis_auth
 
 try:
     from backend.security.kms_signer import KmsSignatureEnvelope, sign_audit_digest_with_kms
@@ -47,19 +64,6 @@ except ImportError:
     LedgerAppendRecord = None
     LedgerVerificationResult = None
     ZkAuditLedgerService = None
-
-from backend.security.in_memory_store import (
-    store_get_doc,
-    store_set_doc,
-    store_delete_doc,
-    store_list_collection,
-    store_find_one,
-    fs_get_doc,
-    fs_set_doc,
-    fs_delete_doc,
-    fs_list_collection,
-    fs_find_one,
-)
 
 __all__ = [
     "ACCESS_TOKEN_EXPIRE_MINUTES",

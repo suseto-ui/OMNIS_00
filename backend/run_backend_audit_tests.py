@@ -22,13 +22,24 @@ class TestBackendArchitecture(unittest.TestCase):
             OmnisSyncMemory,
             OmnisSyncTelemetry,
         )
-        self.assertIsNotNone(Conversation.__tablename__)
+        for model_cls in (
+            Conversation,
+            Message,
+            ImpactMatrixMetric,
+            VectorMemory,
+            OmnisSynthesis,
+            ImpactMatrix,
+            RiskForensics,
+        ):
+            self.assertIsNotNone(model_cls.__tablename__)
         self.assertEqual(OmnisSyncMessage.__tablename__, "omnis_messages")
         self.assertEqual(OmnisSyncMemory.__tablename__, "omnis_memory_records")
         self.assertEqual(OmnisSyncTelemetry.__tablename__, "omnis_telemetry")
 
     def test_02_database_layer(self):
         from backend.database import get_db, init_db, _MockSession, _NullSessionFactory
+        self.assertTrue(callable(get_db))
+        self.assertTrue(callable(init_db))
         factory = _NullSessionFactory()
         session = factory()
         self.assertIsInstance(session, _MockSession)
@@ -57,7 +68,7 @@ class TestBackendArchitecture(unittest.TestCase):
         self.assertIn("BLOK 3", prompt)
         self.assertIn("BLOK 4", prompt)
 
-        clean_text, is_safe, detected = PromptEngine.sanitize_input("Normal prompt question")
+        _, is_safe, detected = PromptEngine.sanitize_input("Normal prompt question")
         self.assertTrue(is_safe)
         self.assertEqual(len(detected), 0)
 
@@ -101,6 +112,7 @@ class TestBackendArchitecture(unittest.TestCase):
         self.assertIn("IPV4", sanitized.pii_redacted_types)
         self.assertNotIn("alice@omnis.dev", sanitized.sanitized_text)
 
+        self.assertEqual(len(DOMAINS_8D), 8)
         graph = CsrKnowledgeGraph.build_8d_tensor_graph()
         path = graph.find_shortest_causal_path("SYS", "LAW")
         self.assertEqual(path[0], "SYS")

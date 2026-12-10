@@ -2,7 +2,6 @@ from __future__ import annotations
 import logging
 from typing import List, Tuple
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import text
 from backend.models import OmnisSyncMessage, OmnisSyncMemory, OmnisSyncTelemetry
 from backend.schemas import SyncMessageItem, SyncMemoryItem, SyncTelemetryItem
 
