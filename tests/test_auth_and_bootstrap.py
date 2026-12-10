@@ -88,7 +88,7 @@ def test_admin_bootstrap_requires_valid_token_email_and_locks_after_first_use(
     client = TestClient(app)
     payload = {
         "username": "root_operator",
-        "email": "secops-admin@omnis.local",
+        "email": "secops-admin@omnis-security.org",
         "password": "AdminBootstrapStrongPass!2026",
         "bootstrap_token": "bootstrap-secret-token-value-12345",
     }
@@ -101,7 +101,7 @@ def test_admin_bootstrap_requires_valid_token_email_and_locks_after_first_use(
 
     # 2. Nesprávný token nebo nesouhlasící BOOTSTRAP_ADMIN_EMAIL -> HTTP 403
     monkeypatch.setenv("ADMIN_BOOTSTRAP_TOKEN", "bootstrap-secret-token-value-12345")
-    monkeypatch.setenv("BOOTSTRAP_ADMIN_EMAIL", "secops-admin@omnis.local")
+    monkeypatch.setenv("BOOTSTRAP_ADMIN_EMAIL", "secops-admin@omnis-security.org")
 
     wrong_token = client.post(
         "/api/auth/bootstrap-admin",
@@ -111,7 +111,7 @@ def test_admin_bootstrap_requires_valid_token_email_and_locks_after_first_use(
 
     wrong_email = client.post(
         "/api/auth/bootstrap-admin",
-        json={**payload, "email": "intruder@omnis.local"},
+        json={**payload, "email": "intruder@omnis-security.org"},
     )
     assert wrong_email.status_code == 403
 

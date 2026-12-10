@@ -23,11 +23,7 @@ except ImportError:
     pwd_context = None
     verify_password = None
 
-try:
-    from backend.security.gateway_guard import AuthenticatedCaller, verify_omnis_auth
-except ImportError:
-    AuthenticatedCaller = None
-    verify_omnis_auth = None
+from backend.security.gateway_guard import AuthenticatedCaller, verify_omnis_auth
 
 try:
     from backend.security.kms_signer import KmsSignatureEnvelope, sign_audit_digest_with_kms

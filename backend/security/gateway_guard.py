@@ -8,14 +8,13 @@ import hmac
 import logging
 import os
 from dataclasses import dataclass
-from typing import List, Optional
+from typing import AsyncGenerator, List, Optional
 
 from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.config import get_settings
-from backend.database import get_db, is_mock_session
 from backend.models import User
 from backend.security.auth_utils import decode_access_token
 from backend.security.in_memory_store import fs_find_one
@@ -23,6 +22,13 @@ from backend.security.in_memory_store import fs_find_one
 logger = logging.getLogger("omnis.security.gateway_guard")
 
 _VAULT_SYNC_KEYS: List[str] = []
+
+
+async def _get_db_dependency() -> AsyncGenerator[Optional[AsyncSession], None]:
+    from backend.database import get_db
+
+    async for session in get_db():
+        yield session
 
 
 def set_vault_sync_keys(keys: List[str]) -> None:
@@ -71,6 +77,8 @@ async def _resolve_active_db_user(
     username: str,
     db: Optional[AsyncSession],
 ) -> Optional[User]:
+    from backend.database import is_mock_session
+
     if db is None or is_mock_session(db):
         doc = fs_find_one("users", username=username)
         if not doc:
@@ -91,7 +99,7 @@ async def _resolve_active_db_user(
 async def verify_omnis_auth(
     authorization: Optional[str] = Header(None),
     x_omnis_api_key: Optional[str] = Header(None, alias="X-OMNIS-API-KEY"),
-    db: Optional[AsyncSession] = Depends(get_db),
+    db: Optional[AsyncSession] = Depends(_get_db_dependency),
 ) -> AuthenticatedCaller:
     """
     Ověřuje volajícího pomocí X-OMNIS-API-KEY / Bearer service API key (server-to-server)
