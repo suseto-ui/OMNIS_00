@@ -23,9 +23,9 @@ class SyncService:
         count = 0
         try:
             for item in items:
-                # Použití ORM modelu
                 msg = OmnisSyncMessage(
                     id=item.id,
+                    idempotency_key=item.idempotency_key,
                     role=item.role,
                     content=item.content,
                     cognitive_process=item.cognitive_process or "",
@@ -44,12 +44,21 @@ class SyncService:
                     timestamp=item.timestamp,
                     defense_tier=item.defense_tier,
                     defense_notes=item.defense_notes or "",
+                    q_omnis_index=item.q_omnis_index,
+                    quality_tier=item.quality_tier,
+                    confidence_score=item.confidence_score,
+                    reliability_status=item.reliability_status,
+                    is_glitch_triggered=item.is_glitch_triggered,
+                    topological_diagnostic=item.topological_diagnostic or "",
+                    audit_commitment_hash=item.audit_commitment_hash,
+                    proof_of_necessity=item.proof_of_necessity or "",
+                    suggested_clarifications=item.suggested_clarifications or "",
                     is_synced_to_postgres=True,
                     thread_id=item.thread_id,
                     thread_title=item.thread_title,
-                    user_name=item.user_name
+                    user_name=item.user_name,
                 )
-                session.add(msg)
+                await session.merge(msg)
                 count += 1
 
             await session.commit()
@@ -73,9 +82,13 @@ class SyncService:
         count = 0
         try:
             for item in items:
+                content_text = item.content or f"{item.title or ''} {item.summary or ''}".strip()
+                vec_64 = item.embedding_64 if (item.embedding_64 and len(item.embedding_64) == 64) else None
                 mem = OmnisSyncMemory(
                     id=item.id,
-                    content=item.content,
+                    idempotency_key=item.idempotency_key,
+                    content=content_text,
+                    embedding_64=vec_64,
                     domain=item.domain,
                     val_sys=item.val_sys,
                     val_econ=item.val_econ,
@@ -87,9 +100,9 @@ class SyncService:
                     val_soc=item.val_soc,
                     importance_score=item.importance_score,
                     timestamp=item.timestamp,
-                    user_name=item.user_name
+                    user_name=item.user_name,
                 )
-                session.add(mem)
+                await session.merge(mem)
                 count += 1
 
             await session.commit()

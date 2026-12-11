@@ -1,7 +1,7 @@
 import uuid
 import logging
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import Any, List, Optional, Union
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy import desc, select
@@ -9,13 +9,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.auth_router import get_current_user
 import backend.database as db_module
-from backend.database import get_db, set_pg_rls_context
+from backend.database import get_db, project_embedding_to_64d, set_pg_rls_context
 from backend.gemini_service import cognitive_service
 from backend.models import Conversation, Message, VectorMemory, User
 from backend.schemas import ConversationDetail, MemoryItem
 
 logger = logging.getLogger("omnis.api")
 memory_router = APIRouter(prefix="/api", tags=["Memory & Conversations"])
+
+
+def _ensure_uuid_str(raw_id: Any) -> str:
+    candidate = str(raw_id or "").strip()
+    if not candidate:
+        return str(uuid.uuid4())
+    try:
+        return str(uuid.UUID(candidate))
+    except ValueError:
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, f"omnis:{candidate}"))
 
 
 @memory_router.get("/conversations", response_model=List[ConversationDetail])
@@ -36,21 +46,23 @@ async def list_conversations(
 
 
 async def background_record_vector_memory(
-    conversation_id: Optional[uuid.UUID],
+    conversation_id: Optional[Union[uuid.UUID, str]],
     content: str,
     memory_type: str = "semantic",
     metadata_json: Optional[dict] = None,
 ) -> None:
-    """Background task to asynchronously generate embedding and save vector imprint."""
+    """Background task to asynchronously generate embedding and save 768D + 64D vector imprint."""
     try:
         embedding = await cognitive_service.generate_embedding(content)
+        embedding_64 = project_embedding_to_64d(embedding)
         if db_module.async_session_factory is None:
             return
         async with db_module.async_session_factory() as session:
             memory_entry = VectorMemory(
-                conversation_id=conversation_id,
+                conversation_id=str(conversation_id) if conversation_id else None,
                 content=content,
                 embedding=embedding,
+                embedding_64=embedding_64,
                 memory_type=memory_type,
                 metadata_json=metadata_json or {},
                 importance_score=1.0,
@@ -101,16 +113,24 @@ async def sync_threads(
             if not t_id:
                 continue
 
-            stmt = select(Conversation).where(Conversation.id == str(t_id))
+            conv_id_str = str(t_id)
+            ontology_domain = (
+                t.get("ontology_domain")
+                or t.get("ontologyDomain")
+                or "SYSTEMS_INTELLIGENCE"
+            )
+            thread_title = t.get("title", "Synchronizované Vlákno")
+
+            stmt = select(Conversation).where(Conversation.id == conv_id_str)
             result = await db.execute(stmt)
             existing_conv = result.scalar_one_or_none()
 
             if not existing_conv:
                 new_conv = Conversation(
-                    id=str(t_id),
+                    id=conv_id_str,
                     user_id=str(current_user.id),
-                    title=t.get("title", "Synchronizované Vlákno"),
-                    ontology_domain=t.get("ontologyDomain", "SYSTEMS_INTELLIGENCE"),
+                    title=thread_title,
+                    ontology_domain=ontology_domain,
                     created_at=datetime.now(timezone.utc),
                     updated_at=datetime.now(timezone.utc),
                 )
@@ -123,26 +143,47 @@ async def sync_threads(
                         detail="Přístup k synchronizaci cizího vlákna byl odepřen.",
                     )
                 existing_conv.title = t.get("title", existing_conv.title)
+                existing_conv.ontology_domain = (
+                    t.get("ontology_domain")
+                    or t.get("ontologyDomain")
+                    or existing_conv.ontology_domain
+                )
                 existing_conv.updated_at = datetime.now(timezone.utc)
                 db.add(existing_conv)
+                thread_title = existing_conv.title
 
             messages_list = t.get("messages", [])
             for m in messages_list:
                 m_id = m.get("id")
                 if not m_id:
                     continue
-                m_stmt = select(Message).where(Message.id == str(m_id))
+                m_uuid = _ensure_uuid_str(m_id)
+                m_stmt = select(Message).where(Message.id == m_uuid)
                 m_res = await db.execute(m_stmt)
                 existing_msg = m_res.scalar_one_or_none()
                 if not existing_msg:
+                    thoughts = m.get("cognitive_process") or m.get("cognitive_thoughts") or ""
+                    now_dt = datetime.now(timezone.utc)
+                    raw_ts = m.get("timestamp_ms") or m.get("timestampMs")
+                    ts_ms = int(raw_ts) if raw_ts is not None else int(now_dt.timestamp() * 1000)
                     new_msg = Message(
-                        id=str(m_id),
-                        conversation_id=str(t_id),
+                        id=m_uuid,
+                        conversation_id=conv_id_str,
+                        user_id=str(current_user.id),
+                        thread_id=conv_id_str,
+                        thread_title=thread_title,
                         role=m.get("role", "user"),
                         content=m.get("content") or m.get("text", ""),
-                        cognitive_thoughts=m.get("cognitive_process") or m.get("cognitive_thoughts", ""),
+                        cognitive_thoughts=thoughts,
+                        cognitive_process=thoughts,
                         follow_up_questions=m.get("follow_up_questions") or [],
-                        created_at=datetime.now(timezone.utc),
+                        composite_score=float(m.get("composite_score", 0.0) or 0.0),
+                        defense_tier=str(m.get("defense_tier", "VERIFIED") or "VERIFIED"),
+                        domain=str(m.get("domain") or ontology_domain),
+                        idempotency_key=str(m_id),
+                        timestamp_ms=ts_ms,
+                        created_at=now_dt,
+                        updated_at=now_dt,
                     )
                     db.add(new_msg)
 

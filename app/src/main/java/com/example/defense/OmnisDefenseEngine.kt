@@ -284,6 +284,10 @@ object OmnisConfidenceGate {
     }
 }
 
+@Deprecated(
+    message = "Use com.example.data.DatabaseConfig directly.",
+    replaceWith = ReplaceWith("com.example.data.DatabaseConfig")
+)
 object DatabaseConfig {
     val databaseName = "omnis_db"
     val isTesting: Boolean

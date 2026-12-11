@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.auth_router import get_current_user
-from backend.database import get_audit_db, get_db, hybrid_search_knowledge, is_mock_session
+from backend.database import get_audit_db, get_db, hybrid_search_knowledge, is_mock_session, set_pg_rls_context
 from backend.graph.csr_engine import (
     CsrKnowledgeGraph,
     DOMAINS_8D,
@@ -298,10 +298,11 @@ async def evaluate_akge_8d(
             pass
         logger.warning("AKGE ledger append skipped: %s", ledger_exc)
 
-    rag_hits = (
-        []
-        if corrupt_check["has_corrupt_input"]
-        else await hybrid_search_knowledge(
+    if corrupt_check["has_corrupt_input"]:
+        rag_hits = []
+    else:
+        await set_pg_rls_context(db, str(current_user.id), current_user.role)
+        rag_hits = await hybrid_search_knowledge(
             query_text=req.query,
             query_embedding=req.query_embedding,
             limit=3,
@@ -309,7 +310,6 @@ async def evaluate_akge_8d(
             db=db,
             user_id=str(current_user.id),
         )
-    )
 
     if not is_admin:
         return {

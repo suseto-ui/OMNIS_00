@@ -92,11 +92,13 @@ CREATE INDEX IF NOT EXISTS ix_tensor_states_8d_user_session
 -- ==============================================================================
 CREATE TABLE IF NOT EXISTS public.messages (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id VARCHAR(128) NOT NULL,
+    conversation_id VARCHAR(128),
+    user_id VARCHAR(128) NOT NULL DEFAULT 'operator',
     thread_id VARCHAR(128) NOT NULL DEFAULT 'thread_main',
     thread_title VARCHAR(255) NOT NULL DEFAULT 'Hlavni vlakno',
     role VARCHAR(32) NOT NULL CHECK (role IN ('user', 'assistant', 'system')),
     content TEXT NOT NULL,
+    cognitive_thoughts TEXT NOT NULL DEFAULT '',
     cognitive_process TEXT NOT NULL DEFAULT '',
     follow_up_questions JSONB NOT NULL DEFAULT '[]'::jsonb,
     composite_score DOUBLE PRECISION NOT NULL DEFAULT 0.5 CHECK (composite_score >= 0.0 AND composite_score <= 1.0),
@@ -108,6 +110,9 @@ CREATE TABLE IF NOT EXISTS public.messages (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE INDEX IF NOT EXISTS ix_messages_conversation_id
+    ON public.messages (conversation_id);
 
 CREATE INDEX IF NOT EXISTS ix_messages_user_thread_ts
     ON public.messages (user_id, thread_id, timestamp_ms ASC);
@@ -216,13 +221,13 @@ CREATE TABLE IF NOT EXISTS public.zk_audit_ledger (
     seq_id BIGSERIAL PRIMARY KEY,
     entry_id UUID NOT NULL UNIQUE DEFAULT gen_random_uuid(),
     user_id VARCHAR(128) NOT NULL,
-    query_hash CHAR(64) NOT NULL,
+    query_hash VARCHAR(64) NOT NULL,
     r_systemic NUMERIC(6,4) NOT NULL,
     tier VARCHAR(32) NOT NULL,
     nonce VARCHAR(64) NOT NULL,
     override_active BOOLEAN NOT NULL DEFAULT FALSE,
     prev_hash VARCHAR(64) NOT NULL DEFAULT 'GENESIS',
-    commitment_hash CHAR(64) NOT NULL UNIQUE,
+    commitment_hash VARCHAR(64) NOT NULL UNIQUE,
     payload_json JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

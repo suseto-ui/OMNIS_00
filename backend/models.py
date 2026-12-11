@@ -1,5 +1,7 @@
+import time
 import uuid
 from sqlalchemy import Column, Integer, BigInteger, String, Float, JSON, DateTime, ForeignKey, Text, Boolean
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import relationship, declarative_base
 from sqlalchemy.sql import func
 
@@ -15,6 +17,10 @@ def _vector_64_type():
     if Vector is not None:
         return Vector(64).with_variant(JSON(), "sqlite")
     return JSON
+
+
+def _pg_uuid_type():
+    return String(36).with_variant(PG_UUID(as_uuid=False), "postgresql")
 
 
 class User(Base):
@@ -40,7 +46,7 @@ class UserProfile(Base):
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False)
     avatar_url = Column(String(500), nullable=True)
-    birth_date = Column(DateTime, nullable=True)
+    birth_date = Column(DateTime(timezone=True), nullable=True)
     preferences_json = Column(JSON, default=dict)
     bio = Column(Text, nullable=True)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -65,13 +71,24 @@ class Conversation(Base):
 class Message(Base):
     __tablename__ = "messages"
 
-    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
-    conversation_id = Column(String, ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False)
-    role = Column(String(20), nullable=False)
+    id = Column(_pg_uuid_type(), primary_key=True, default=lambda: str(uuid.uuid4()))
+    conversation_id = Column(String, ForeignKey("conversations.id", ondelete="CASCADE"), nullable=True, index=True)
+    user_id = Column(String(128), nullable=False, default="operator", server_default="operator", index=True)
+    thread_id = Column(String(128), nullable=False, default="thread_main", server_default="thread_main", index=True)
+    thread_title = Column(String(255), nullable=False, default="Hlavni vlakno", server_default="Hlavni vlakno")
+    role = Column(String(32), nullable=False)
     content = Column(Text, nullable=False)
-    cognitive_thoughts = Column(Text)
-    follow_up_questions = Column(JSON)
+    cognitive_thoughts = Column(Text, default="")
+    cognitive_process = Column(Text, nullable=False, default="", server_default="")
+    follow_up_questions = Column(JSON, nullable=False, default=list)
+    composite_score = Column(Float, nullable=False, default=0.5, server_default="0.5")
+    defense_tier = Column(String(32), nullable=False, default="APPROVED", server_default="APPROVED")
+    domain = Column(String(64), nullable=False, default="SYSTEMS_INTELLIGENCE", server_default="SYSTEMS_INTELLIGENCE")
+    audit_commitment_hash = Column(String(128), nullable=True)
+    idempotency_key = Column(String(128), unique=True, nullable=True)
+    timestamp_ms = Column(BigInteger, nullable=False, default=lambda: int(time.time() * 1000))
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
     conversation = relationship("Conversation", back_populates="messages")
 
@@ -80,8 +97,8 @@ class ImpactMatrixMetric(Base):
     __tablename__ = "impact_matrix_metrics"
 
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
-    message_id = Column(String, ForeignKey("messages.id"), nullable=False)
-    conversation_id = Column(String, ForeignKey("conversations.id"), nullable=False)
+    message_id = Column(_pg_uuid_type(), ForeignKey("messages.id", ondelete="CASCADE"), nullable=False)
+    conversation_id = Column(String, ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False)
     sys = Column(Float, default=0.0)
     econ = Column(Float, default=0.0)
     psych = Column(Float, default=0.0)
@@ -98,7 +115,7 @@ class VectorMemory(Base):
     __tablename__ = "vector_memories"
 
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
-    conversation_id = Column(String, ForeignKey("conversations.id"), nullable=True)
+    conversation_id = Column(String, ForeignKey("conversations.id", ondelete="CASCADE"), nullable=True)
     content = Column(Text, nullable=False)
     embedding = Column(JSON, default=list)
     embedding_64 = Column(_vector_64_type(), nullable=True)
@@ -124,8 +141,8 @@ class OmnisSynthesis(Base):
 
     phase_data = Column(JSON)
 
-    impact_matrix = relationship("ImpactMatrix", uselist=False, back_populates="synthesis")
-    risk_forensics = relationship("RiskForensics", uselist=False, back_populates="synthesis")
+    impact_matrix = relationship("ImpactMatrix", uselist=False, back_populates="synthesis", cascade="all, delete-orphan")
+    risk_forensics = relationship("RiskForensics", uselist=False, back_populates="synthesis", cascade="all, delete-orphan")
 
 
 class ImpactMatrix(Base):
@@ -133,7 +150,7 @@ class ImpactMatrix(Base):
     __tablename__ = "impact_matrices"
 
     id = Column(Integer, primary_key=True)
-    synthesis_id = Column(Integer, ForeignKey("omnis_syntheses.id"))
+    synthesis_id = Column(Integer, ForeignKey("omnis_syntheses.id", ondelete="CASCADE"))
 
     sys = Column(Float)
     econ = Column(Float)
@@ -155,7 +172,7 @@ class RiskForensics(Base):
     __tablename__ = "risk_forensics"
 
     id = Column(Integer, primary_key=True)
-    synthesis_id = Column(Integer, ForeignKey("omnis_syntheses.id"))
+    synthesis_id = Column(Integer, ForeignKey("omnis_syntheses.id", ondelete="CASCADE"))
 
     risk_index = Column(Float)
     risk_level = Column(String(20))
@@ -192,6 +209,15 @@ class OmnisSyncMessage(Base):
     timestamp = Column(BigInteger, nullable=False)
     defense_tier = Column(String(50), default="APPROVED")
     defense_notes = Column(Text, default="")
+    q_omnis_index = Column(Float, default=0.5)
+    quality_tier = Column(String(32), default="VERIFIED")
+    confidence_score = Column(Float, default=0.5)
+    reliability_status = Column(String(64), default="HIGH")
+    is_glitch_triggered = Column(Boolean, default=False)
+    topological_diagnostic = Column(Text, default="")
+    audit_commitment_hash = Column(String(128), nullable=True)
+    proof_of_necessity = Column(Text, default="")
+    suggested_clarifications = Column(Text, default="")
     is_synced_to_postgres = Column(Boolean, default=True)
     thread_id = Column(String(100), index=True, default="thread_main")
     thread_title = Column(String(255), default="Hlavní vlákno")
@@ -277,7 +303,7 @@ class RagMemory64D(Base):
     """64D vektorová RAG paměť s HNSW kosinovým indexem v PostgreSQL 17."""
     __tablename__ = "rag_memory_64d"
 
-    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    id = Column(_pg_uuid_type(), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id = Column(String(128), nullable=False, index=True)
     thread_id = Column(String(128), nullable=False, default="thread_main", index=True)
     domain = Column(String(64), nullable=False, default="SYSTEMS_INTELLIGENCE")
@@ -294,7 +320,7 @@ class TensorState8D(Base):
     """8D stavový tenzor a 28-párová korelační matice synchronizovaná přes ElectricSQL."""
     __tablename__ = "tensor_states_8d"
 
-    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    id = Column(_pg_uuid_type(), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id = Column(String(128), nullable=False, index=True)
     session_id = Column(String(128), nullable=False, default="thread_main", index=True)
     val_sys = Column(Float, nullable=False, default=0.5)
@@ -320,7 +346,7 @@ class GoalRecord(Base):
     """Uživatelské a systémové cíle synchronizované obousměrně přes ElectricSQL."""
     __tablename__ = "goals"
 
-    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    id = Column(_pg_uuid_type(), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id = Column(String(128), nullable=False, index=True)
     title = Column(String(500), nullable=False)
     description = Column(Text, nullable=False, default="")
@@ -337,7 +363,7 @@ class RagFragmentRecord(Base):
     """Fragmenty RAG paměti pro ElectricSQL Shape synchronizaci na Android Edge."""
     __tablename__ = "rag_fragments"
 
-    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    id = Column(_pg_uuid_type(), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id = Column(String(128), nullable=False, index=True)
     thread_id = Column(String(128), nullable=False, default="thread_main", index=True)
     domain = Column(String(64), nullable=False, default="SYSTEMS_INTELLIGENCE")
@@ -358,7 +384,7 @@ class ZkAuditLedgerEntry(Base):
     __tablename__ = "zk_audit_ledger"
 
     seq_id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
-    entry_id = Column(String(36), unique=True, nullable=False, default=lambda: str(uuid.uuid4()))
+    entry_id = Column(_pg_uuid_type(), unique=True, nullable=False, default=lambda: str(uuid.uuid4()))
     user_id = Column(String(128), nullable=False, index=True)
     query_hash = Column(String(64), nullable=False)
     r_systemic = Column(Float, nullable=False)

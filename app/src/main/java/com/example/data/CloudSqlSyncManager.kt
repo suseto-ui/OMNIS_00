@@ -80,6 +80,93 @@ object CloudSqlSyncManager {
         }
     }
 
+    private val UPSERT_OMNIS_MESSAGE_SQL = """
+        INSERT INTO omnis_messages (
+            id, idempotency_key, role, content, cognitive_process, follow_up_questions,
+            val_sys, val_econ, val_psych, val_eco, val_law, val_sec, val_phys, val_soc,
+            composite_score, domain, attached_image_path, timestamp, defense_tier, defense_notes,
+            q_omnis_index, quality_tier, confidence_score, reliability_status, is_glitch_triggered,
+            topological_diagnostic, audit_commitment_hash, proof_of_necessity, suggested_clarifications,
+            is_synced_to_postgres, thread_id, thread_title, user_name
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (id) DO UPDATE SET
+            idempotency_key = COALESCE(omnis_messages.idempotency_key, EXCLUDED.idempotency_key),
+            role = EXCLUDED.role,
+            content = EXCLUDED.content,
+            cognitive_process = EXCLUDED.cognitive_process,
+            follow_up_questions = EXCLUDED.follow_up_questions,
+            val_sys = EXCLUDED.val_sys,
+            val_econ = EXCLUDED.val_econ,
+            val_psych = EXCLUDED.val_psych,
+            val_eco = EXCLUDED.val_eco,
+            val_law = EXCLUDED.val_law,
+            val_sec = EXCLUDED.val_sec,
+            val_phys = EXCLUDED.val_phys,
+            val_soc = EXCLUDED.val_soc,
+            composite_score = EXCLUDED.composite_score,
+            domain = EXCLUDED.domain,
+            attached_image_path = EXCLUDED.attached_image_path,
+            timestamp = EXCLUDED.timestamp,
+            defense_tier = EXCLUDED.defense_tier,
+            defense_notes = EXCLUDED.defense_notes,
+            q_omnis_index = EXCLUDED.q_omnis_index,
+            quality_tier = EXCLUDED.quality_tier,
+            confidence_score = EXCLUDED.confidence_score,
+            reliability_status = EXCLUDED.reliability_status,
+            is_glitch_triggered = EXCLUDED.is_glitch_triggered,
+            topological_diagnostic = EXCLUDED.topological_diagnostic,
+            audit_commitment_hash = EXCLUDED.audit_commitment_hash,
+            proof_of_necessity = EXCLUDED.proof_of_necessity,
+            suggested_clarifications = EXCLUDED.suggested_clarifications,
+            is_synced_to_postgres = EXCLUDED.is_synced_to_postgres,
+            thread_id = EXCLUDED.thread_id,
+            thread_title = EXCLUDED.thread_title,
+            user_name = EXCLUDED.user_name,
+            synced_at = NOW()
+    """.trimIndent()
+
+    private fun bindMessageStatement(pstmt: PreparedStatement, record: OmnisRecord) {
+        val idempotencyKey = OmnisSyncOutboxEntity.deterministicKey(
+            entityType = "OMNIS_MESSAGE",
+            sessionId = record.threadId,
+            timestamp = record.timestamp,
+            content = record.content
+        )
+        pstmt.setLong(1, record.id)
+        pstmt.setString(2, idempotencyKey)
+        pstmt.setString(3, record.role)
+        pstmt.setString(4, record.content)
+        pstmt.setString(5, record.cognitiveProcess)
+        pstmt.setString(6, record.followUpQuestions)
+        pstmt.setFloat(7, record.valSys)
+        pstmt.setFloat(8, record.valEcon)
+        pstmt.setFloat(9, record.valPsych)
+        pstmt.setFloat(10, record.valEco)
+        pstmt.setFloat(11, record.valLaw)
+        pstmt.setFloat(12, record.valSec)
+        pstmt.setFloat(13, record.valPhys)
+        pstmt.setFloat(14, record.valSoc)
+        pstmt.setFloat(15, record.compositeScore)
+        pstmt.setString(16, record.domain)
+        pstmt.setString(17, record.attachedImagePath)
+        pstmt.setLong(18, record.timestamp)
+        pstmt.setString(19, record.defenseTier)
+        pstmt.setString(20, record.defenseNotes)
+        pstmt.setFloat(21, record.qOmnisIndex)
+        pstmt.setString(22, record.qualityTier)
+        pstmt.setFloat(23, record.confidenceScore)
+        pstmt.setString(24, record.reliabilityStatus)
+        pstmt.setBoolean(25, record.isGlitchTriggered)
+        pstmt.setString(26, record.topologicalDiagnostic ?: "")
+        pstmt.setString(27, record.effectiveCommitmentHash)
+        pstmt.setString(28, record.proofOfNecessity ?: "")
+        pstmt.setString(29, record.suggestedClarifications)
+        pstmt.setBoolean(30, true)
+        pstmt.setString(31, record.threadId)
+        pstmt.setString(32, record.threadTitle)
+        pstmt.setString(33, record.userName)
+    }
+
     suspend fun initDatabase() = withContext(com.example.api.OmnisGeminiClient.ioDispatcher) {
         val conn = getConnection() ?: return@withContext
         try {
@@ -87,36 +174,59 @@ object CloudSqlSyncManager {
             val createTableSql = """
                 CREATE TABLE IF NOT EXISTS omnis_messages (
                     id BIGINT PRIMARY KEY,
+                    idempotency_key VARCHAR(128) UNIQUE,
                     role VARCHAR(50) NOT NULL,
                     content TEXT NOT NULL,
-                    cognitive_process TEXT,
-                    follow_up_questions TEXT,
-                    val_sys REAL,
-                    val_econ REAL,
-                    val_psych REAL,
-                    val_eco REAL,
-                    val_law REAL,
-                    val_sec REAL,
-                    val_phys REAL,
-                    val_soc REAL,
-                    composite_score REAL,
-                    domain VARCHAR(100),
-                    attached_image_path TEXT,
-                    timestamp BIGINT,
-                    defense_tier VARCHAR(50),
-                    defense_notes TEXT,
-                    thread_id VARCHAR(128) DEFAULT 'thread_main',
+                    cognitive_process TEXT DEFAULT '',
+                    follow_up_questions TEXT DEFAULT '',
+                    val_sys DOUBLE PRECISION DEFAULT 0.5,
+                    val_econ DOUBLE PRECISION DEFAULT 0.5,
+                    val_psych DOUBLE PRECISION DEFAULT 0.5,
+                    val_eco DOUBLE PRECISION DEFAULT 0.5,
+                    val_law DOUBLE PRECISION DEFAULT 0.5,
+                    val_sec DOUBLE PRECISION DEFAULT 0.5,
+                    val_phys DOUBLE PRECISION DEFAULT 0.5,
+                    val_soc DOUBLE PRECISION DEFAULT 0.5,
+                    composite_score DOUBLE PRECISION DEFAULT 0.5,
+                    domain VARCHAR(100) DEFAULT 'SYSTEMS_INTELLIGENCE',
+                    attached_image_path VARCHAR(255),
+                    timestamp BIGINT NOT NULL DEFAULT 0,
+                    defense_tier VARCHAR(50) DEFAULT 'APPROVED',
+                    defense_notes TEXT DEFAULT '',
+                    q_omnis_index DOUBLE PRECISION DEFAULT 0.5,
+                    quality_tier VARCHAR(32) DEFAULT 'VERIFIED',
+                    confidence_score DOUBLE PRECISION DEFAULT 0.5,
+                    reliability_status VARCHAR(64) DEFAULT 'HIGH',
+                    is_glitch_triggered BOOLEAN DEFAULT FALSE,
+                    topological_diagnostic TEXT DEFAULT '',
+                    audit_commitment_hash VARCHAR(128),
+                    proof_of_necessity TEXT DEFAULT '',
+                    suggested_clarifications TEXT DEFAULT '',
+                    is_synced_to_postgres BOOLEAN DEFAULT TRUE,
+                    thread_id VARCHAR(100) DEFAULT 'thread_main',
                     thread_title VARCHAR(255) DEFAULT 'Hlavní vlákno',
-                    user_name VARCHAR(100) DEFAULT 'operator'
+                    user_name VARCHAR(100) DEFAULT 'operator',
+                    synced_at TIMESTAMPTZ DEFAULT NOW()
                 )
             """.trimIndent()
             stmt.execute(createTableSql)
 
-            // Safe idempotent migration if table existed before multi-thread columns
             try {
-                stmt.execute("ALTER TABLE omnis_messages ADD COLUMN IF NOT EXISTS thread_id VARCHAR(128) DEFAULT 'thread_main'")
+                stmt.execute("ALTER TABLE omnis_messages ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(128)")
+                stmt.execute("ALTER TABLE omnis_messages ADD COLUMN IF NOT EXISTS q_omnis_index DOUBLE PRECISION DEFAULT 0.5")
+                stmt.execute("ALTER TABLE omnis_messages ADD COLUMN IF NOT EXISTS quality_tier VARCHAR(32) DEFAULT 'VERIFIED'")
+                stmt.execute("ALTER TABLE omnis_messages ADD COLUMN IF NOT EXISTS confidence_score DOUBLE PRECISION DEFAULT 0.5")
+                stmt.execute("ALTER TABLE omnis_messages ADD COLUMN IF NOT EXISTS reliability_status VARCHAR(64) DEFAULT 'HIGH'")
+                stmt.execute("ALTER TABLE omnis_messages ADD COLUMN IF NOT EXISTS is_glitch_triggered BOOLEAN DEFAULT FALSE")
+                stmt.execute("ALTER TABLE omnis_messages ADD COLUMN IF NOT EXISTS topological_diagnostic TEXT DEFAULT ''")
+                stmt.execute("ALTER TABLE omnis_messages ADD COLUMN IF NOT EXISTS audit_commitment_hash VARCHAR(128)")
+                stmt.execute("ALTER TABLE omnis_messages ADD COLUMN IF NOT EXISTS proof_of_necessity TEXT DEFAULT ''")
+                stmt.execute("ALTER TABLE omnis_messages ADD COLUMN IF NOT EXISTS suggested_clarifications TEXT DEFAULT ''")
+                stmt.execute("ALTER TABLE omnis_messages ADD COLUMN IF NOT EXISTS is_synced_to_postgres BOOLEAN DEFAULT TRUE")
+                stmt.execute("ALTER TABLE omnis_messages ADD COLUMN IF NOT EXISTS thread_id VARCHAR(100) DEFAULT 'thread_main'")
                 stmt.execute("ALTER TABLE omnis_messages ADD COLUMN IF NOT EXISTS thread_title VARCHAR(255) DEFAULT 'Hlavní vlákno'")
                 stmt.execute("ALTER TABLE omnis_messages ADD COLUMN IF NOT EXISTS user_name VARCHAR(100) DEFAULT 'operator'")
+                stmt.execute("ALTER TABLE omnis_messages ADD COLUMN IF NOT EXISTS synced_at TIMESTAMPTZ DEFAULT NOW()")
                 stmt.execute("CREATE INDEX IF NOT EXISTS idx_omnis_messages_thread_ts ON omnis_messages (thread_id, timestamp)")
             } catch (ignored: Exception) {
                 // Table already has columns or engine is in strict mode
@@ -181,61 +291,9 @@ object CloudSqlSyncManager {
         }
 
         try {
-            val insertSql = """
-                INSERT INTO omnis_messages (
-                    id, role, content, cognitive_process, follow_up_questions,
-                    val_sys, val_econ, val_psych, val_eco, val_law, val_sec, val_phys, val_soc,
-                    composite_score, domain, attached_image_path, timestamp, defense_tier, defense_notes,
-                    thread_id, thread_title, user_name
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (id) DO UPDATE SET
-                    role = EXCLUDED.role,
-                    content = EXCLUDED.content,
-                    cognitive_process = EXCLUDED.cognitive_process,
-                    follow_up_questions = EXCLUDED.follow_up_questions,
-                    val_sys = EXCLUDED.val_sys,
-                    val_econ = EXCLUDED.val_econ,
-                    val_psych = EXCLUDED.val_psych,
-                    val_eco = EXCLUDED.val_eco,
-                    val_law = EXCLUDED.val_law,
-                    val_sec = EXCLUDED.val_sec,
-                    val_phys = EXCLUDED.val_phys,
-                    val_soc = EXCLUDED.val_soc,
-                    composite_score = EXCLUDED.composite_score,
-                    domain = EXCLUDED.domain,
-                    attached_image_path = EXCLUDED.attached_image_path,
-                    timestamp = EXCLUDED.timestamp,
-                    defense_tier = EXCLUDED.defense_tier,
-                    defense_notes = EXCLUDED.defense_notes,
-                    thread_id = EXCLUDED.thread_id,
-                    thread_title = EXCLUDED.thread_title,
-                    user_name = EXCLUDED.user_name
-            """.trimIndent()
-
-            val pstmt: PreparedStatement = conn.prepareStatement(insertSql)
+            val pstmt: PreparedStatement = conn.prepareStatement(UPSERT_OMNIS_MESSAGE_SQL)
             for (record in unsynced) {
-                pstmt.setLong(1, record.id)
-                pstmt.setString(2, record.role)
-                pstmt.setString(3, record.content)
-                pstmt.setString(4, record.cognitiveProcess)
-                pstmt.setString(5, record.followUpQuestions)
-                pstmt.setFloat(6, record.valSys)
-                pstmt.setFloat(7, record.valEcon)
-                pstmt.setFloat(8, record.valPsych)
-                pstmt.setFloat(9, record.valEco)
-                pstmt.setFloat(10, record.valLaw)
-                pstmt.setFloat(11, record.valSec)
-                pstmt.setFloat(12, record.valPhys)
-                pstmt.setFloat(13, record.valSoc)
-                pstmt.setFloat(14, record.compositeScore)
-                pstmt.setString(15, record.domain)
-                pstmt.setString(16, record.attachedImagePath)
-                pstmt.setLong(17, record.timestamp)
-                pstmt.setString(18, record.defenseTier)
-                pstmt.setString(19, record.defenseNotes)
-                pstmt.setString(20, record.threadId)
-                pstmt.setString(21, record.threadTitle)
-                pstmt.setString(22, record.userName)
+                bindMessageStatement(pstmt, record)
                 pstmt.addBatch()
             }
 
@@ -299,60 +357,8 @@ object CloudSqlSyncManager {
                 }
 
                 try {
-                    val insertSql = """
-                        INSERT INTO omnis_messages (
-                            id, role, content, cognitive_process, follow_up_questions,
-                            val_sys, val_econ, val_psych, val_eco, val_law, val_sec, val_phys, val_soc,
-                            composite_score, domain, attached_image_path, timestamp, defense_tier, defense_notes,
-                            thread_id, thread_title, user_name
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        ON CONFLICT (id) DO UPDATE SET
-                            role = EXCLUDED.role,
-                            content = EXCLUDED.content,
-                            cognitive_process = EXCLUDED.cognitive_process,
-                            follow_up_questions = EXCLUDED.follow_up_questions,
-                            val_sys = EXCLUDED.val_sys,
-                            val_econ = EXCLUDED.val_econ,
-                            val_psych = EXCLUDED.val_psych,
-                            val_eco = EXCLUDED.val_eco,
-                            val_law = EXCLUDED.val_law,
-                            val_sec = EXCLUDED.val_sec,
-                            val_phys = EXCLUDED.val_phys,
-                            val_soc = EXCLUDED.val_soc,
-                            composite_score = EXCLUDED.composite_score,
-                            domain = EXCLUDED.domain,
-                            attached_image_path = EXCLUDED.attached_image_path,
-                            timestamp = EXCLUDED.timestamp,
-                            defense_tier = EXCLUDED.defense_tier,
-                            defense_notes = EXCLUDED.defense_notes,
-                            thread_id = EXCLUDED.thread_id,
-                            thread_title = EXCLUDED.thread_title,
-                            user_name = EXCLUDED.user_name
-                    """.trimIndent()
-
-                    val pstmt: PreparedStatement = conn.prepareStatement(insertSql)
-                    pstmt.setLong(1, record.id)
-                    pstmt.setString(2, record.role)
-                    pstmt.setString(3, record.content)
-                    pstmt.setString(4, record.cognitiveProcess)
-                    pstmt.setString(5, record.followUpQuestions)
-                    pstmt.setFloat(6, record.valSys)
-                    pstmt.setFloat(7, record.valEcon)
-                    pstmt.setFloat(8, record.valPsych)
-                    pstmt.setFloat(9, record.valEco)
-                    pstmt.setFloat(10, record.valLaw)
-                    pstmt.setFloat(11, record.valSec)
-                    pstmt.setFloat(12, record.valPhys)
-                    pstmt.setFloat(13, record.valSoc)
-                    pstmt.setFloat(14, record.compositeScore)
-                    pstmt.setString(15, record.domain)
-                    pstmt.setString(16, record.attachedImagePath)
-                    pstmt.setLong(17, record.timestamp)
-                    pstmt.setString(18, record.defenseTier)
-                    pstmt.setString(19, record.defenseNotes)
-                    pstmt.setString(20, record.threadId)
-                    pstmt.setString(21, record.threadTitle)
-                    pstmt.setString(22, record.userName)
+                    val pstmt: PreparedStatement = conn.prepareStatement(UPSERT_OMNIS_MESSAGE_SQL)
+                    bindMessageStatement(pstmt, record)
 
                     pstmt.executeUpdate()
                     pstmt.close()

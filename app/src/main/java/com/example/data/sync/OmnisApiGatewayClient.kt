@@ -60,7 +60,7 @@ object OmnisApiGatewayClient {
      * Otestuje připravenost a latenci Sovereign PostgreSQL 17 REST API Gateway přes /readyz.
      */
     suspend fun pingGateway(): Pair<Boolean, String> = withContext(Dispatchers.IO) {
-        if (com.example.defense.DatabaseConfig.isTesting) {
+        if (com.example.data.DatabaseConfig.isTesting) {
             return@withContext Pair(true, "PostgreSQL 17 API Gateway aktivní (MOCK)")
         }
         _gatewayStatus.value = GatewayStatus.Synchronizing
@@ -106,7 +106,7 @@ object OmnisApiGatewayClient {
      * případně při absenci reverse proxy pro /v1/shape potvrdí připravenost backendu (/readyz).
      */
     suspend fun verifyElectricShapeConsistency(): Triple<Boolean, Long, String> = withContext(Dispatchers.IO) {
-        if (com.example.defense.DatabaseConfig.isTesting) {
+        if (com.example.data.DatabaseConfig.isTesting) {
             return@withContext Triple(true, 0L, "Konzistence ElectricSQL ověřena (TEST)")
         }
         val startTime = System.currentTimeMillis()
@@ -161,7 +161,7 @@ object OmnisApiGatewayClient {
      * Při HTTP 429 okamžitě zastaví dávkovou smyčku bez spuštění chatového inferenčního jističe.
      */
     suspend fun syncOutboxBatchToGateway(entries: List<OmnisSyncOutboxEntity>): Pair<Int, String> = withContext(Dispatchers.IO) {
-        if (com.example.defense.DatabaseConfig.isTesting) {
+        if (com.example.data.DatabaseConfig.isTesting) {
             return@withContext Pair(entries.size, "Outbox synchronizován (MOCK)")
         }
         if (entries.isEmpty()) {
@@ -248,7 +248,7 @@ object OmnisApiGatewayClient {
      * Při HTTP 429 okamžitě ukončí zbývající dávky a zachová neodeslané zprávy pro další pokus.
      */
     suspend fun syncBatchToGateway(records: List<OmnisRecord>): Pair<Int, String> = withContext(Dispatchers.IO) {
-        if (com.example.defense.DatabaseConfig.isTesting) {
+        if (com.example.data.DatabaseConfig.isTesting) {
             return@withContext Pair(records.size, "Úspěšně synchronizováno (MOCK)")
         }
         if (records.isEmpty()) {
@@ -296,6 +296,16 @@ object OmnisApiGatewayClient {
                         put("composite_score", rec.compositeScore)
                         put("defense_tier", rec.defenseTier)
                         put("defense_notes", rec.defenseNotes)
+                        put("q_omnis_index", rec.qOmnisIndex)
+                        put("quality_tier", rec.qualityTier)
+                        put("confidence_score", rec.confidenceScore)
+                        put("reliability_status", rec.reliabilityStatus)
+                        put("is_glitch_triggered", rec.isGlitchTriggered)
+                        rec.topologicalDiagnostic?.let { put("topological_diagnostic", it) }
+                        rec.effectiveCommitmentHash?.let { put("audit_commitment_hash", it) }
+                        rec.proofOfNecessity?.let { put("proof_of_necessity", it) }
+                        put("suggested_clarifications", rec.suggestedClarifications)
+                        rec.attachedImagePath?.let { put("attached_image_path", it) }
                         put("timestamp", rec.timestamp)
                         put("thread_id", rec.threadId)
                         put("thread_title", rec.threadTitle)

@@ -10,7 +10,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.auth_router import get_current_user
-from backend.database import get_db, set_pg_rls_context
+import backend.database as db_module
+from backend.database import get_db, project_embedding_to_64d, set_pg_rls_context
 from backend.gateway import GatekeeperChainException, GatekeeperG1G6
 from backend.gemini_service import cognitive_service
 from backend.models import Conversation, Message, ImpactMatrixMetric, VectorMemory, User
@@ -54,6 +55,16 @@ def _validate_image_attachment(
     )
     return clean_b64, normalized_mime
 
+def _is_sqlite_session(db: AsyncSession) -> bool:
+    bind = getattr(db, "bind", None)
+    dialect_name = getattr(getattr(bind, "dialect", None), "name", "")
+    if dialect_name:
+        return dialect_name == "sqlite"
+    if db_module.engine is not None:
+        return db_module.engine.dialect.name == "sqlite"
+    return False
+
+
 async def hybrid_retrieve_memories(
     db: AsyncSession,
     query_text: str,
@@ -63,30 +74,33 @@ async def hybrid_retrieve_memories(
     user_id: Optional[str] = None,
 ) -> List[str]:
     """
-    Hybrid Epistemic Retrieval combining Dense Semantic Search (HNSW pgvector)
+    Hybrid Epistemic Retrieval combining Dense Semantic Search (HNSW pgvector 64D)
     and Sparse Keyword Search (PostgreSQL GIN tsvector) using Reciprocal Rank Fusion (RRF).
     """
     scores: dict[str, float] = {}
-    
-    # 1. Dense Semantic Search (pgvector)
-    try:
-        dense_stmt = select(VectorMemory.content)
-        if user_id:
-            dense_stmt = dense_stmt.join(
-                Conversation, VectorMemory.conversation_id == Conversation.id
-            ).filter(Conversation.user_id == user_id)
-        dense_stmt = (
-            dense_stmt
-            .filter(VectorMemory.memory_type != "semantic_cache")
-            .order_by(VectorMemory.embedding.cosine_distance(query_vec))
-            .limit(5)
-        )
-        dense_res = await db.execute(dense_stmt)
-        dense_rows = [r[0] for r in dense_res.all()]
-        for rank, content in enumerate(dense_rows):
-            scores[content] = scores.get(content, 0.0) + (1.0 / (rrf_k + rank))
-    except Exception as d_err:
-        logger.debug(f"Dense vector retrieval notice: {d_err}")
+    query_vec_64 = project_embedding_to_64d(query_vec)
+
+    # 1. Dense Semantic Search (pgvector 64D HNSW)
+    if not _is_sqlite_session(db):
+        try:
+            dense_stmt = select(VectorMemory.content)
+            if user_id:
+                dense_stmt = dense_stmt.join(
+                    Conversation, VectorMemory.conversation_id == Conversation.id
+                ).filter(Conversation.user_id == user_id)
+            dense_stmt = (
+                dense_stmt
+                .filter(VectorMemory.memory_type != "semantic_cache")
+                .filter(VectorMemory.embedding_64.isnot(None))
+                .order_by(VectorMemory.embedding_64.cosine_distance(query_vec_64))
+                .limit(5)
+            )
+            dense_res = await db.execute(dense_stmt)
+            dense_rows = [r[0] for r in dense_res.all()]
+            for rank, content in enumerate(dense_rows):
+                scores[content] = scores.get(content, 0.0) + (1.0 / (rrf_k + rank))
+        except Exception as d_err:
+            logger.debug(f"Dense vector retrieval notice: {d_err}")
 
     # 2. Sparse Keyword Search (tsvector full-text)
     try:
@@ -180,38 +194,53 @@ async def process_user_query(
         db.add(conversation)
         await db.commit()
 
+    await set_pg_rls_context(db, str(current_user.id), current_user.role)
     scoped_user_id = None if current_user.role == "ADMIN_OPERATOR" else str(current_user.id)
     context_memories: List[str] = []
     try:
         query_vec = await cognitive_service.generate_embedding(request.query)
+        query_vec_64 = project_embedding_to_64d(query_vec)
 
-        cache_stmt = select(VectorMemory)
-        if scoped_user_id:
-            cache_stmt = cache_stmt.join(
-                Conversation, VectorMemory.conversation_id == Conversation.id
-            ).filter(Conversation.user_id == scoped_user_id)
-        cache_stmt = (
-            cache_stmt
-            .filter(VectorMemory.memory_type == "semantic_cache")
-            .filter(VectorMemory.embedding.cosine_distance(query_vec) < 0.02)
-            .order_by(VectorMemory.embedding.cosine_distance(query_vec))
-            .limit(1)
-        )
-        cache_result = await db.execute(cache_stmt)
-        cached_record = cache_result.scalar_one_or_none()
+        cached_record = None
+        if not _is_sqlite_session(db):
+            cache_stmt = select(VectorMemory)
+            if scoped_user_id:
+                cache_stmt = cache_stmt.join(
+                    Conversation, VectorMemory.conversation_id == Conversation.id
+                ).filter(Conversation.user_id == scoped_user_id)
+            cache_stmt = (
+                cache_stmt
+                .filter(VectorMemory.memory_type == "semantic_cache")
+                .filter(VectorMemory.embedding_64.isnot(None))
+                .filter(VectorMemory.embedding_64.cosine_distance(query_vec_64) < 0.02)
+                .order_by(VectorMemory.embedding_64.cosine_distance(query_vec_64))
+                .limit(1)
+            )
+            cache_result = await db.execute(cache_stmt)
+            cached_record = cache_result.scalar_one_or_none()
 
         if cached_record and cached_record.metadata_json:
             logging.info(f"⚡ O.M.N.I.S. SEMANTIC CACHE HIT (Bypass Gemini LLM): {request.query}")
             c_meta = cached_record.metadata_json
-            
+            cached_thoughts = c_meta.get("cognitive_process", "") + "\n\n[⚡ EXEKUOVÁNO Z PGVECTOR SEMANTIC CACHE: 0ms LATENCE, $0 NÁKLAD]"
+            now_dt = datetime.now(timezone.utc)
+            im = c_meta.get("impact_matrix", {})
             cached_msg = Message(
                 id=str(uuid.uuid4()),
                 conversation_id=conv_id,
+                user_id=str(current_user.id),
+                thread_id=str(conv_id),
+                thread_title=conversation.title,
                 role="assistant",
                 content=c_meta["answer"],
-                cognitive_thoughts=c_meta.get("cognitive_process", "") + "\n\n[⚡ EXEKUOVÁNO Z PGVECTOR SEMANTIC CACHE: 0ms LATENCE, $0 NÁKLAD]",
+                cognitive_thoughts=cached_thoughts,
+                cognitive_process=cached_thoughts,
                 follow_up_questions=c_meta.get("follow_up_questions", []),
-                created_at=datetime.now(timezone.utc),
+                composite_score=float(im.get("composite_score", 0.5) or 0.5),
+                domain=request.ontology_domain or "SYSTEMS_INTELLIGENCE",
+                timestamp_ms=int(now_dt.timestamp() * 1000),
+                created_at=now_dt,
+                updated_at=now_dt,
             )
             db.add(cached_msg)
             await db.commit()
@@ -282,24 +311,43 @@ async def process_user_query(
         prompt_tokens=est_in,
         completion_tokens=estimate_tokens(answer or ""),
     )
+    await set_pg_rls_context(db, str(current_user.id), current_user.role)
+
+    now_dt = datetime.now(timezone.utc)
+    now_ms = int(now_dt.timestamp() * 1000)
+    domain_val = request.ontology_domain or "SYSTEMS_INTELLIGENCE"
 
     user_msg = Message(
         id=str(uuid.uuid4()),
         conversation_id=str(conv_id),
+        user_id=str(current_user.id),
+        thread_id=str(conv_id),
+        thread_title=conversation.title,
         role="user",
         content=request.query,
-        created_at=datetime.now(timezone.utc),
+        domain=domain_val,
+        timestamp_ms=now_ms,
+        created_at=now_dt,
+        updated_at=now_dt,
     )
     db.add(user_msg)
 
     asst_msg = Message(
         id=str(uuid.uuid4()),
         conversation_id=str(conv_id),
+        user_id=str(current_user.id),
+        thread_id=str(conv_id),
+        thread_title=conversation.title,
         role="assistant",
         content=answer,
         cognitive_thoughts=thoughts,
+        cognitive_process=thoughts or "",
         follow_up_questions=follow_ups,
-        created_at=datetime.now(timezone.utc),
+        composite_score=float(getattr(impact_matrix, "composite_score", 0.0) or 0.0),
+        domain=domain_val,
+        timestamp_ms=now_ms,
+        created_at=now_dt,
+        updated_at=now_dt,
     )
     db.add(asst_msg)
     await db.flush()
@@ -470,24 +518,29 @@ async def process_user_query_stream(
         yield f"event: init\ndata: {json.dumps({'conversation_id': str(conv_id), 'status': 'connected'})}\n\n"
         await asyncio.sleep(0.01)
 
+        await set_pg_rls_context(db, str(current_user.id), current_user.role)
         # 1. Epistemic retrieval & Cache check
         context_memories: List[str] = []
         try:
             query_vec = await cognitive_service.generate_embedding(request.query)
-            cache_stmt = select(VectorMemory)
-            if scoped_user_id:
-                cache_stmt = cache_stmt.join(
-                    Conversation, VectorMemory.conversation_id == Conversation.id
-                ).filter(Conversation.user_id == scoped_user_id)
-            cache_stmt = (
-                cache_stmt
-                .filter(VectorMemory.memory_type == "semantic_cache")
-                .filter(VectorMemory.embedding.cosine_distance(query_vec) < 0.02)
-                .order_by(VectorMemory.embedding.cosine_distance(query_vec))
-                .limit(1)
-            )
-            cache_result = await db.execute(cache_stmt)
-            cached_record = cache_result.scalar_one_or_none()
+            query_vec_64 = project_embedding_to_64d(query_vec)
+            cached_record = None
+            if not _is_sqlite_session(db):
+                cache_stmt = select(VectorMemory)
+                if scoped_user_id:
+                    cache_stmt = cache_stmt.join(
+                        Conversation, VectorMemory.conversation_id == Conversation.id
+                    ).filter(Conversation.user_id == scoped_user_id)
+                cache_stmt = (
+                    cache_stmt
+                    .filter(VectorMemory.memory_type == "semantic_cache")
+                    .filter(VectorMemory.embedding_64.isnot(None))
+                    .filter(VectorMemory.embedding_64.cosine_distance(query_vec_64) < 0.02)
+                    .order_by(VectorMemory.embedding_64.cosine_distance(query_vec_64))
+                    .limit(1)
+                )
+                cache_result = await db.execute(cache_stmt)
+                cached_record = cache_result.scalar_one_or_none()
 
             if cached_record and cached_record.metadata_json:
                 c_meta = cached_record.metadata_json
@@ -584,24 +637,42 @@ async def process_user_query_stream(
             yield f"event: consequence_forensics\ndata: {json.dumps(cf_dump)}\n\n"
 
         # Record messages to DB
+        await set_pg_rls_context(db, str(current_user.id), current_user.role)
+        now_dt = datetime.now(timezone.utc)
+        now_ms = int(now_dt.timestamp() * 1000)
+        domain_val = request.ontology_domain or "SYSTEMS_INTELLIGENCE"
         asst_msg_id = str(uuid.uuid4())
         user_msg = Message(
             id=str(uuid.uuid4()),
             conversation_id=str(conv_id),
+            user_id=str(current_user.id),
+            thread_id=str(conv_id),
+            thread_title=conversation.title,
             role="user",
             content=request.query,
-            created_at=datetime.now(timezone.utc),
+            domain=domain_val,
+            timestamp_ms=now_ms,
+            created_at=now_dt,
+            updated_at=now_dt,
         )
         db.add(user_msg)
 
         asst_msg = Message(
             id=asst_msg_id,
             conversation_id=str(conv_id),
+            user_id=str(current_user.id),
+            thread_id=str(conv_id),
+            thread_title=conversation.title,
             role="assistant",
             content=answer,
             cognitive_thoughts=thoughts,
+            cognitive_process=thoughts or "",
             follow_up_questions=follow_ups,
-            created_at=datetime.now(timezone.utc),
+            composite_score=float(getattr(impact_matrix, "composite_score", 0.0) or 0.0),
+            domain=domain_val,
+            timestamp_ms=now_ms,
+            created_at=now_dt,
+            updated_at=now_dt,
         )
         db.add(asst_msg)
 

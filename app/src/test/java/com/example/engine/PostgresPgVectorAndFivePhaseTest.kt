@@ -20,10 +20,12 @@ class PostgresPgVectorAndFivePhaseTest {
 
         val sqlInsert = PostgresPgVectorEngine.generatePgVectorInsertQuery(entity)
         assertNotNull(sqlInsert)
-        assertTrue("SQL obsahuje vector přetypování", sqlInsert.contains("::vector"))
+        assertTrue("SQL cílí kanonickou tabulku public.rag_memory_64d", sqlInsert.contains("public.rag_memory_64d"))
+        assertTrue("SQL obsahuje vector(64) přetypování", sqlInsert.contains("::vector(64)"))
         assertTrue("SQL obsahuje ID ent_123", sqlInsert.contains("ent_123"))
 
         val searchQuery = PostgresPgVectorEngine.generateHnswSearchQuery(FloatArray(64) { 0.1f }, topK = 3)
+        assertTrue("HNSW dotaz cílí public.rag_memory_64d", searchQuery.contains("public.rag_memory_64d"))
         assertTrue("HNSW dotaz obsahuje op <=> pro kosinovou vzdálenost", searchQuery.contains("<=>"))
     }
 

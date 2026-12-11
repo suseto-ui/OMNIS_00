@@ -33,9 +33,9 @@ GRANT CREATE, USAGE ON SCHEMA public TO omnis_app_rw, omnis_sync_repl;
 SET search_path = public, ag_catalog;
 
 -- ==============================================================================
--- 2. 64D Vector RAG Memory & Embeddings (`rag_embeddings_64d`)
+-- 2. 64D Vector RAG Memory (`rag_memory_64d`)
 -- ==============================================================================
-CREATE TABLE IF NOT EXISTS public.rag_embeddings_64d (
+CREATE TABLE IF NOT EXISTS public.rag_memory_64d (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id VARCHAR(128) NOT NULL,
     thread_id VARCHAR(128) NOT NULL DEFAULT 'thread_main',
@@ -49,11 +49,11 @@ CREATE TABLE IF NOT EXISTS public.rag_embeddings_64d (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS ix_rag_embeddings_64d_user_thread
-    ON public.rag_embeddings_64d (user_id, thread_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS ix_rag_memory_64d_user_thread
+    ON public.rag_memory_64d (user_id, thread_id, created_at DESC);
 
-CREATE INDEX IF NOT EXISTS ix_rag_embeddings_64d_hnsw_cosine
-    ON public.rag_embeddings_64d USING hnsw (embedding vector_cosine_ops)
+CREATE INDEX IF NOT EXISTS ix_rag_memory_64d_hnsw_cosine
+    ON public.rag_memory_64d USING hnsw (embedding vector_cosine_ops)
     WITH (m = 16, ef_construction = 128);
 
 -- ==============================================================================
@@ -103,13 +103,13 @@ CREATE TABLE IF NOT EXISTS public.zk_audit_ledger (
     seq_id BIGSERIAL PRIMARY KEY,
     entry_id UUID NOT NULL UNIQUE DEFAULT gen_random_uuid(),
     user_id VARCHAR(128) NOT NULL,
-    query_hash CHAR(64) NOT NULL,
+    query_hash VARCHAR(64) NOT NULL,
     r_systemic NUMERIC(6,4) NOT NULL,
     tier VARCHAR(32) NOT NULL,
     nonce VARCHAR(64) NOT NULL,
     override_active BOOLEAN NOT NULL DEFAULT FALSE,
     prev_hash VARCHAR(64) NOT NULL DEFAULT 'GENESIS',
-    commitment_hash CHAR(64) NOT NULL UNIQUE,
+    commitment_hash VARCHAR(64) NOT NULL UNIQUE,
     payload_json JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -245,7 +245,30 @@ ON CONFLICT (source_code, target_code) DO NOTHING;
 -- 7. Grant Permissions to Least-Privilege Roles
 -- ==============================================================================
 GRANT USAGE, CREATE ON SCHEMA public TO omnis_app_rw, omnis_sync_repl;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.rag_embeddings_64d, public.causal_nodes, public.causal_edges, public.retraction_watch_blacklist TO omnis_app_rw;
+GRANT USAGE ON SCHEMA public TO omnis_audit_append;
+GRANT USAGE ON SCHEMA ag_catalog TO omnis_app_rw;
+GRANT SELECT ON ag_catalog.ag_graph, ag_catalog.ag_label TO omnis_app_rw;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA ag_catalog TO omnis_app_rw;
+
+DO $$
+DECLARE
+    v_graph_nsp TEXT;
+BEGIN
+    SELECT n.nspname
+      INTO v_graph_nsp
+      FROM ag_catalog.ag_graph g
+      JOIN pg_namespace n ON n.oid = g.namespace
+     WHERE g.name = 'omnis_causal_graph';
+
+    IF v_graph_nsp IS NOT NULL THEN
+        EXECUTE format('GRANT USAGE ON SCHEMA %I TO omnis_app_rw', v_graph_nsp);
+        EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %I TO omnis_app_rw', v_graph_nsp);
+        EXECUTE format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA %I TO omnis_app_rw', v_graph_nsp);
+    END IF;
+END
+$$;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.rag_memory_64d, public.causal_nodes, public.causal_edges, public.retraction_watch_blacklist TO omnis_app_rw;
 GRANT SELECT ON public.zk_audit_ledger TO omnis_app_rw;
 GRANT INSERT, SELECT ON public.zk_audit_ledger TO omnis_audit_append;
 GRANT USAGE, SELECT ON SEQUENCE public.zk_audit_ledger_seq_id_seq TO omnis_audit_append;
