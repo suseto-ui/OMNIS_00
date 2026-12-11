@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.llm_cascade import get_llm_cascade
+from backend.config import _is_missing_or_placeholder
 from backend.database import is_mock_session
 from backend.gemini_service import key_pool
 from backend.models import (
@@ -433,7 +434,7 @@ def _discover_env_vault_seeds() -> List[Tuple[str, str, str, int]]:
         val = ""
         for k in keys:
             cand = os.getenv(k, "").strip()
-            if cand and "replace-with" not in cand:
+            if cand and not _is_missing_or_placeholder(cand):
                 val = cand
                 break
         if val and val not in seen:

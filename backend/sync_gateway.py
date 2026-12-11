@@ -25,12 +25,36 @@ from backend.models import (
     OmnisSyncTelemetry,
     SyncOutboxReceipt,
 )
+from backend.schemas.base import (
+    SyncMemoryItem,
+    SyncMemoryRequest as SyncMemoryBatchRequest,
+    SyncMessageItem,
+    SyncMessagesRequest as SyncMessagesBatchRequest,
+    SyncTelemetryItem,
+    SyncTelemetryRequest as SyncTelemetryBatchRequest,
+)
 from backend.security import AuthenticatedCaller, verify_omnis_auth
 from backend.security.in_memory_store import fs_get_doc, fs_set_doc
 
 logger = logging.getLogger("omnis.sync_gateway")
 
 sync_router = APIRouter(tags=["Sync Gateway"])
+
+__all__ = [
+    "HealthResponse",
+    "SyncMemoryBatchRequest",
+    "SyncMemoryItem",
+    "SyncMessageItem",
+    "SyncMessagesBatchRequest",
+    "SyncOutboxBatchRequest",
+    "SyncOutboxBatchResponse",
+    "SyncOutboxItem",
+    "SyncResponse",
+    "SyncTelemetryBatchRequest",
+    "SyncTelemetryItem",
+    "sync_router",
+    "verify_gateway_auth",
+]
 
 
 # ==========================================================
@@ -54,78 +78,8 @@ async def verify_gateway_auth(
 
 
 # ==========================================================
-# Pydantic Schémata pro synchronizaci
+# Pydantic Schémata pro Outbox & Gateway Health (sdílená sync schémata v backend.schemas.base)
 # ==========================================================
-
-class SyncMessageItem(BaseModel):
-    id: int
-    idempotency_key: Optional[str] = None
-    role: str
-    content: str
-    cognitive_process: Optional[str] = ""
-    follow_up_questions: Optional[str] = ""
-    val_sys: float = 0.5
-    val_econ: float = 0.5
-    val_psych: float = 0.5
-    val_eco: float = 0.5
-    val_law: float = 0.5
-    val_sec: float = 0.5
-    val_phys: float = 0.5
-    val_soc: float = 0.5
-    composite_score: float = 0.5
-    domain: str = "SYSTEMS_INTELLIGENCE"
-    attached_image_path: Optional[str] = None
-    timestamp: int
-    defense_tier: str = "APPROVED"
-    defense_notes: Optional[str] = ""
-    thread_id: str = "thread_main"
-    thread_title: str = "Hlavní vlákno"
-    user_name: str = "operator"
-
-
-class SyncMessagesBatchRequest(BaseModel):
-    messages: List[SyncMessageItem] = Field(default_factory=list)
-    records: Optional[List[SyncMessageItem]] = None
-    client_version: Optional[str] = "4.5"
-
-
-class SyncMemoryItem(BaseModel):
-    id: int
-    idempotency_key: Optional[str] = None
-    content: Optional[str] = ""
-    title: Optional[str] = None
-    summary: Optional[str] = None
-    embedding_64: Optional[List[float]] = None
-    domain: str = "SYSTEMS_INTELLIGENCE"
-    val_sys: float = 0.5
-    val_econ: float = 0.5
-    val_psych: float = 0.5
-    val_eco: float = 0.5
-    val_law: float = 0.5
-    val_sec: float = 0.5
-    val_phys: float = 0.5
-    val_soc: float = 0.5
-    importance_score: float = 1.0
-    timestamp: int
-    user_name: str = "operator"
-
-
-class SyncMemoryBatchRequest(BaseModel):
-    fragments: List[SyncMemoryItem] = Field(default_factory=list)
-    client_version: Optional[str] = "4.5"
-
-
-class SyncTelemetryItem(BaseModel):
-    level: str
-    tag: str
-    message: str
-    metadata_json: Optional[str] = "{}"
-    timestamp: int
-
-
-class SyncTelemetryBatchRequest(BaseModel):
-    logs: List[SyncTelemetryItem] = Field(default_factory=list)
-    client_version: Optional[str] = "4.5"
 
 
 class SyncOutboxItem(BaseModel):
@@ -334,6 +288,15 @@ async def sync_outbox_batch(
                 timestamp=int(body.get("timestamp", item.created_at)),
                 defense_tier=str(body.get("defenseTier") if "defenseTier" in body else body.get("defense_tier", "APPROVED")),
                 defense_notes=str(body.get("defenseNotes") if "defenseNotes" in body else body.get("defense_notes", "")),
+                q_omnis_index=float(body.get("qOmnisIndex") if "qOmnisIndex" in body else body.get("q_omnis_index", 0.5)),
+                quality_tier=str(body.get("qualityTier") if "qualityTier" in body else body.get("quality_tier", "VERIFIED")),
+                confidence_score=float(body.get("confidenceScore") if "confidenceScore" in body else body.get("confidence_score", 0.5)),
+                reliability_status=str(body.get("reliabilityStatus") if "reliabilityStatus" in body else body.get("reliability_status", "HIGH")),
+                is_glitch_triggered=bool(body.get("isGlitchTriggered") if "isGlitchTriggered" in body else body.get("is_glitch_triggered", False)),
+                topological_diagnostic=str(body.get("topologicalDiagnostic") if "topologicalDiagnostic" in body else body.get("topological_diagnostic", "")),
+                audit_commitment_hash=body.get("auditCommitmentHash") if "auditCommitmentHash" in body else body.get("audit_commitment_hash"),
+                proof_of_necessity=str(body.get("proofOfNecessity") if "proofOfNecessity" in body else body.get("proof_of_necessity", "")),
+                suggested_clarifications=str(body.get("suggestedClarifications") if "suggestedClarifications" in body else body.get("suggested_clarifications", "")),
                 is_synced_to_postgres=True,
                 thread_id=str(body.get("threadId") if "threadId" in body else body.get("thread_id", item.session_id)),
                 thread_title=str(body.get("threadTitle") if "threadTitle" in body else body.get("thread_title", "Hlavní vlákno")),
@@ -404,6 +367,15 @@ async def sync_messages_batch(
                 timestamp=item.timestamp,
                 defense_tier=item.defense_tier,
                 defense_notes=item.defense_notes or "",
+                q_omnis_index=item.q_omnis_index,
+                quality_tier=item.quality_tier,
+                confidence_score=item.confidence_score,
+                reliability_status=item.reliability_status,
+                is_glitch_triggered=item.is_glitch_triggered,
+                topological_diagnostic=item.topological_diagnostic or "",
+                audit_commitment_hash=item.audit_commitment_hash,
+                proof_of_necessity=item.proof_of_necessity or "",
+                suggested_clarifications=item.suggested_clarifications or "",
                 is_synced_to_postgres=True,
                 thread_id=item.thread_id,
                 thread_title=item.thread_title,

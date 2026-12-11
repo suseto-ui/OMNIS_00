@@ -62,10 +62,19 @@ class OmnisRepository(
     }
 
     private fun toOutboxEntity(record: OmnisRecord, entityId: Long): OmnisSyncOutboxEntity {
+        val key = OmnisSyncOutboxEntity.deterministicKey(
+            entityType = "OMNIS_MESSAGE",
+            sessionId = record.threadId,
+            timestamp = record.timestamp,
+            content = record.content
+        )
         val payload = JSONObject().apply {
             put("id", entityId)
+            put("idempotency_key", key)
             put("role", record.role)
             put("content", record.content)
+            put("cognitive_process", record.cognitiveProcess)
+            put("follow_up_questions", record.followUpQuestions)
             put("domain", record.domain)
             put("val_sys", record.valSys)
             put("val_econ", record.valEcon)
@@ -75,17 +84,24 @@ class OmnisRepository(
             put("val_sec", record.valSec)
             put("val_phys", record.valPhys)
             put("val_soc", record.valSoc)
+            put("composite_score", record.compositeScore)
+            put("defense_tier", record.defenseTier)
+            put("defense_notes", record.defenseNotes)
+            put("q_omnis_index", record.qOmnisIndex)
+            put("quality_tier", record.qualityTier)
+            put("confidence_score", record.confidenceScore)
+            put("reliability_status", record.reliabilityStatus)
+            put("is_glitch_triggered", record.isGlitchTriggered)
+            record.topologicalDiagnostic?.let { put("topological_diagnostic", it) }
+            record.effectiveCommitmentHash?.let { put("audit_commitment_hash", it) }
+            record.proofOfNecessity?.let { put("proof_of_necessity", it) }
+            put("suggested_clarifications", record.suggestedClarifications)
+            record.attachedImagePath?.let { put("attached_image_path", it) }
             put("timestamp", record.timestamp)
             put("thread_id", record.threadId)
             put("thread_title", record.threadTitle)
-            record.effectiveCommitmentHash?.let { put("audit_commitment_hash", it) }
+            put("user_name", record.userName)
         }
-        val key = OmnisSyncOutboxEntity.deterministicKey(
-            entityType = "OMNIS_MESSAGE",
-            sessionId = record.threadId,
-            timestamp = record.timestamp,
-            content = record.content
-        )
         return OmnisSyncOutboxEntity(
             idempotencyKey = key,
             entityType = "OMNIS_MESSAGE",

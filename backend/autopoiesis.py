@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.auth_router import get_current_user
-from backend.database import get_db
+from backend.database import get_db, set_pg_rls_context
 from backend.models import Conversation, Message, ImpactMatrixMetric, User
 from backend.schemas import AutopoieticFeedbackRequest, AutopoieticFeedbackResponse
 from backend.memory import background_record_vector_memory
@@ -38,6 +38,7 @@ async def submit_feedback(
     adaptation_delta = (payload.user_rating - 3) * 0.05
 
     try:
+        await set_pg_rls_context(db, str(current_user.id), current_user.role)
         message = await db.get(Message, payload.message_id)
         if message:
             conv = await db.get(Conversation, message.conversation_id)

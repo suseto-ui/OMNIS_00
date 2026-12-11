@@ -11,6 +11,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.OmnisRecord
 import com.example.ui.OmnisNavigationState
 import com.example.ui.OmnisViewModel
+import com.example.ui.localization.AppLanguage
+import com.example.ui.localization.AppLocaleManager
+import com.example.ui.localization.OmnisStrings
 import com.example.ui.theme.OmnisBgDark
 import kotlinx.coroutines.launch
 
@@ -50,10 +53,13 @@ fun AdminNavigationLayout(
     val allUserNames by viewModel.allUserNames.collectAsStateWithLifecycle()
     val adminSelectedUserFilter by viewModel.adminSelectedUserFilter.collectAsStateWithLifecycle()
     val telemetryLogs by viewModel.telemetry.collectAsStateWithLifecycle()
+    val isCloudOnline by viewModel.isCloudRunOnline.collectAsStateWithLifecycle()
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
+    val isEnglish = currentLang == AppLanguage.EN
     var showSmartHelp by remember { mutableStateOf(false) }
 
     if (showSmartHelp) {
@@ -77,7 +83,7 @@ fun AdminNavigationLayout(
                 lastBackPressTimestamp = now
                 android.widget.Toast.makeText(
                     context,
-                    "Stiskněte Zpět ještě jednou pro ukončení O.M.N.I.S.",
+                    OmnisStrings.doubleBackExitPrompt(currentLang),
                     android.widget.Toast.LENGTH_SHORT
                 ).show()
             }
@@ -120,8 +126,16 @@ fun AdminNavigationLayout(
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { navState.setShowDeleteConfirm(false) },
-            title = { Text("Potvrdit smazání databáze") },
-            text = { Text("Opravdu chcete vymazat celou databázi a historii paměti O.M.N.I.S.? Tato akce je nevratná.") },
+            title = { Text(if (isEnglish) "Confirm database purge" else "Potvrdit smazání databáze") },
+            text = {
+                Text(
+                    if (isEnglish) {
+                        "Are you sure you want to clear the entire local O.M.N.I.S. database and memory history? This action is irreversible."
+                    } else {
+                        "Opravdu chcete vymazat celou databázi a historii paměti O.M.N.I.S.? Tato akce je nevratná."
+                    }
+                )
+            },
             confirmButton = {
                 Button(
                     onClick = {
@@ -129,10 +143,12 @@ fun AdminNavigationLayout(
                         navState.setShowDeleteConfirm(false)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color.Red)
-                ) { Text("Smazat Vše", color = Color.White) }
+                ) { Text(if (isEnglish) "Delete All" else "Smazat Vše", color = Color.White) }
             },
             dismissButton = {
-                TextButton(onClick = { navState.setShowDeleteConfirm(false) }) { Text("Zrušit") }
+                TextButton(onClick = { navState.setShowDeleteConfirm(false) }) {
+                    Text(OmnisStrings.drawerCancel(currentLang))
+                }
             }
         )
     }
@@ -216,6 +232,8 @@ fun AdminNavigationLayout(
                         )
                     },
                     onHelpClick = { showSmartHelp = true },
+                    isCloudOnline = isCloudOnline,
+                    onLogoutClick = { viewModel.logout() },
                     onTabSelected = { viewModel.setTab(it) }
                 )
             },
@@ -224,6 +242,7 @@ fun AdminNavigationLayout(
                     com.example.ui.OmnisBottomNavigationBar(
                         activeTab = activeTab,
                         userRole = com.example.auth.UserRole.ADMIN_OPERATOR,
+                        userExperienceMode = userExperienceMode,
                         onTabSelected = { viewModel.setTab(it) }
                     )
                 }

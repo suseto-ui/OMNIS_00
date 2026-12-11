@@ -18,7 +18,10 @@ data class OmnisGoal(
     val tasksJson: String, // Serializovaný seznam OmnisTask
     val timestamp: Long = System.currentTimeMillis(),
     val deadline: Long? = null
-)
+) {
+    /** Převod lokálního Room progresu (0.0–1.0) na procentuální škálu PostgreSQL `goal_records` (0.0–100.0). */
+    fun normalizedProgressPercent(): Float = progress.coerceIn(0f, 1f) * 100f
+}
 
 @Serializable
 data class OmnisTask(

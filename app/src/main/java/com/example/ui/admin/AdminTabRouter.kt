@@ -16,8 +16,11 @@ import com.example.TestSemanticChatView
 import com.example.action.ActionExecutionResult
 import com.example.auth.UserRole
 import com.example.data.OmnisRecord
+import com.example.mapOmnisRecordsToSemanticRecords
 import com.example.ui.*
 import com.example.ui.chat.ChatView
+import com.example.ui.localization.AppLanguage
+import com.example.ui.localization.AppLocaleManager
 import com.example.ui.theme.OmnisBgDark
 import com.example.ui.theme.OmnisBorderDark
 import com.example.ui.theme.OmnisCyan
@@ -176,14 +179,39 @@ fun AdminTabRouter(
                 com.example.ui.guide.MethodologyView(userRole = UserRole.ADMIN_OPERATOR)
             }
             OmnisTab.TEST_SEMANTIC -> {
+                val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
+                val isEnglish = currentLang == AppLanguage.EN
+                val weightOverrides = remember { mutableStateMapOf<Pair<Long, String>, Float>() }
+                val semanticRecords = remember(records, weightOverrides.toMap(), isEnglish) {
+                    mapOmnisRecordsToSemanticRecords(records, weightOverrides, isEnglish)
+                }
                 TestSemanticChatView(
-                    records = emptyList(),
+                    records = semanticRecords,
                     isLoading = isLoading,
                     inputQuery = inputQuery,
                     onQueryChange = viewModel::onQueryChange,
                     onSend = { viewModel.sendQuery() },
-                    onWeightChange = { _, _, _, _ -> },
-                    onReSynthesize = { _, _ -> }
+                    onWeightChange = { recId, _, word, value ->
+                        weightOverrides[recId to word] = value
+                        when (word.uppercase()) {
+                            "SYS" -> viewModel.setSimSys(value)
+                            "ECON" -> viewModel.setSimEcon(value)
+                            "PSYCH" -> viewModel.setSimPsych(value)
+                            "ECO" -> viewModel.setSimEco(value)
+                            "LAW" -> viewModel.setSimLaw(value)
+                            "SEC" -> viewModel.setSimSec(value)
+                            "PHYS" -> viewModel.setSimPhys(value)
+                            "SOC" -> viewModel.setSimSoc(value)
+                        }
+                    },
+                    onReSynthesize = { recId, domain ->
+                        val prompt = if (isEnglish) {
+                            "Re-synthesize semantic context (domain=$domain, recordId=$recId) with updated 8D weights."
+                        } else {
+                            "Re-syntéza sémantického kontextu (doména=$domain, recordId=$recId) s upravenými 8D vahami."
+                        }
+                        viewModel.sendQuery(prompt)
+                    }
                 )
             }
             OmnisTab.DEV_PROMPT_LAB -> {
@@ -211,7 +239,7 @@ fun AdminTabRouter(
                 val artifacts by viewModel.artifacts.collectAsStateWithLifecycle()
                 val isEcoMode by viewModel.isEcoMode.collectAsStateWithLifecycle()
                 com.example.ui.cockpit.OmnisCockpitView(
-                    latestRecord = records.firstOrNull { it.role == "assistant" },
+                    latestRecord = records.lastOrNull { it.role == "assistant" },
                     activeGoals = goals.filter { it.status == "ACTIVE" },
                     recentArtifacts = artifacts,
                     onTabSwitch = viewModel::setTab,
@@ -297,6 +325,8 @@ fun AdminTabRouter(
             }
             OmnisTab.NEXUS -> {
                 val activeAgentIds by viewModel.activeNexusAgents.collectAsStateWithLifecycle()
+                val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
+                val isEnglish = currentLang == AppLanguage.EN
                 var nexusMode by remember { mutableIntStateOf(0) }
 
                 Column(modifier = Modifier.fillMaxSize()) {
@@ -308,13 +338,25 @@ fun AdminTabRouter(
                         Tab(
                             selected = nexusMode == 0,
                             onClick = { nexusMode = 0 },
-                            text = { Text("Topologie Sítě", fontWeight = FontWeight.Bold, fontSize = 12.sp) },
+                            text = {
+                                Text(
+                                    text = if (isEnglish) "Network Topology" else "Topologie Sítě",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                            },
                             icon = { Icon(Icons.Default.Hub, contentDescription = null, modifier = Modifier.size(16.dp)) }
                         )
                         Tab(
                             selected = nexusMode == 1,
                             onClick = { nexusMode = 1 },
-                            text = { Text("Agentní Dialog", fontWeight = FontWeight.Bold, fontSize = 12.sp) },
+                            text = {
+                                Text(
+                                    text = if (isEnglish) "Agent Dialogue" else "Agentní Dialog",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                            },
                             icon = { Icon(Icons.Default.Group, contentDescription = null, modifier = Modifier.size(16.dp)) }
                         )
                     }
@@ -337,6 +379,8 @@ fun AdminTabRouter(
                 }
             }
             OmnisTab.MEMORY -> {
+                val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
+                val isEnglish = currentLang == AppLanguage.EN
                 MemoryView(
                     records = records,
                     onItemClick = { record ->
@@ -345,7 +389,12 @@ fun AdminTabRouter(
                     fragments = fragments,
                     onInjectContext = { frag ->
                         viewModel.setTab(OmnisTab.CHAT)
-                        viewModel.sendQuery("Injektovat sémantický kontext paměti [${frag.title}]: ${frag.summary}")
+                        val prefix = if (isEnglish) {
+                            "Inject semantic memory context [${frag.title}]: ${frag.summary}"
+                        } else {
+                            "Injektovat sémantický kontext paměti [${frag.title}]: ${frag.summary}"
+                        }
+                        viewModel.sendQuery(prefix)
                     }
                 )
             }
@@ -429,10 +478,16 @@ fun AdminTabRouter(
             }
             OmnisTab.SETTINGS -> {
                 val userExperienceMode by viewModel.userExperienceMode.collectAsStateWithLifecycle()
+                val goals by viewModel.goals.collectAsStateWithLifecycle()
+                val artifacts by viewModel.artifacts.collectAsStateWithLifecycle()
                 com.example.ui.settings.SettingsView(
                     userExperienceMode = userExperienceMode,
                     onExperienceModeChange = viewModel::setUserExperienceMode,
-                    onSpeak = onSpeak
+                    onSpeak = onSpeak,
+                    records = records,
+                    fragments = fragments,
+                    goals = goals,
+                    artifacts = artifacts
                 )
             }
             OmnisTab.PROFILE -> {

@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.admin_router import get_current_admin
 from backend.auth_router import get_current_user
 import backend.database as db_module
-from backend.database import get_db
+from backend.database import get_db, project_embedding_to_64d
 from backend.models import VectorMemory, User
 from backend.schemas import OmnisEntityIngestion
 from backend.memory import background_record_vector_memory
@@ -83,9 +83,11 @@ async def _async_index_document_chunks(
             try:
                 formatted_chunk = f"[{title} | Chunk {idx+1}/{len(chunks)} | {domain}]: {chunk}"
                 embedding = await cognitive_service.generate_embedding(formatted_chunk)
+                embedding_64 = project_embedding_to_64d(embedding)
                 memory_entry = VectorMemory(
                     content=formatted_chunk,
                     embedding=embedding,
+                    embedding_64=embedding_64,
                     memory_type="document_chunk",
                     metadata_json={
                         "document_id": document_id,
@@ -236,6 +238,7 @@ async def get_epistemic_stats(
             "total_memories": total_count,
             "memory_types": types_map,
             "vector_dimension": 768,
+            "hnsw_vector_dimension": 64,
             "indexing_engine": "pgvector (HNSW + GIN tsvector)",
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
@@ -246,6 +249,7 @@ async def get_epistemic_stats(
             "total_memories": 0,
             "memory_types": {"semantic": 0, "document_chunk": 0},
             "vector_dimension": 768,
+            "hnsw_vector_dimension": 64,
             "indexing_engine": "pgvector (HNSW + GIN tsvector)",
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }

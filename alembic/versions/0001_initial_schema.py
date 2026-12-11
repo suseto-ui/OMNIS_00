@@ -26,6 +26,14 @@ def _embedding_64_type(dialect_name: str) -> sa.types.TypeEngine:
     return sa.JSON()
 
 
+def _pg_uuid_type(dialect_name: str) -> sa.types.TypeEngine:
+    if dialect_name == "postgresql":
+        from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+
+        return PG_UUID(as_uuid=False)
+    return sa.String(length=36)
+
+
 def _ensure_index(inspector: sa.Inspector, table_name: str, index_name: str, columns: list[str], unique: bool = False) -> None:
     existing = {idx["name"] for idx in inspector.get_indexes(table_name)}
     if index_name not in existing:
@@ -38,11 +46,16 @@ def upgrade() -> None:
     inspector = sa.inspect(bind)
     existing_tables = set(inspector.get_table_names())
     vec_64_type = _embedding_64_type(dialect_name)
+    pg_uuid_type = _pg_uuid_type(dialect_name)
 
     if dialect_name == "postgresql":
-        op.execute(sa.text("CREATE EXTENSION IF NOT EXISTS vector"))
-        op.execute(sa.text("CREATE EXTENSION IF NOT EXISTS age"))
-        op.execute(sa.text("CREATE EXTENSION IF NOT EXISTS pgcrypto"))
+        ext_rows = bind.execute(
+            sa.text("SELECT extname FROM pg_extension WHERE extname IN ('vector', 'age', 'pgcrypto')")
+        ).fetchall()
+        installed_exts = {row[0] for row in ext_rows}
+        for ext_name in ("vector", "age", "pgcrypto"):
+            if ext_name not in installed_exts:
+                op.execute(sa.text(f"CREATE EXTENSION IF NOT EXISTS {ext_name}"))
 
     if "users" not in existing_tables:
         op.create_table(
@@ -74,7 +87,7 @@ def upgrade() -> None:
             sa.Column("id", sa.String(), primary_key=True),
             sa.Column("user_id", sa.String(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True),
             sa.Column("avatar_url", sa.String(length=500), nullable=True),
-            sa.Column("birth_date", sa.DateTime(), nullable=True),
+            sa.Column("birth_date", sa.DateTime(timezone=True), nullable=True),
             sa.Column("preferences_json", sa.JSON(), nullable=True),
             sa.Column("bio", sa.Text(), nullable=True),
             sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
@@ -95,21 +108,35 @@ def upgrade() -> None:
     if "messages" not in existing_tables:
         op.create_table(
             "messages",
-            sa.Column("id", sa.String(), primary_key=True),
-            sa.Column("conversation_id", sa.String(), sa.ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False),
-            sa.Column("role", sa.String(length=20), nullable=False),
+            sa.Column("id", pg_uuid_type, primary_key=True),
+            sa.Column("conversation_id", sa.String(), sa.ForeignKey("conversations.id", ondelete="CASCADE"), nullable=True),
+            sa.Column("user_id", sa.String(length=128), nullable=False, server_default="operator"),
+            sa.Column("thread_id", sa.String(length=128), nullable=False, server_default="thread_main"),
+            sa.Column("thread_title", sa.String(length=255), nullable=False, server_default="Hlavni vlakno"),
+            sa.Column("role", sa.String(length=32), nullable=False),
             sa.Column("content", sa.Text(), nullable=False),
             sa.Column("cognitive_thoughts", sa.Text(), nullable=True),
+            sa.Column("cognitive_process", sa.Text(), nullable=False, server_default=""),
             sa.Column("follow_up_questions", sa.JSON(), nullable=True),
+            sa.Column("composite_score", sa.Float(), nullable=False, server_default="0.5"),
+            sa.Column("defense_tier", sa.String(length=32), nullable=False, server_default="APPROVED"),
+            sa.Column("domain", sa.String(length=64), nullable=False, server_default="SYSTEMS_INTELLIGENCE"),
+            sa.Column("audit_commitment_hash", sa.String(length=128), nullable=True),
+            sa.Column("idempotency_key", sa.String(length=128), nullable=True, unique=True),
+            sa.Column("timestamp_ms", sa.BigInteger(), nullable=False, server_default="0"),
             sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+            sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         )
+        op.create_index("ix_messages_conversation_id", "messages", ["conversation_id"], unique=False)
+        op.create_index("ix_messages_user_id", "messages", ["user_id"], unique=False)
+        op.create_index("ix_messages_thread_id", "messages", ["thread_id"], unique=False)
 
     if "impact_matrix_metrics" not in existing_tables:
         op.create_table(
             "impact_matrix_metrics",
             sa.Column("id", sa.String(), primary_key=True),
-            sa.Column("message_id", sa.Uuid(), sa.ForeignKey("messages.id"), nullable=False),
-            sa.Column("conversation_id", sa.String(), sa.ForeignKey("conversations.id"), nullable=False),
+            sa.Column("message_id", pg_uuid_type, sa.ForeignKey("messages.id", ondelete="CASCADE"), nullable=False),
+            sa.Column("conversation_id", sa.String(), sa.ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False),
             sa.Column("sys", sa.Float(), nullable=True),
             sa.Column("econ", sa.Float(), nullable=True),
             sa.Column("psych", sa.Float(), nullable=True),
@@ -126,7 +153,7 @@ def upgrade() -> None:
         op.create_table(
             "vector_memories",
             sa.Column("id", sa.String(), primary_key=True),
-            sa.Column("conversation_id", sa.String(), sa.ForeignKey("conversations.id"), nullable=True),
+            sa.Column("conversation_id", sa.String(), sa.ForeignKey("conversations.id", ondelete="CASCADE"), nullable=True),
             sa.Column("content", sa.Text(), nullable=False),
             sa.Column("embedding", sa.JSON(), nullable=True),
             sa.Column("embedding_64", vec_64_type, nullable=True),
@@ -159,7 +186,7 @@ def upgrade() -> None:
         op.create_table(
             "impact_matrices",
             sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
-            sa.Column("synthesis_id", sa.Integer(), sa.ForeignKey("omnis_syntheses.id"), nullable=True),
+            sa.Column("synthesis_id", sa.Integer(), sa.ForeignKey("omnis_syntheses.id", ondelete="CASCADE"), nullable=True),
             sa.Column("sys", sa.Float(), nullable=True),
             sa.Column("econ", sa.Float(), nullable=True),
             sa.Column("psych", sa.Float(), nullable=True),
@@ -176,7 +203,7 @@ def upgrade() -> None:
         op.create_table(
             "risk_forensics",
             sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
-            sa.Column("synthesis_id", sa.Integer(), sa.ForeignKey("omnis_syntheses.id"), nullable=True),
+            sa.Column("synthesis_id", sa.Integer(), sa.ForeignKey("omnis_syntheses.id", ondelete="CASCADE"), nullable=True),
             sa.Column("risk_index", sa.Float(), nullable=True),
             sa.Column("risk_level", sa.String(length=20), nullable=True),
             sa.Column("horizon", sa.String(length=50), nullable=True),
@@ -206,6 +233,15 @@ def upgrade() -> None:
             sa.Column("timestamp", sa.BigInteger(), nullable=False),
             sa.Column("defense_tier", sa.String(length=50), nullable=True),
             sa.Column("defense_notes", sa.Text(), nullable=True),
+            sa.Column("q_omnis_index", sa.Float(), nullable=True),
+            sa.Column("quality_tier", sa.String(length=32), nullable=True),
+            sa.Column("confidence_score", sa.Float(), nullable=True),
+            sa.Column("reliability_status", sa.String(length=64), nullable=True),
+            sa.Column("is_glitch_triggered", sa.Boolean(), nullable=True),
+            sa.Column("topological_diagnostic", sa.Text(), nullable=True),
+            sa.Column("audit_commitment_hash", sa.String(length=128), nullable=True),
+            sa.Column("proof_of_necessity", sa.Text(), nullable=True),
+            sa.Column("suggested_clarifications", sa.Text(), nullable=True),
             sa.Column("is_synced_to_postgres", sa.Boolean(), nullable=True),
             sa.Column("thread_id", sa.String(length=100), nullable=True),
             sa.Column("thread_title", sa.String(length=255), nullable=True),
@@ -303,7 +339,7 @@ def upgrade() -> None:
     if "rag_memory_64d" not in existing_tables:
         op.create_table(
             "rag_memory_64d",
-            sa.Column("id", sa.String(length=36), primary_key=True),
+            sa.Column("id", pg_uuid_type, primary_key=True),
             sa.Column("user_id", sa.String(length=128), nullable=False),
             sa.Column("thread_id", sa.String(length=128), nullable=False),
             sa.Column("domain", sa.String(length=64), nullable=False),
@@ -322,7 +358,7 @@ def upgrade() -> None:
     if "tensor_states_8d" not in existing_tables:
         op.create_table(
             "tensor_states_8d",
-            sa.Column("id", sa.String(length=36), primary_key=True),
+            sa.Column("id", pg_uuid_type, primary_key=True),
             sa.Column("user_id", sa.String(length=128), nullable=False),
             sa.Column("session_id", sa.String(length=128), nullable=False),
             sa.Column("val_sys", sa.Float(), nullable=False),
@@ -350,7 +386,7 @@ def upgrade() -> None:
     if "goals" not in existing_tables:
         op.create_table(
             "goals",
-            sa.Column("id", sa.String(length=36), primary_key=True),
+            sa.Column("id", pg_uuid_type, primary_key=True),
             sa.Column("user_id", sa.String(length=128), nullable=False),
             sa.Column("title", sa.String(length=500), nullable=False),
             sa.Column("description", sa.Text(), nullable=False),
@@ -369,7 +405,7 @@ def upgrade() -> None:
     if "rag_fragments" not in existing_tables:
         op.create_table(
             "rag_fragments",
-            sa.Column("id", sa.String(length=36), primary_key=True),
+            sa.Column("id", pg_uuid_type, primary_key=True),
             sa.Column("user_id", sa.String(length=128), nullable=False),
             sa.Column("thread_id", sa.String(length=128), nullable=False),
             sa.Column("domain", sa.String(length=64), nullable=False),
@@ -389,7 +425,7 @@ def upgrade() -> None:
         op.create_table(
             "zk_audit_ledger",
             sa.Column("seq_id", sa.BigInteger().with_variant(sa.Integer(), "sqlite"), primary_key=True, autoincrement=True),
-            sa.Column("entry_id", sa.String(length=36), nullable=False, unique=True),
+            sa.Column("entry_id", pg_uuid_type, nullable=False, unique=True),
             sa.Column("user_id", sa.String(length=128), nullable=False),
             sa.Column("query_hash", sa.String(length=64), nullable=False),
             sa.Column("r_systemic", sa.Float(), nullable=False),

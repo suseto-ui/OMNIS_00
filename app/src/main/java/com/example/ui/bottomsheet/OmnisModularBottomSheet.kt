@@ -4,16 +4,12 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -26,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -34,22 +29,30 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.OmnisRecord
 import com.example.monitoring.TensorMonitorService
 import com.example.ui.PdfExportEngine
+import com.example.ui.localization.AppLanguage
+import com.example.ui.localization.AppLocaleManager
 import com.example.ui.theme.*
+import java.util.Locale
 
-enum class OmnisBottomSheetTab(val label: String, val badge: String) {
-    LEGAL_HUD("AI & Zákony HUD", "EU"),
-    SYSTEM_INTELLIGENCE("Doporučené kroky", "AI"),
-    CONTRACT_OCR("Analýza smluv / OCR", "OZ"),
-    PDF_PROTOCOL("8D PDF Protokol", "8D")
+enum class OmnisBottomSheetTab(val label: String, val badge: String, val labelEn: String = label) {
+    LEGAL_HUD("AI & Zákony HUD", "EU", "AI & Law HUD"),
+    SYSTEM_INTELLIGENCE("Doporučené kroky", "AI", "Action Plans"),
+    CONTRACT_OCR("Analýza smluv / OCR", "OZ", "Contract / OCR"),
+    PDF_PROTOCOL("8D PDF Protokol", "8D", "8D PDF Protocol");
+
+    fun localizedLabel(isEnglish: Boolean): String = if (isEnglish) labelEn else label
 }
 
-enum class SheetHeightLevel(val fraction: Float, val label: String) {
-    COMPACT(0.42f, "Kompakt (42%)"),
-    EXPANDED(0.72f, "Střední (72%)"),
-    FULL(0.95f, "Plná výška (95%)")
+enum class SheetHeightLevel(val fraction: Float, val label: String, val labelEn: String = label) {
+    COMPACT(0.42f, "Kompakt (42%)", "Compact (42%)"),
+    EXPANDED(0.72f, "Střední (72%)", "Medium (72%)"),
+    FULL(0.95f, "Plná výška (95%)", "Full Height (95%)");
+
+    fun localizedLabel(isEnglish: Boolean): String = if (isEnglish) labelEn else label
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -63,9 +66,8 @@ fun OmnisModularBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedTab by remember { mutableStateOf(OmnisBottomSheetTab.LEGAL_HUD) }
     var heightLevel by remember { mutableStateOf(SheetHeightLevel.EXPANDED) }
-    val configuration = LocalConfiguration.current
-    val screenHeight = configuration.screenHeightDp.dp
-    val sheetHeight = screenHeight * heightLevel.fraction
+    val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
+    val isEnglish = currentLang == AppLanguage.EN
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -80,27 +82,29 @@ fun OmnisModularBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 600.dp)
-                .height(sheetHeight)
+                .fillMaxHeight(heightLevel.fraction)
+                .navigationBarsPadding()
                 .background(
                     Brush.verticalGradient(
                         listOf(OmnisPanelDark, OmnisBgDark)
                     )
                 )
                 .border(
-                    BorderStroke(1.dp, Brush.horizontalGradient(listOf(OmnisCyan.copy(alpha = 0.5f), OmnisViolet.copy(alpha = 0.5f)))),
+                    BorderStroke(
+                        1.dp,
+                        Brush.horizontalGradient(listOf(OmnisCyan.copy(alpha = 0.5f), OmnisViolet.copy(alpha = 0.5f)))
+                    ),
                     RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
                 ),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Horní ovládací lišta: rukojeť, škálování a zavření
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Přepínač velikosti výšky
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -114,7 +118,7 @@ fun OmnisModularBottomSheet(
                             }
                         },
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(48.dp)
                             .testTag("toggle_sheet_height_button")
                     ) {
                         Icon(
@@ -123,13 +127,13 @@ fun OmnisModularBottomSheet(
                                 SheetHeightLevel.EXPANDED -> Icons.Default.OpenInFull
                                 SheetHeightLevel.FULL -> Icons.Default.CloseFullscreen
                             },
-                            contentDescription = "Změnit výšku lišty",
+                            contentDescription = if (isEnglish) "Toggle sheet height" else "Změnit výšku lišty",
                             tint = OmnisCyan,
                             modifier = Modifier.size(18.dp)
                         )
                     }
                     Text(
-                        text = heightLevel.label,
+                        text = heightLevel.localizedLabel(isEnglish),
                         color = OmnisCyan,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -137,7 +141,6 @@ fun OmnisModularBottomSheet(
                     )
                 }
 
-                // Centrální drag rukojeť
                 Box(
                     modifier = Modifier
                         .width(44.dp)
@@ -146,23 +149,21 @@ fun OmnisModularBottomSheet(
                         .background(OmnisTextMuted.copy(alpha = 0.5f))
                 )
 
-                // Tlačítko zavření
                 IconButton(
                     onClick = onDismiss,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(48.dp)
                         .testTag("close_sheet_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Zavřít panel",
+                        contentDescription = if (isEnglish) "Close panel" else "Zavřít panel",
                         tint = OmnisTextMuted,
                         modifier = Modifier.size(18.dp)
                     )
                 }
             }
 
-            // Horizontální záložky
             val scrollState = rememberScrollState()
             Row(
                 modifier = Modifier
@@ -182,11 +183,11 @@ fun OmnisModularBottomSheet(
                             if (isSelected) OmnisCyan else OmnisBorderDark
                         ),
                         modifier = Modifier
-                            .height(38.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("tab_${tab.name.lowercase()}")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
@@ -204,7 +205,7 @@ fun OmnisModularBottomSheet(
                                 )
                             }
                             Text(
-                                text = tab.label,
+                                text = tab.localizedLabel(isEnglish),
                                 color = if (isSelected) Color.White else OmnisTextMuted,
                                 fontSize = 11.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
@@ -221,20 +222,26 @@ fun OmnisModularBottomSheet(
                 modifier = Modifier.padding(vertical = 4.dp)
             )
 
-            // Tělo vybrané záložky
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 14.dp, vertical = 6.dp)
             ) {
                 when (selectedTab) {
-                    OmnisBottomSheetTab.LEGAL_HUD -> LegalHudModule(onInjectToChat = onInjectToChat)
-                    OmnisBottomSheetTab.SYSTEM_INTELLIGENCE -> SystemIntelligenceModule(
-                        onInjectToChat = onInjectToChat,
-                        latestRecords = latestRecords
+                    OmnisBottomSheetTab.LEGAL_HUD -> LegalHudModule(
+                        isEnglish = isEnglish,
+                        onInjectToChat = onInjectToChat
                     )
-                    OmnisBottomSheetTab.CONTRACT_OCR -> ContractOcrModule(onInjectToChat = onInjectToChat)
+                    OmnisBottomSheetTab.SYSTEM_INTELLIGENCE -> SystemIntelligenceModule(
+                        isEnglish = isEnglish,
+                        onInjectToChat = onInjectToChat
+                    )
+                    OmnisBottomSheetTab.CONTRACT_OCR -> ContractOcrModule(
+                        isEnglish = isEnglish,
+                        onInjectToChat = onInjectToChat
+                    )
                     OmnisBottomSheetTab.PDF_PROTOCOL -> PdfProtocolModule(
+                        isEnglish = isEnglish,
                         onInjectToChat = onInjectToChat,
                         latestRecords = latestRecords
                     )
@@ -244,11 +251,11 @@ fun OmnisModularBottomSheet(
     }
 }
 
-/**
- * 1. Modul: Interaktivní "AI & Zákony" HUD
- */
 @Composable
-private fun LegalHudModule(onInjectToChat: (String) -> Unit) {
+private fun LegalHudModule(
+    isEnglish: Boolean,
+    onInjectToChat: (String) -> Unit
+) {
     val tension = TensorMonitorService.cognitiveTension
     val scroll = rememberScrollState()
 
@@ -256,10 +263,9 @@ private fun LegalHudModule(onInjectToChat: (String) -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(scroll)
-            .padding(bottom = 16.dp),
+            .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Stavový banner
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = OmnisPanelDark,
@@ -271,9 +277,14 @@ private fun LegalHudModule(onInjectToChat: (String) -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = OmnisEmerald, modifier = Modifier.size(18.dp))
+                    Icon(
+                        imageVector = Icons.Default.VerifiedUser,
+                        contentDescription = null,
+                        tint = OmnisEmerald,
+                        modifier = Modifier.size(18.dp)
+                    )
                     Text(
-                        text = "AKTIVNÍ PRÁVNÍ OCHRANA & AI DOHLED",
+                        text = if (isEnglish) "ACTIVE LEGAL GUARD & AI OVERSIGHT" else "AKTIVNÍ PRÁVNÍ OCHRANA & AI DOHLED",
                         color = OmnisEmerald,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
@@ -281,7 +292,11 @@ private fun LegalHudModule(onInjectToChat: (String) -> Unit) {
                     )
                 }
                 Text(
-                    text = "Architektura O.M.N.I.S. zaručuje soulad s evropskými a českými předpisy v reálném čase. Každý generovaný výstup prochází kauzálním dohledem.",
+                    text = if (isEnglish) {
+                        "O.M.N.I.S. enforces real-time European & Czech regulatory compliance. Every generated output undergoes causal oversight."
+                    } else {
+                        "Architektura O.M.N.I.S. zaručuje soulad s evropskými a českými předpisy v reálném čase. Každý generovaný výstup prochází kauzálním dohledem."
+                    },
                     color = OmnisTextLight,
                     fontSize = 11.sp,
                     lineHeight = 15.sp
@@ -289,19 +304,18 @@ private fun LegalHudModule(onInjectToChat: (String) -> Unit) {
             }
         }
 
-        // Matice ukazatelů
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             HudMetricCard(
-                title = "EU AI ACT (čl. 10)",
-                value = "100% SHODA",
-                subtitle = "PII Sanitizace dat",
+                title = if (isEnglish) "EU AI ACT (Art. 10)" else "EU AI ACT (čl. 10)",
+                value = if (isEnglish) "100% COMPLIANT" else "100% SHODA",
+                subtitle = if (isEnglish) "PII Data Sanitization" else "PII Sanitizace dat",
                 color = OmnisCyan,
                 modifier = Modifier.weight(1f)
             )
             HudMetricCard(
-                title = "NIS2 SMĚRNICE",
-                value = "AKTIVNÍ",
-                subtitle = "Kognitivní dohled",
+                title = if (isEnglish) "NIS2 DIRECTIVE" else "NIS2 SMĚRNICE",
+                value = if (isEnglish) "ACTIVE" else "AKTIVNÍ",
+                subtitle = if (isEnglish) "Cognitive Oversight" else "Kognitivní dohled",
                 color = OmnisEmerald,
                 modifier = Modifier.weight(1f)
             )
@@ -309,22 +323,25 @@ private fun LegalHudModule(onInjectToChat: (String) -> Unit) {
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             HudMetricCard(
-                title = "§ 2161 odst. 2 OZ",
-                value = "OBJEKTIVNÍ",
-                subtitle = "Presumpce vady 12m",
+                title = if (isEnglish) "§ 2161 (2) Civil Code" else "§ 2161 odst. 2 OZ",
+                value = if (isEnglish) "OBJECTIVE" else "OBJEKTIVNÍ",
+                subtitle = if (isEnglish) "12m Defect Presumption" else "Presumpce vady 12m",
                 color = OmnisViolet,
                 modifier = Modifier.weight(1f)
             )
             HudMetricCard(
-                title = "TENZOROVÁ TENZE",
-                value = String.format(java.util.Locale.US, "%.2f", tension),
-                subtitle = if (tension >= 0.3f) "Optimální stav" else "Spuštěna sebereparace",
+                title = if (isEnglish) "TENSOR TENSION" else "TENZOROVÁ TENZE",
+                value = String.format(Locale.US, "%.2f", tension),
+                subtitle = if (tension >= 0.3f) {
+                    if (isEnglish) "Optimal state" else "Optimální stav"
+                } else {
+                    if (isEnglish) "Self-repair triggered" else "Spuštěna sebereparace"
+                },
                 color = if (tension >= 0.3f) OmnisCyan else OmnisAmber,
                 modifier = Modifier.weight(1f)
             )
         }
 
-        // Rychlý právní argument pro vložení do chatu
         Surface(
             shape = RoundedCornerShape(10.dp),
             color = OmnisBgDark,
@@ -333,29 +350,44 @@ private fun LegalHudModule(onInjectToChat: (String) -> Unit) {
         ) {
             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "⚖️ RYCHLÝ DŮKAZNÍ PŘEKRYV PRO CHAT",
+                    text = if (isEnglish) "⚖️ QUICK STATUTORY OVERLAY FOR CHAT" else "⚖️ RYCHLÝ DŮKAZNÍ PŘEKRYV PRO CHAT",
                     color = OmnisCyan,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
                 )
                 Text(
-                    text = "„V souladu s § 2161 odst. 2 a 5 OZ se vada projevená v 12 měsících považuje za existující již při převzetí. Důkazní břemeno nese prodejce.“",
+                    text = if (isEnglish) {
+                        "\"Under § 2161(2) and (5) Civil Code, a defect appearing within 12 months is presumed to have existed upon delivery. Burden of proof lies with the seller.\""
+                    } else {
+                        "„V souladu s § 2161 odst. 2 a 5 OZ se vada projevená v 12 měsících považuje za existující již při převzetí. Důkazní břemeno nese prodejce.“"
+                    },
                     color = OmnisTextMuted,
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace
                 )
                 Button(
                     onClick = {
-                        onInjectToChat("Dle § 2161 odst. 2 a 5 OZ se vada projevená v prvních 12 měsících považuje za existující již při převzetí. Přenáším důkazní břemeno zpět na prodávajícího a požaduji bezodkladnou nápravu.")
+                        val payload = if (isEnglish) {
+                            "Under § 2161(2) and (5) of the Civil Code, any defect manifesting within the first 12 months is presumed to have existed at handover. The burden of proof lies with the seller, and I demand immediate remedy."
+                        } else {
+                            "Dle § 2161 odst. 2 a 5 OZ se vada projevená v prvních 12 měsících považuje za existující již při převzetí. Přenáším důkazní břemeno zpět na prodávajícího a požaduji bezodkladnou nápravu."
+                        }
+                        onInjectToChat(payload)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan.copy(alpha = 0.2f), contentColor = OmnisCyan),
                     shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Vložit zákonný nárok do chatu", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (isEnglish) "Insert statutory claim into chat" else "Vložit zákonný nárok do chatu",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
@@ -384,13 +416,10 @@ private fun HudMetricCard(
     }
 }
 
-/**
- * 2. Modul: Pokročilý System Intelligence doporučovač dalších kroků
- */
 @Composable
 private fun SystemIntelligenceModule(
-    onInjectToChat: (String) -> Unit,
-    latestRecords: List<OmnisRecord>
+    isEnglish: Boolean,
+    onInjectToChat: (String) -> Unit
 ) {
     val scroll = rememberScrollState()
     var inputAmountText by remember { mutableStateOf("450") }
@@ -401,18 +430,17 @@ private fun SystemIntelligenceModule(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(scroll)
-            .padding(bottom = 16.dp),
+            .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            text = "⚡ ADAPTIVNÍ KOGNITIVNÍ SMĚROVÁNÍ & AKČNÍ PLÁN",
+            text = if (isEnglish) "⚡ ADAPTIVE COGNITIVE ROUTING & ACTION PLAN" else "⚡ ADAPTIVNÍ KOGNITIVNÍ SMĚROVÁNÍ & AKČNÍ PLÁN",
             color = OmnisCyan,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace
         )
 
-        // Real-time Topological Metrics
         val kernelState by com.example.engine.AkgeTensorKernel.kernelState.collectAsState()
         val topoResult = com.example.engine.TopologicalInferenceEngine.verifyInferenceOutput(
             domainScores = kernelState.domainWeights,
@@ -428,7 +456,7 @@ private fun SystemIntelligenceModule(
         ) {
             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "TOPOLOGICKÝ STAV SYSTÉMU (AKGE-8D)",
+                    text = if (isEnglish) "TOPOLOGICAL SYSTEM STATE (AKGE-8D)" else "TOPOLOGICKÝ STAV SYSTÉMU (AKGE-8D)",
                     color = if (topoResult.metrics.isValid) OmnisCyan else OmnisRed,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
@@ -437,12 +465,17 @@ private fun SystemIntelligenceModule(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     MetricText("Euler χ", topoResult.metrics.eulerCharacteristic.toString())
                     MetricText("Betti β1", topoResult.metrics.betti1.toString())
-                    MetricText("Entropy S", String.format("%.3f", topoResult.metrics.shannonEntropy))
+                    MetricText("Entropy S", String.format(Locale.US, "%.3f", topoResult.metrics.shannonEntropy))
                 }
-                
+
                 if (topoResult.remediationSteps.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(text = "DOPORUČENÁ REMEDIACE:", color = OmnisAmber, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (isEnglish) "RECOMMENDED REMEDIATION:" else "DOPORUČENÁ REMEDIACE:",
+                        color = OmnisAmber,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                     topoResult.remediationSteps.forEach { step ->
                         Text(text = "• $step", color = OmnisAmber, fontSize = 10.sp)
                     }
@@ -450,7 +483,6 @@ private fun SystemIntelligenceModule(
             }
         }
 
-        // Sunk Cost kalkulátor a omezovač
         Surface(
             shape = RoundedCornerShape(10.dp),
             color = OmnisPanelDark,
@@ -459,7 +491,7 @@ private fun SystemIntelligenceModule(
         ) {
             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "SUNK COST OMEZOVAČ (BAGATELNÍ SPORY DO 500 KČ)",
+                    text = if (isEnglish) "SUNK COST LIMITER (TRIVIAL CLAIMS <= 500 CZK)" else "SUNK COST OMEZOVAČ (BAGATELNÍ SPORY DO 500 KČ)",
                     color = if (sunkCostWarning != null) OmnisAmber else OmnisTextMuted,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
@@ -473,7 +505,7 @@ private fun SystemIntelligenceModule(
                     OutlinedTextField(
                         value = inputAmountText,
                         onValueChange = { inputAmountText = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                        label = { Text("Částka v CZK", fontSize = 10.sp) },
+                        label = { Text(if (isEnglish) "Amount (CZK)" else "Částka v CZK", fontSize = 10.sp) },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
@@ -486,14 +518,25 @@ private fun SystemIntelligenceModule(
                     Button(
                         onClick = {
                             if (sunkCostWarning != null) {
-                                onInjectToChat("$sunkCostWarning\nZde je rychlá výzva: Odstupuji od kupní smlouvy pro vadu zboží a požaduji vrácení částky $inputAmountText Kč na účet do 3 dnů.")
+                                val text = if (isEnglish) {
+                                    "$sunkCostWarning\nQuick notice: I withdraw from the purchase contract due to product defect and request refund of $inputAmountText CZK within 3 days."
+                                } else {
+                                    "$sunkCostWarning\nZde je rychlá výzva: Odstupuji od kupní smlouvy pro vadu zboží a požaduji vrácení částky $inputAmountText Kč na účet do 3 dnů."
+                                }
+                                onInjectToChat(text)
                             } else {
-                                onInjectToChat("Zahajuji proces uplatnění plné škody ve výši $inputAmountText Kč včetně zákonného úroku z prodlení dle nařízení vlády č. 351/2013 Sb.")
+                                val text = if (isEnglish) {
+                                    "Initiating full damage claim for $inputAmountText CZK including statutory default interest."
+                                } else {
+                                    "Zahajuji proces uplatnění plné škody ve výši $inputAmountText Kč včetně zákonného úroku z prodlení dle nařízení vlády č. 351/2013 Sb."
+                                }
+                                onInjectToChat(text)
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = OmnisViolet)
+                        colors = ButtonDefaults.buttonColors(containerColor = OmnisViolet),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Text("Aplikovat", fontSize = 11.sp)
+                        Text(if (isEnglish) "Apply" else "Aplikovat", fontSize = 11.sp)
                     }
                 }
 
@@ -509,32 +552,51 @@ private fun SystemIntelligenceModule(
             }
         }
 
-        // Doporučené akce (Contextual Strategies)
         Text(
-            text = "DOPORUČENÉ STRATEGICKÉ AKCE",
+            text = if (isEnglish) "RECOMMENDED STRATEGIC ACTIONS" else "DOPORUČENÉ STRATEGICKÉ AKCE",
             color = OmnisTextMuted,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace
         )
 
-        val strategies = listOf(
-            Triple(
-                "Aggressive Advocate: Předžalobní výzva & ČOI",
-                "Okamžité přenesení důkazního břemene dle § 2161 odst. 2 OZ a hrozba podnětem k České obchodní inspekci.",
-                "Předžalobní výzva: Dle § 2161 odst. 2 OZ odpovídáte za vadu. Požaduji vrácení plné částky ve lhůtě 5 pracovních dnů. Při neposkytnutí nápravy postupuji podnět ČOI a uplatňuji úrok z prodlení."
-            ),
-            Triple(
-                "GDPR Weaponization: Výpis dle čl. 15 GDPR",
-                "Žádost o poskytnutí kopií všech interních záznamů, auditních logů a hodnocení reklamace.",
-                "Dle čl. 15 GDPR požaduji bezodkladné poskytnutí kompletního výpisu mých osobních údajů zpracovávaných Vaší společností včetně veškerých interních záznamů k této reklamaci."
-            ),
-            Triple(
-                "Technický Audit: Shoda s NIS2 a logy",
-                "Požadavek na předložení technické specifikace a certifikace kybernetické bezpečnosti.",
-                "Požaduji předložení protokolu o technické shodě s bezpečnostními standardy a logů incidentu dle směrnice NIS2 prokazujících integritu transakce."
+        val strategies = if (isEnglish) {
+            listOf(
+                Triple(
+                    "Aggressive Advocate: Pre-litigation Notice & ČOI",
+                    "Immediate shift of burden of proof under § 2161(2) Civil Code and Trade Inspection escalation.",
+                    "Pre-litigation notice: Under § 2161(2) Civil Code you are liable for the defect. I demand a full refund within 5 business days or I will escalate to the Trade Inspection Authority."
+                ),
+                Triple(
+                    "GDPR Weaponization: Article 15 Subject Access Request",
+                    "Request copies of all internal records, audit logs, and claim evaluations.",
+                    "Pursuant to Article 15 GDPR, I request immediate disclosure of all personal data and internal audit logs processed in connection with this claim."
+                ),
+                Triple(
+                    "Technical Audit: NIS2 Compliance & Logs",
+                    "Demand technical compliance documentation and cybersecurity incident logs.",
+                    "I request disclosure of the technical compliance protocol and security incident logs under the NIS2 directive demonstrating transaction integrity."
+                )
             )
-        )
+        } else {
+            listOf(
+                Triple(
+                    "Aggressive Advocate: Předžalobní výzva & ČOI",
+                    "Okamžité přenesení důkazního břemene dle § 2161 odst. 2 OZ a hrozba podnětem k České obchodní inspekci.",
+                    "Předžalobní výzva: Dle § 2161 odst. 2 OZ odpovídáte za vadu. Požaduji vrácení plné částky ve lhůtě 5 pracovních dnů. Při neposkytnutí nápravy postupuji podnět ČOI a uplatňuji úrok z prodlení."
+                ),
+                Triple(
+                    "GDPR Weaponization: Výpis dle čl. 15 GDPR",
+                    "Žádost o poskytnutí kopií všech interních záznamů, auditních logů a hodnocení reklamace.",
+                    "Dle čl. 15 GDPR požaduji bezodkladné poskytnutí kompletního výpisu mých osobních údajů zpracovávaných Vaší společností včetně veškerých interních záznamů k této reklamaci."
+                ),
+                Triple(
+                    "Technický Audit: Shoda s NIS2 a logy",
+                    "Požadavek na předložení technické specifikace a certifikace kybernetické bezpečnosti.",
+                    "Požaduji předložení protokolu o technické shodě s bezpečnostními standardy a logů incidentu dle směrnice NIS2 prokazujících integritu transakce."
+                )
+            )
+        }
 
         strategies.forEach { (title, desc, payload) ->
             Surface(
@@ -549,11 +611,17 @@ private fun SystemIntelligenceModule(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         TextButton(
                             onClick = { onInjectToChat(payload) },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = OmnisEmerald, modifier = Modifier.size(12.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Poslat do chatu", color = OmnisEmerald, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = if (isEnglish) "Send to chat" else "Poslat do chatu",
+                                color = OmnisEmerald,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }
@@ -562,11 +630,11 @@ private fun SystemIntelligenceModule(
     }
 }
 
-/**
- * 3. Modul: Multimodální OCR skenování a analýza smluv
- */
 @Composable
-private fun ContractOcrModule(onInjectToChat: (String) -> Unit) {
+private fun ContractOcrModule(
+    isEnglish: Boolean,
+    onInjectToChat: (String) -> Unit
+) {
     val scroll = rememberScrollState()
     var contractInput by remember {
         mutableStateOf(
@@ -580,11 +648,11 @@ private fun ContractOcrModule(onInjectToChat: (String) -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(scroll)
-            .padding(bottom = 16.dp),
+            .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            text = "📄 OCR SKENER & DETEKTOR NEPLATNÝCH DOLOŽEK VOP",
+            text = if (isEnglish) "📄 OCR SCANNER & INVALID T&C CLAUSE DETECTOR" else "📄 OCR SKENER & DETEKTOR NEPLATNÝCH DOLOŽEK VOP",
             color = OmnisCyan,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
@@ -594,7 +662,7 @@ private fun ContractOcrModule(onInjectToChat: (String) -> Unit) {
         OutlinedTextField(
             value = contractInput,
             onValueChange = { contractInput = it },
-            label = { Text("Text smlouvy, skenu nebo VOP", fontSize = 11.sp) },
+            label = { Text(if (isEnglish) "Contract, scan, or T&C text" else "Text smlouvy, skenu nebo VOP", fontSize = 11.sp) },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(110.dp),
@@ -608,7 +676,6 @@ private fun ContractOcrModule(onInjectToChat: (String) -> Unit) {
             )
         )
 
-        // Akční tlačítka pro OCR čištění a audit
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -617,18 +684,23 @@ private fun ContractOcrModule(onInjectToChat: (String) -> Unit) {
                 onClick = {
                     val cleaned = OmnisLegalOcrEngine.cleanOcrNoise(contractInput)
                     contractInput = cleaned
-                    validationResultText = "✅ OCR šum vyčištěn, sémantické opravy aplikovány."
+                    validationResultText = if (isEnglish) {
+                        "✅ OCR noise cleaned, semantic repairs applied."
+                    } else {
+                        "✅ OCR šum vyčištěn, sémantické opravy aplikovány."
+                    }
                 },
                 shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan.copy(alpha = 0.25f), contentColor = OmnisCyan),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
             ) {
-                Text("Vyčistit šum", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text(if (isEnglish) "Clean Noise" else "Vyčistit šum", fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
 
             Button(
                 onClick = {
-                    // Validace IČO a IBAN
                     val icoMatch = "IČO:?\\s*([0-9]{8})".toRegex(RegexOption.IGNORE_CASE).find(contractInput)
                     val ibanMatch = "CZ[0-9]{22}".toRegex().find(contractInput)
 
@@ -636,51 +708,62 @@ private fun ContractOcrModule(onInjectToChat: (String) -> Unit) {
                     if (icoMatch != null) {
                         val icoRes = OmnisLegalOcrEngine.validateIco(icoMatch.groupValues[1])
                         if (icoRes.isSuccess) {
-                            results.append("✅ IČO ${icoRes.getOrNull()} platné (Modulo 11 OK).\n")
+                            results.append(
+                                if (isEnglish) "✅ Company ID ${icoRes.getOrNull()} valid (Modulo 11 OK).\n"
+                                else "✅ IČO ${icoRes.getOrNull()} platné (Modulo 11 OK).\n"
+                            )
                         } else {
                             results.append(icoRes.exceptionOrNull()?.message + "\n")
                         }
                     } else {
-                        results.append("ℹ️ IČO v textu nenalezeno.\n")
+                        results.append(if (isEnglish) "ℹ️ Company ID not found in text.\n" else "ℹ️ IČO v textu nenalezeno.\n")
                     }
 
                     if (ibanMatch != null) {
                         val ibanRes = OmnisLegalOcrEngine.validateIban(ibanMatch.value)
                         if (ibanRes.isSuccess) {
-                            results.append("✅ IBAN ${ibanRes.getOrNull()} odpovídá standardu CZ.")
+                            results.append(
+                                if (isEnglish) "✅ IBAN ${ibanRes.getOrNull()} matches CZ format."
+                                else "✅ IBAN ${ibanRes.getOrNull()} odpovídá standardu CZ."
+                            )
                         } else {
                             results.append(ibanRes.exceptionOrNull()?.message)
                         }
                     } else {
-                        results.append("ℹ️ IBAN v textu nenalezen.")
+                        results.append(if (isEnglish) "ℹ️ IBAN not found in text." else "ℹ️ IBAN v textu nenalezen.")
                     }
                     validationResultText = results.toString().trim()
                 },
                 shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = OmnisViolet.copy(alpha = 0.25f), contentColor = OmnisViolet),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
             ) {
-                Text("Ověřit IČO/IBAN", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text(if (isEnglish) "Verify ID/IBAN" else "Ověřit IČO/IBAN", fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
 
             Button(
                 onClick = {
                     detectedClauses = OmnisLegalOcrEngine.analyzeContractClauses(contractInput)
                     validationResultText = if (detectedClauses.isEmpty()) {
-                        "✅ Nebyla nalezena žádná zakázaná ani zneužívající ujednání."
+                        if (isEnglish) "✅ No prohibited or abusive clauses detected."
+                        else "✅ Nebyla nalezena žádná zakázaná ani zneužívající ujednání."
                     } else {
-                        "⚠️ Nalezeno ${detectedClauses.size} zakázaných doložek odporujících OZ!"
+                        if (isEnglish) "⚠️ Found ${detectedClauses.size} unlawful clauses violating Civil Code!"
+                        else "⚠️ Nalezeno ${detectedClauses.size} zakázaných doložek odporujících OZ!"
                     }
                 },
                 shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = OmnisEmerald.copy(alpha = 0.25f), contentColor = OmnisEmerald),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
             ) {
-                Text("Audit VOP (OZ)", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text(if (isEnglish) "Audit T&C" else "Audit VOP (OZ)", fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
         }
 
-        // Výsledek validace
         validationResultText?.let { resultText ->
             Surface(
                 shape = RoundedCornerShape(8.dp),
@@ -698,10 +781,9 @@ private fun ContractOcrModule(onInjectToChat: (String) -> Unit) {
             }
         }
 
-        // Seznam zjištěných rizik
         if (detectedClauses.isNotEmpty()) {
             Text(
-                text = "DETEKOVÁNA NEPLATNÁ USTANOVENÍ VOP (ZÁKON Č. 89/2012 SB.):",
+                text = if (isEnglish) "DETECTED INVALID T&C CLAUSES (ACT 89/2012 COLL.):" else "DETEKOVÁNA NEPLATNÁ USTANOVENÍ VOP (ZÁKON Č. 89/2012 SB.):",
                 color = OmnisAmber,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
@@ -720,16 +802,32 @@ private fun ContractOcrModule(onInjectToChat: (String) -> Unit) {
                             Icon(Icons.Default.Warning, contentDescription = null, tint = OmnisAmber, modifier = Modifier.size(16.dp))
                             Text(text = clause.clauseTitle, color = OmnisAmber, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
-                        Text(text = "Právní základ: ${clause.legalBasis}", color = OmnisCyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                        Text(
+                            text = if (isEnglish) "Legal basis: ${clause.legalBasis}" else "Právní základ: ${clause.legalBasis}",
+                            color = OmnisCyan,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
                         Text(text = clause.explanation, color = OmnisTextLight, fontSize = 10.sp)
 
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             TextButton(
                                 onClick = {
-                                    onInjectToChat("Upozorňuji na absolutní neplatnost ustanovení o '${clause.clauseTitle}' v rozporu s ${clause.legalBasis}. K tomuto ujednání se ze zákona nepřihlíží (§ 1815 OZ).")
-                                }
+                                    val msg = if (isEnglish) {
+                                        "Notice of absolute invalidity of clause '${clause.clauseTitle}' violating ${clause.legalBasis}. Disregarded by statute (§ 1815 Civil Code)."
+                                    } else {
+                                        "Upozorňuji na absolutní neplatnost ustanovení o '${clause.clauseTitle}' v rozporu s ${clause.legalBasis}. K tomuto ujednání se ze zákona nepřihlíží (§ 1815 OZ)."
+                                    }
+                                    onInjectToChat(msg)
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Text("Odmítnout doložku v chatu", color = OmnisCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = if (isEnglish) "Challenge clause in chat" else "Odmítnout doložku v chatu",
+                                    color = OmnisCyan,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }
@@ -739,20 +837,20 @@ private fun ContractOcrModule(onInjectToChat: (String) -> Unit) {
     }
 }
 
-/**
- * 4. Modul: Komplexní 8D PDF exportní protokol
- */
 @Composable
 private fun PdfProtocolModule(
+    isEnglish: Boolean,
     onInjectToChat: (String) -> Unit,
     latestRecords: List<OmnisRecord>
 ) {
     val context = LocalContext.current
     val scroll = rememberScrollState()
     var opponentParty by remember { mutableStateOf("Alza.cz a.s. / Prodejce") }
-    var subjectTitle by remember { mutableStateOf("Reklamace vadného zařízení a odstoupení") }
+    var subjectTitle by remember {
+        mutableStateOf(if (isEnglish) "Defective device claim and withdrawal" else "Reklamace vadného zařízení a odstoupení")
+    }
     var claimAmount by remember { mutableStateOf("12490") }
-    var selectedChannel by remember { mutableStateOf(0) } // 0: Formální podání, 1: E-mail, 2: Chronologie
+    var selectedChannel by remember { mutableIntStateOf(0) }
 
     val amountDouble = claimAmount.toDoubleOrNull() ?: 0.0
     val compiledClaim = remember(opponentParty, subjectTitle, amountDouble) {
@@ -767,11 +865,11 @@ private fun PdfProtocolModule(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(scroll)
-            .padding(bottom = 16.dp),
+            .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            text = "📑 8D MULTI-CHANNEL EXPORTNÍ PROTOKOL",
+            text = if (isEnglish) "📑 8D MULTI-CHANNEL EXPORT PROTOCOL" else "📑 8D MULTI-CHANNEL EXPORTNÍ PROTOKOL",
             color = OmnisCyan,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
@@ -782,7 +880,7 @@ private fun PdfProtocolModule(
             OutlinedTextField(
                 value = opponentParty,
                 onValueChange = { opponentParty = it },
-                label = { Text("Protistrana (Prodejce)", fontSize = 10.sp) },
+                label = { Text(if (isEnglish) "Counterparty (Seller)" else "Protistrana (Prodejce)", fontSize = 10.sp) },
                 modifier = Modifier.weight(1f),
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
@@ -795,7 +893,7 @@ private fun PdfProtocolModule(
             OutlinedTextField(
                 value = claimAmount,
                 onValueChange = { claimAmount = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                label = { Text("Částka (Kč)", fontSize = 10.sp) },
+                label = { Text(if (isEnglish) "Amount (CZK)" else "Částka (Kč)", fontSize = 10.sp) },
                 modifier = Modifier.width(110.dp),
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
@@ -807,12 +905,15 @@ private fun PdfProtocolModule(
             )
         }
 
-        // Přepínač výstupu: 1. Formální dokument, 2. E-mail, 3. Chronologie
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            val tabs = listOf("1. Podání (PDF/Datovka)", "2. Průvodní E-mail", "3. Chronologie")
+            val tabs = if (isEnglish) {
+                listOf("1. Filing (PDF)", "2. Cover Email", "3. Chronology")
+            } else {
+                listOf("1. Podání (PDF/Datovka)", "2. Průvodní E-mail", "3. Chronologie")
+            }
             tabs.forEachIndexed { index, title ->
                 val isSel = selectedChannel == index
                 Surface(
@@ -820,22 +921,24 @@ private fun PdfProtocolModule(
                     shape = RoundedCornerShape(8.dp),
                     color = if (isSel) OmnisCyan.copy(alpha = 0.2f) else OmnisPanelDark,
                     border = BorderStroke(1.dp, if (isSel) OmnisCyan else OmnisBorderDark),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
                 ) {
-                    Text(
-                        text = title,
-                        color = if (isSel) OmnisCyan else OmnisTextMuted,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) {
+                        Text(
+                            text = title,
+                            color = if (isSel) OmnisCyan else OmnisTextMuted,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
 
-        // Zobrazení textu vybraného kanálu
         val displayText = when (selectedChannel) {
             0 -> compiledClaim.formalDocument
             1 -> compiledClaim.emailBody
@@ -859,27 +962,31 @@ private fun PdfProtocolModule(
             }
         }
 
-        // Spodní akční tlačítka pro Export a Sdílení
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     val clip = ClipData.newPlainText("OMNIS Podani", displayText)
                     clipboard.setPrimaryClip(clip)
-                    Toast.makeText(context, "Zkopírováno do schránky", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        if (isEnglish) "Copied to clipboard" else "Zkopírováno do schránky",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 },
                 shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = OmnisBorderDark),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
             ) {
                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Kopírovat", fontSize = 11.sp)
+                Text(if (isEnglish) "Copy" else "Kopírovat", fontSize = 11.sp)
             }
 
             Button(
                 onClick = {
-                    // Export do certifikovaného PDF protokolu
                     if (latestRecords.isNotEmpty()) {
                         PdfExportEngine.exportCertifiedAuditReport(
                             context = context,
@@ -889,33 +996,40 @@ private fun PdfProtocolModule(
                             packageName = context.packageName
                         )
                     } else {
-                        Toast.makeText(context, "Protokol 8D vygenerován", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            if (isEnglish) "8D protocol generated" else "Protokol 8D vygenerován",
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 },
                 shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = OmnisViolet),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
             ) {
                 Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(14.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Export PDF", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(if (isEnglish) "Export PDF" else "Export PDF", fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
 
             Button(
-                onClick = {
-                    onInjectToChat(displayText)
-                },
+                onClick = { onInjectToChat(displayText) },
                 shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan, contentColor = Color.Black),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
             ) {
                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(14.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Do chatu", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(if (isEnglish) "To Chat" else "Do chatu", fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
 }
+
 @Composable
 private fun MetricText(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {

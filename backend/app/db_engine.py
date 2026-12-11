@@ -6,8 +6,6 @@ Retraction Watch Blacklist (Gate G5), and zk_audit_ledger SHA-256 hash chaining.
 
 from __future__ import annotations
 import logging
-import hashlib
-import json
 from typing import Any, Dict, Optional
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -55,33 +53,20 @@ async def append_zk_audit_ledger_entry(
 ) -> str:
     """
     Zapíše kryptografický závazek do append-only tabulky `zk_audit_ledger` s SHA-256 řetězením.
-    Vrací commitment_hash.
+    Deleguje na `ZkAuditLedgerService.append_entry` pro 1:1 paritu schématu (PostgreSQL + SQLite).
     """
     if db is None:
         return "mock_audit_hash_00000000000000000000000000000000000000000000"
 
-    query_hash = hashlib.sha256(query_text.encode("utf-8")).hexdigest()
-    meta = payload or {}
+    from backend.security.zk_ledger_service import ZkAuditLedgerService
 
-    sql = text("""
-        INSERT INTO public.zk_audit_ledger
-            (user_id, query_hash, r_systemic, tier, nonce, override_active, payload_json)
-        VALUES
-            (:user_id, :query_hash, :r_systemic, :tier, encode(gen_random_bytes(8), 'hex'), :override_active, CAST(:payload_json AS jsonb))
-        RETURNING commitment_hash;
-    """)
-
-    res = await db.execute(
-        sql,
-        {
-            "user_id": user_id,
-            "query_hash": query_hash,
-            "r_systemic": float(r_systemic),
-            "tier": tier,
-            "override_active": bool(override_active),
-            "payload_json": json.dumps(meta)
-        }
+    record = await ZkAuditLedgerService.append_entry(
+        db,
+        user_id=user_id,
+        query=query_text,
+        r_systemic=r_systemic,
+        tier=tier,
+        override_active=override_active,
+        payload=payload,
     )
-    commit_hash = res.scalar_one_or_none()
-    await db.commit()
-    return str(commit_hash or "")
+    return record.commitment_hash

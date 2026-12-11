@@ -21,11 +21,13 @@ fun AdminNavChip(
     title: String,
     icon: ImageVector,
     isSelected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     FilterChip(
         selected = isSelected,
         onClick = onClick,
+        modifier = modifier.heightIn(min = 48.dp),
         label = { Text(title, fontSize = 11.sp) },
         leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
         colors = FilterChipDefaults.filterChipColors(

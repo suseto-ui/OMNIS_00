@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 import backend.database as db_module
-from backend.database import DatabaseUnavailableError, get_db, init_db, is_mock_session
+from backend.database import DatabaseUnavailableError, get_db, init_db, is_mock_session, set_pg_rls_context
 from backend.security.in_memory_store import fs_delete_doc, fs_get_doc, fs_list_collection, fs_set_doc
 from backend.models import Conversation, Message, User
 from backend.schemas import (
@@ -102,6 +102,7 @@ async def list_threads(
         docs.sort(key=lambda d: str(d.get("updated_at") or ""), reverse=True)
         return [_fs_thread_to_response(d) for d in docs]
 
+    await set_pg_rls_context(db, str(current_user.id), current_user.role)
     stmt = (
         select(Conversation)
         .options(selectinload(Conversation.messages))
@@ -207,6 +208,7 @@ async def get_thread(
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Přístup k vláknu zamítnut.")
         return _fs_thread_to_response(doc)
 
+    await set_pg_rls_context(db, str(current_user.id), current_user.role)
     stmt = (
         select(Conversation)
         .options(selectinload(Conversation.messages))
@@ -262,6 +264,7 @@ async def update_thread(
         fs_set_doc("omnis_sessions", thread_id, doc, merge=True)
         return _fs_thread_to_response(doc)
 
+    await set_pg_rls_context(db, str(current_user.id), current_user.role)
     stmt = (
         select(Conversation)
         .options(selectinload(Conversation.messages))
@@ -320,6 +323,7 @@ async def delete_thread(
         fs_delete_doc("omnis_sessions", thread_id)
         return {"status": "success", "message": f"Vlákno {thread_id} bylo úspěšně smazáno.", "thread_id": thread_id}
 
+    await set_pg_rls_context(db, str(current_user.id), current_user.role)
     stmt = select(Conversation).where(Conversation.id == thread_id)
     result = await db.execute(stmt)
     conv = result.scalar_one_or_none()

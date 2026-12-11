@@ -14,6 +14,9 @@ import com.example.ui.OmnisNavigationState
 import com.example.ui.OmnisSmartHelpDialog
 import com.example.ui.OmnisTab
 import com.example.ui.OmnisViewModel
+import com.example.ui.localization.AppLanguage
+import com.example.ui.localization.AppLocaleManager
+import com.example.ui.localization.OmnisStrings
 import com.example.ui.theme.OmnisBgDark
 import kotlinx.coroutines.launch
 
@@ -53,6 +56,8 @@ fun UserNavigationLayout(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
+    val isEnglish = currentLang == AppLanguage.EN
     var showSmartHelp by remember { mutableStateOf(false) }
 
     // Interaktivní automatický průvodce s možností přeskočení (ukládá stav do SharedPreferences)
@@ -90,7 +95,7 @@ fun UserNavigationLayout(
                 lastBackPressTimestamp = now
                 android.widget.Toast.makeText(
                     context,
-                    "Stiskněte Zpět ještě jednou pro ukončení O.M.N.I.S.",
+                    OmnisStrings.doubleBackExitPrompt(currentLang),
                     android.widget.Toast.LENGTH_SHORT
                 ).show()
             }
@@ -133,8 +138,16 @@ fun UserNavigationLayout(
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { navState.setShowDeleteConfirm(false) },
-            title = { Text("Potvrdit smazání") },
-            text = { Text("Opravdu chcete vymazat historii relace? Tato akce smaže lokální záznamy.") },
+            title = { Text(if (isEnglish) "Confirm deletion" else "Potvrdit smazání") },
+            text = {
+                Text(
+                    if (isEnglish) {
+                        "Are you sure you want to clear session history? This removes local records."
+                    } else {
+                        "Opravdu chcete vymazat historii relace? Tato akce smaže lokální záznamy."
+                    }
+                )
+            },
             confirmButton = {
                 Button(
                     onClick = {
@@ -142,10 +155,12 @@ fun UserNavigationLayout(
                         navState.setShowDeleteConfirm(false)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color.Red)
-                ) { Text("Smazat", color = Color.White) }
+                ) { Text(if (isEnglish) "Delete" else "Smazat", color = Color.White) }
             },
             dismissButton = {
-                TextButton(onClick = { navState.setShowDeleteConfirm(false) }) { Text("Zrušit") }
+                TextButton(onClick = { navState.setShowDeleteConfirm(false) }) {
+                    Text(OmnisStrings.drawerCancel(currentLang))
+                }
             }
         )
     }
@@ -217,6 +232,7 @@ fun UserNavigationLayout(
                     com.example.ui.OmnisBottomNavigationBar(
                         activeTab = activeTab,
                         userRole = com.example.auth.UserRole.STANDARD_USER,
+                        userExperienceMode = userExperienceMode,
                         onTabSelected = { viewModel.setTab(it) }
                     )
                 }

@@ -18,11 +18,13 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
@@ -61,12 +63,13 @@ fun AdminTopAppBar(
     onExportCertifiedAuditClick: () -> Unit = {},
     onHelpClick: () -> Unit = {},
     syncStatus: com.example.data.CloudSqlSyncManager.SyncStatus = com.example.data.CloudSqlSyncManager.SyncStatus.Idle,
+    isCloudOnline: Boolean = true,
     onSyncClick: () -> Unit = {},
+    onLogoutClick: () -> Unit = {},
     onTabSelected: (OmnisTab) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
-    var showExportMenu by remember { mutableStateOf(false) }
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val isCompactWidth = maxWidth < 420.dp
@@ -78,7 +81,12 @@ fun AdminTopAppBar(
                 titleContentColor = Color.White
             ),
             navigationIcon = {
-                IconButton(onClick = onMenuClick) {
+                IconButton(
+                    onClick = onMenuClick,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("admin_topbar_menu_button")
+                ) {
                     Icon(
                         imageVector = Icons.Default.Menu,
                         contentDescription = if (currentLang == AppLanguage.EN) "Open admin menu" else "Otevřít administrátorskou nabídku",
@@ -101,6 +109,13 @@ fun AdminTopAppBar(
                         softWrap = false,
                         overflow = TextOverflow.Visible
                     )
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(if (isCloudOnline) OmnisEmerald else Color(0xFFFF5252))
+                            .testTag("admin_topbar_online_dot")
+                    )
                     if (!isCompactWidth) {
                         Surface(
                             color = OmnisAmber.copy(alpha = 0.15f),
@@ -108,7 +123,7 @@ fun AdminTopAppBar(
                             modifier = Modifier.border(0.5.dp, OmnisAmber, RoundedCornerShape(4.dp))
                         ) {
                             Text(
-                                text = getAdminTabTitle(activeTab),
+                                text = getAdminTabTitle(activeTab, currentLang),
                                 color = OmnisAmber,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
@@ -268,8 +283,9 @@ fun AdminTopAppBar(
                         IconButton(
                             onClick = { showAdminOverflowMenu = true },
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(48.dp)
                                 .minimumInteractiveComponentSize()
+                                .testTag("admin_topbar_more_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.MoreVert,
@@ -443,6 +459,35 @@ fun AdminTopAppBar(
                                     }
                                 )
                             }
+
+                            HorizontalDivider(color = OmnisBorderDark)
+                            DropdownMenuItem(
+                                modifier = Modifier.testTag("admin_topbar_logout_item"),
+                                text = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Lock,
+                                            contentDescription = null,
+                                            tint = Color(0xFFFF5252),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = OmnisStrings.drawerLogout(currentLang),
+                                            color = Color(0xFFFF5252),
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    showAdminOverflowMenu = false
+                                    onLogoutClick()
+                                }
+                            )
                         }
                     }
                 }
@@ -451,15 +496,16 @@ fun AdminTopAppBar(
     }
 }
 
-private fun getAdminTabTitle(tab: OmnisTab): String {
+private fun getAdminTabTitle(tab: OmnisTab, lang: AppLanguage): String {
     return when (tab) {
         OmnisTab.ADMIN -> "Admin"
-        OmnisTab.MATRIX -> "Matrix"
-        OmnisTab.TELEMETRY -> "Metriky"
+        OmnisTab.MATRIX -> if (lang == AppLanguage.EN) "Matrix" else "Matice"
+        OmnisTab.TELEMETRY -> if (lang == AppLanguage.EN) "Metrics" else "Metriky"
         OmnisTab.CHAT -> "Chat"
         OmnisTab.NEXUS -> "Nexus"
-        OmnisTab.GOALS -> "Cíle"
-        OmnisTab.ARTIFACTS -> "Artefakty"
-        else -> com.example.ui.localization.OmnisStrings.tabTitle(tab)
+        OmnisTab.GOALS -> if (lang == AppLanguage.EN) "Goals" else "Cíle"
+        OmnisTab.ARTIFACTS -> if (lang == AppLanguage.EN) "Outputs" else "Artefakty"
+        else -> OmnisStrings.tabTitle(tab, lang)
     }
 }
+

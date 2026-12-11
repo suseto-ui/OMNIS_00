@@ -112,11 +112,13 @@ def get_max_upload_decoded_bytes() -> int:
 
 
 def get_inference_timeout_seconds() -> float:
-    raw = os.getenv("INFERENCE_TIMEOUT_SECONDS", "30.0").strip()
-    try:
-        return max(1.0, min(120.0, float(raw)))
-    except ValueError:
-        return 30.0
+    raw = os.getenv("INFERENCE_TIMEOUT_SECONDS", "").strip()
+    if raw:
+        try:
+            return max(1.0, min(120.0, float(raw)))
+        except ValueError:
+            return 30.0
+    return max(1.0, min(120.0, float(OmnisSettings().INFERENCE_TIMEOUT_SECONDS)))
 
 
 def estimate_tokens(text: str) -> int:
@@ -388,11 +390,12 @@ class InferenceRateLimiter:
     def _current_limits(self, user_role: str) -> Tuple[int, int, int, int, float]:
         settings = OmnisSettings()
         user_rpm = max(1, int(os.getenv("RATE_LIMIT_REQUESTS_PER_MINUTE", str(settings.RATE_LIMIT_REQUESTS_PER_MINUTE))))
-        ip_rpm = max(1, int(os.getenv("RATE_LIMIT_IP_REQUESTS_PER_MINUTE", str(user_rpm * 2))))
+        ip_default = max(settings.RATE_LIMIT_IP_REQUESTS_PER_MINUTE, user_rpm * 2)
+        ip_rpm = max(1, int(os.getenv("RATE_LIMIT_IP_REQUESTS_PER_MINUTE", str(ip_default))))
         daily_tokens = max(100, int(os.getenv("RATE_LIMIT_DAILY_TOKENS", str(settings.RATE_LIMIT_DAILY_TOKENS))))
-        default_reqs = DEFAULT_ROLE_DAILY_REQUESTS.get(user_role.upper(), 120)
+        default_reqs = DEFAULT_ROLE_DAILY_REQUESTS.get(user_role.upper(), settings.RATE_LIMIT_DAILY_REQUESTS)
         daily_requests = max(1, int(os.getenv("RATE_LIMIT_DAILY_REQUESTS", str(default_reqs))))
-        daily_cost = max(0.01, float(os.getenv("RATE_LIMIT_DAILY_COST_USD", "5.0")))
+        daily_cost = max(0.01, float(os.getenv("RATE_LIMIT_DAILY_COST_USD", str(settings.RATE_LIMIT_DAILY_COST_USD))))
         return user_rpm, ip_rpm, daily_tokens, daily_requests, daily_cost
 
     def _prune_window(self, window: Deque[float], now: float) -> None:

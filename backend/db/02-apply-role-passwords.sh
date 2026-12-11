@@ -29,5 +29,9 @@ BEGIN
   ALTER PUBLICATION electric_publication_default OWNER TO omnis_sync_repl;
 END \$\$;"
 psql_exec -c "GRANT ALL ON TABLE public.messages, public.goals, public.rag_fragments, public.tensor_states_8d TO omnis_sync_repl;"
-psql_exec -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO omnis_sync_repl;"
+psql_exec -c "GRANT USAGE ON SCHEMA ag_catalog TO omnis_app_rw;"
+psql_exec -c "GRANT SELECT ON ag_catalog.ag_graph, ag_catalog.ag_label TO omnis_app_rw;"
+psql_exec -c "GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA ag_catalog TO omnis_app_rw;"
+psql_exec -c "GRANT SELECT, INSERT, UPDATE, DELETE ON public.secret_vault, public.runtime_config, public.model_registry, public.prompt_policies TO omnis_app_rw;"
+psql_exec -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO omnis_app_rw, omnis_sync_repl;"
 

@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 import ssl
 from pathlib import Path
 from typing import Any, AsyncGenerator, Dict, Iterable, List, Optional
 
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
 from backend.config import is_production_env
@@ -192,6 +193,17 @@ def _build_engine_kwargs(url: str) -> Dict[str, Any]:
     return engine_kwargs
 
 
+def _attach_sqlite_foreign_keys_pragma(target_engine: AsyncEngine, url: str) -> None:
+    if "sqlite" not in url:
+        return
+
+    @event.listens_for(target_engine.sync_engine, "connect")
+    def _enable_sqlite_foreign_keys(dbapi_connection: Any, _connection_record: Any) -> None:
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON;")
+        cursor.close()
+
+
 def configure_database(
     raw_database_url: Optional[str] = None,
     raw_audit_url: Optional[str] = None,
@@ -229,6 +241,7 @@ def configure_database(
         try:
             url = _normalize_async_db_url(DATABASE_URL)
             engine = create_async_engine(url, **_build_engine_kwargs(url))
+            _attach_sqlite_foreign_keys_pragma(engine, url)
             async_session_factory = async_sessionmaker(
                 bind=engine,
                 class_=AsyncSession,
@@ -258,6 +271,7 @@ def configure_database(
         try:
             audit_url = _normalize_async_db_url(AUDIT_DATABASE_URL)
             audit_engine = create_async_engine(audit_url, echo=False, pool_pre_ping=True, pool_recycle=300)
+            _attach_sqlite_foreign_keys_pragma(audit_engine, audit_url)
             audit_session_factory = async_sessionmaker(
                 bind=audit_engine, class_=AsyncSession, expire_on_commit=False
             )
@@ -321,12 +335,13 @@ async def init_db() -> None:
             await conn.execute(text("SELECT 1"))
             dialect_name = conn.dialect.name
             if dialect_name != "sqlite":
-                for ext_stmt in (
-                    "CREATE EXTENSION IF NOT EXISTS vector;",
-                    "CREATE EXTENSION IF NOT EXISTS age;",
-                    "CREATE EXTENSION IF NOT EXISTS pgcrypto;",
-                ):
-                    await conn.execute(text(ext_stmt))
+                ext_res = await conn.execute(
+                    text("SELECT extname FROM pg_extension WHERE extname IN ('vector', 'age', 'pgcrypto')")
+                )
+                installed_exts = {row[0] for row in ext_res.fetchall()}
+                for ext_name in ("vector", "age", "pgcrypto"):
+                    if ext_name not in installed_exts:
+                        await conn.execute(text(f"CREATE EXTENSION IF NOT EXISTS {ext_name};"))
             await conn.run_sync(_run_alembic_upgrade_sync)
 
         if engine.dialect.name != "sqlite":
@@ -472,8 +487,29 @@ def get_pool_status() -> Dict[str, Any]:
 
 
 # ==========================================================
-# Hybridní vyhledávání (HNSW Cosine Distance + RRF Fusion)
+# Hybridní vyhledávání (64D HNSW Cosine Distance + RRF Fusion)
 # ==========================================================
+
+def project_embedding_to_64d(embedding: Optional[Iterable[float]]) -> List[float]:
+    """Deterministicky promítne libovolný vektor (např. 768D) do L2-normalizovaného 64D vektoru."""
+    if embedding is None:
+        return [0.0] * 64
+    raw = [float(v) if math.isfinite(float(v)) else 0.0 for v in embedding]
+    if not raw:
+        return [0.0] * 64
+
+    buckets = [0.0] * 64
+    counts = [0] * 64
+    for idx, val in enumerate(raw):
+        b = idx % 64
+        buckets[b] += val
+        counts[b] += 1
+
+    averaged = [buckets[i] / counts[i] if counts[i] > 0 else 0.0 for i in range(64)]
+    norm = math.sqrt(sum(v * v for v in averaged))
+    if norm <= 1e-12:
+        return [round(1.0 / math.sqrt(64.0), 6)] * 64
+    return [round(v / norm, 6) for v in averaged]
 
 async def upsert_rag_memory_64d(
     db: AsyncSession,
@@ -582,93 +618,58 @@ async def hybrid_search_knowledge(
             if query_embedding and dialect_str != "sqlite":
                 import json
 
-                query_vec_str = json.dumps([float(v) for v in query_embedding])
-                if len(query_embedding) == 64:
-                    try:
-                        await db.execute(text("SET LOCAL hnsw.ef_search = 64;"))
-                    except Exception:
-                        pass
+                vec_64 = project_embedding_to_64d(query_embedding)
+                query_vec_str = json.dumps(vec_64)
+                try:
+                    await db.execute(text("SET LOCAL hnsw.ef_search = 64;"))
+                except Exception:
+                    pass
 
-                    if user_id:
-                        rag64_sql = text("""
-                            SELECT id::text, content, domain, importance_score, metadata_json,
-                                   (embedding <=> CAST(:query_vec AS vector(64))) AS cosine_distance
-                            FROM public.rag_memory_64d
-                            WHERE user_id = :user_id
-                            ORDER BY cosine_distance ASC
-                            LIMIT :search_limit;
-                        """)
-                        rag_params = {"query_vec": query_vec_str, "user_id": user_id, "search_limit": limit * 2}
-                    else:
-                        rag64_sql = text("""
-                            SELECT id::text, content, domain, importance_score, metadata_json,
-                                   (embedding <=> CAST(:query_vec AS vector(64))) AS cosine_distance
-                            FROM public.rag_memory_64d
-                            ORDER BY cosine_distance ASC
-                            LIMIT :search_limit;
-                        """)
-                        rag_params = {"query_vec": query_vec_str, "search_limit": limit * 2}
-
-                    try:
-                        rag_res = await db.execute(rag64_sql, rag_params)
-                        for rank, row in enumerate(rag_res.fetchall(), start=1):
-                            doc_id = str(row[0])
-                            dense_ranks[doc_id] = rank
-                            if doc_id not in results_map:
-                                results_map[doc_id] = {
-                                    "id": doc_id,
-                                    "content": row[1],
-                                    "memory_type": row[2] or "rag_64d",
-                                    "importance_score": float(row[3] or 1.0),
-                                    "metadata": row[4] or {},
-                                    "cosine_distance": float(row[5] or 0.0),
-                                }
-                    except Exception as rag_err:
-                        logger.debug("rag_memory_64d dense lookup fallback to vector_memories: %s", rag_err)
-
-                    if not dense_ranks:
-                        if user_id:
-                            dense_sql = text("""
-                                SELECT vm.id, vm.content, vm.memory_type, vm.importance_score, vm.metadata_json,
-                                       (vm.embedding_64 <=> CAST(:query_vec AS vector)) as cosine_distance
-                                FROM vector_memories vm
-                                JOIN conversations c ON vm.conversation_id = c.id
-                                WHERE vm.embedding_64 IS NOT NULL AND c.user_id = :user_id
-                                ORDER BY cosine_distance ASC
-                                LIMIT :search_limit;
-                            """)
-                            dense_params = {"query_vec": query_vec_str, "user_id": user_id, "search_limit": limit * 2}
-                        else:
-                            dense_sql = text("""
-                                SELECT id, content, memory_type, importance_score, metadata_json,
-                                       (embedding_64 <=> CAST(:query_vec AS vector)) as cosine_distance
-                                FROM vector_memories
-                                WHERE embedding_64 IS NOT NULL
-                                ORDER BY cosine_distance ASC
-                                LIMIT :search_limit;
-                            """)
-                            dense_params = {"query_vec": query_vec_str, "search_limit": limit * 2}
-                        dense_res = await db.execute(dense_sql, dense_params)
-                        for rank, row in enumerate(dense_res.fetchall(), start=1):
-                            doc_id = str(row[0])
-                            dense_ranks[doc_id] = rank
-                            if doc_id not in results_map:
-                                results_map[doc_id] = {
-                                    "id": doc_id,
-                                    "content": row[1],
-                                    "memory_type": row[2],
-                                    "importance_score": float(row[3] or 1.0),
-                                    "metadata": row[4] or {},
-                                    "cosine_distance": float(row[5] or 0.0),
-                                }
+                if user_id:
+                    rag64_sql = text("""
+                        SELECT id::text, content, domain, importance_score, metadata_json,
+                               (embedding <=> CAST(:query_vec AS vector(64))) AS cosine_distance
+                        FROM public.rag_memory_64d
+                        WHERE user_id = :user_id
+                        ORDER BY cosine_distance ASC
+                        LIMIT :search_limit;
+                    """)
+                    rag_params = {"query_vec": query_vec_str, "user_id": user_id, "search_limit": limit * 2}
                 else:
+                    rag64_sql = text("""
+                        SELECT id::text, content, domain, importance_score, metadata_json,
+                               (embedding <=> CAST(:query_vec AS vector(64))) AS cosine_distance
+                        FROM public.rag_memory_64d
+                        ORDER BY cosine_distance ASC
+                        LIMIT :search_limit;
+                    """)
+                    rag_params = {"query_vec": query_vec_str, "search_limit": limit * 2}
+
+                try:
+                    rag_res = await db.execute(rag64_sql, rag_params)
+                    for rank, row in enumerate(rag_res.fetchall(), start=1):
+                        doc_id = str(row[0])
+                        dense_ranks[doc_id] = rank
+                        if doc_id not in results_map:
+                            results_map[doc_id] = {
+                                "id": doc_id,
+                                "content": row[1],
+                                "memory_type": row[2] or "rag_64d",
+                                "importance_score": float(row[3] or 1.0),
+                                "metadata": row[4] or {},
+                                "cosine_distance": float(row[5] or 0.0),
+                            }
+                except Exception as rag_err:
+                    logger.debug("rag_memory_64d dense lookup fallback to vector_memories: %s", rag_err)
+
+                if not dense_ranks:
                     if user_id:
                         dense_sql = text("""
                             SELECT vm.id, vm.content, vm.memory_type, vm.importance_score, vm.metadata_json,
-                                   (CAST(vm.embedding AS text)::vector <=> CAST(:query_vec AS vector)) as cosine_distance
+                                   (vm.embedding_64 <=> CAST(:query_vec AS vector(64))) as cosine_distance
                             FROM vector_memories vm
                             JOIN conversations c ON vm.conversation_id = c.id
-                            WHERE vm.embedding IS NOT NULL AND c.user_id = :user_id
+                            WHERE vm.embedding_64 IS NOT NULL AND c.user_id = :user_id
                             ORDER BY cosine_distance ASC
                             LIMIT :search_limit;
                         """)
@@ -676,9 +677,9 @@ async def hybrid_search_knowledge(
                     else:
                         dense_sql = text("""
                             SELECT id, content, memory_type, importance_score, metadata_json,
-                                   (CAST(embedding AS text)::vector <=> CAST(:query_vec AS vector)) as cosine_distance
+                                   (embedding_64 <=> CAST(:query_vec AS vector(64))) as cosine_distance
                             FROM vector_memories
-                            WHERE embedding IS NOT NULL
+                            WHERE embedding_64 IS NOT NULL
                             ORDER BY cosine_distance ASC
                             LIMIT :search_limit;
                         """)

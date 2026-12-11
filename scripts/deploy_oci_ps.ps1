@@ -372,7 +372,7 @@ echo "Aktualizovano na commit: `$(git rev-parse --short HEAD)"
                 Push-Location $RepoRoot
                 try {
                     & $tarExe -czf $archivePath `
-                        --exclude=".git" --exclude=".env" --exclude=".env.*" `
+                        --exclude=".git" --exclude=".env" --exclude=".env.local" --exclude=".env.server*" `
                         --exclude=".gradle" --exclude="app/build" --exclude="build" `
                         --exclude="release-*" --exclude="__pycache__" --exclude=".venv" `
                         --exclude="*.apk" --exclude="*.aab" --exclude="*.jks" --exclude="*.keystore" .

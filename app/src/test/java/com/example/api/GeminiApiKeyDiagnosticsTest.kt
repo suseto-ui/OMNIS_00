@@ -12,7 +12,7 @@ class GeminiApiKeyDiagnosticsTest {
 
     @Test
     fun testKeyMasking_validKey() {
-        val key = "AIzaSyAbcdef1234567890xyzQWERT"
+        val key = "AIzaSyAb_MOCK_TEST"
         val masked = GeminiDiagnosticService.maskApiKey(key)
         assertEquals("AIzaSy...WERT", masked)
     }

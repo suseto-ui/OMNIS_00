@@ -87,7 +87,7 @@ object OmnisSyncManager {
                         val threadObj = JSONObject().apply {
                             put("id", t.threadId)
                             put("title", t.threadTitle)
-                            put("ontologyDomain", "SYSTEMS_INTELLIGENCE")
+                            put("ontology_domain", "SYSTEMS_INTELLIGENCE")
                         }
                         threadsArray.put(threadObj)
                     }

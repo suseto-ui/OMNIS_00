@@ -51,6 +51,7 @@ class UserProfileResponse(BaseModel):
 
 class SyncMessageItem(BaseModel):
     id: int
+    idempotency_key: Optional[str] = None
     role: str
     content: str
     cognitive_process: Optional[str] = ""
@@ -69,12 +70,22 @@ class SyncMessageItem(BaseModel):
     timestamp: int
     defense_tier: str = "APPROVED"
     defense_notes: Optional[str] = ""
+    q_omnis_index: float = 0.5
+    quality_tier: str = "VERIFIED"
+    confidence_score: float = 0.5
+    reliability_status: str = "HIGH"
+    is_glitch_triggered: bool = False
+    topological_diagnostic: Optional[str] = ""
+    audit_commitment_hash: Optional[str] = None
+    proof_of_necessity: Optional[str] = ""
+    suggested_clarifications: Optional[str] = ""
     thread_id: str = "thread_main"
     thread_title: str = "Hlavní vlákno"
     user_name: str = "operator"
 
 class SyncMessagesRequest(BaseModel):
-    messages: List[SyncMessageItem]
+    messages: List[SyncMessageItem] = Field(default_factory=list)
+    records: Optional[List[SyncMessageItem]] = None
     client_version: Optional[str] = "4.5"
     device_id: Optional[str] = None
 
@@ -86,7 +97,11 @@ class SyncMessagesResponse(BaseModel):
 
 class SyncMemoryItem(BaseModel):
     id: int
-    content: str
+    idempotency_key: Optional[str] = None
+    content: Optional[str] = ""
+    title: Optional[str] = None
+    summary: Optional[str] = None
+    embedding_64: Optional[List[float]] = None
     domain: str = "SYSTEMS_INTELLIGENCE"
     val_sys: float = 0.5
     val_econ: float = 0.5
@@ -101,7 +116,8 @@ class SyncMemoryItem(BaseModel):
     user_name: str = "operator"
 
 class SyncMemoryRequest(BaseModel):
-    fragments: List[SyncMemoryItem]
+    fragments: List[SyncMemoryItem] = Field(default_factory=list)
+    client_version: Optional[str] = "4.5"
 
 class SyncMemoryResponse(BaseModel):
     synced_count: int
@@ -112,11 +128,12 @@ class SyncTelemetryItem(BaseModel):
     level: str
     tag: str
     message: str
-    metadata_json: Optional[str] = ""
+    metadata_json: Optional[str] = "{}"
     timestamp: int
 
 class SyncTelemetryRequest(BaseModel):
-    logs: List[SyncTelemetryItem]
+    logs: List[SyncTelemetryItem] = Field(default_factory=list)
+    client_version: Optional[str] = "4.5"
 
 class SyncTelemetryResponse(BaseModel):
     synced_count: int
@@ -206,7 +223,7 @@ class ChatMessage(BaseModel):
 
 class MessageSchema(BaseModel):
     id: str
-    conversation_id: str
+    conversation_id: Optional[str] = None
     role: str
     content: str
     cognitive_thoughts: Optional[str] = None

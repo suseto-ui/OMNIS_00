@@ -19,6 +19,17 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 try:
+    from backend.config import OmnisSettings as _OmnisSettings
+except ImportError:  # pragma: no cover - stdlib fallback without pydantic
+    class _OmnisSettings:  # type: ignore[no-redef]
+        GEMMA4_API_BASE_URL: str = "http://host.docker.internal:11434/v1"
+        GEMMA4_MODEL_NAME: str = "gemma4:e4b"
+        GEMINI_MODEL: str = "gemini-3.5-flash"
+        LLM_PROVIDER_MODE: str = "gemma4_local"
+
+OmnisSettings = _OmnisSettings
+
+try:
     import httpx
 except ImportError:  # pragma: no cover
     httpx = None  # type: ignore[assignment]
@@ -220,14 +231,15 @@ def load_gemma4_agent_config(config_path: Optional[Path] = None) -> Dict[str, An
 
 class LLMCascadeRouter:
     def __init__(self, agent_config_path: Optional[Path] = None):
+        settings = OmnisSettings()
         self.gemma_config = load_gemma4_agent_config(agent_config_path)
-        self.gemma_base_url = os.getenv("GEMMA4_API_BASE_URL", "http://host.docker.internal:11434/v1")
-        self.gemma_model = os.getenv("GEMMA4_MODEL_NAME", "gemma4:e4b")
+        self.gemma_base_url = os.getenv("GEMMA4_API_BASE_URL", settings.GEMMA4_API_BASE_URL)
+        self.gemma_model = os.getenv("GEMMA4_MODEL_NAME", settings.GEMMA4_MODEL_NAME)
         self.groq_key = os.getenv("GROQ_API_KEY", "")
         self.gemini_key = os.getenv("GEMINI_API_KEY", "")
-        self.gemini_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+        self.gemini_model = os.getenv("GEMINI_MODEL", settings.GEMINI_MODEL)
         self.openrouter_key = os.getenv("OPENROUTER_API_KEY", "")
-        self.mode = os.getenv("LLM_PROVIDER_MODE", "gemma4_local").lower()
+        self.mode = os.getenv("LLM_PROVIDER_MODE", settings.LLM_PROVIDER_MODE).lower()
         self.breakers: Dict[str, ProviderCircuitBreaker] = {
             "gemma4_local": ProviderCircuitBreaker(name="gemma4_local"),
             "groq": ProviderCircuitBreaker(name="groq"),
@@ -335,7 +347,7 @@ class LLMCascadeRouter:
     ) -> Optional[str]:
         if not api_key or httpx is None:
             return None
-        model = self.gemini_model or os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+        model = self.gemini_model or os.getenv("GEMINI_MODEL", OmnisSettings().GEMINI_MODEL)
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
 

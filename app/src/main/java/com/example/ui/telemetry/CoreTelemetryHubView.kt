@@ -34,6 +34,7 @@ import com.example.api.OmnisGeminiClient
 import com.example.auth.UserRole
 import com.example.data.OmnisRecord
 import com.example.gateway.OmnisCircuitBreaker
+import com.example.mapOmnisRecordsToSemanticRecords
 import com.example.ui.CognitiveNodesView
 import com.example.ui.OctagonDashboard
 import com.example.ui.OmnisTab
@@ -46,6 +47,8 @@ import com.example.ui.causal.CausalSimulatorView
 import com.example.ui.components.SyncLogScreen
 import com.example.ui.debate.MultiAgentDebateView
 import com.example.ui.dialectics.DialecticEngineView
+import com.example.ui.localization.AppLanguage
+import com.example.ui.localization.AppLocaleManager
 import com.example.ui.theme.*
 
 /**
@@ -66,6 +69,8 @@ fun CoreTelemetryHubView(
     var telemetrySubTool by rememberSaveable { mutableIntStateOf(0) }
     var redTeamSubTool by rememberSaveable { mutableIntStateOf(0) }
     var matrixSubTool by rememberSaveable { mutableIntStateOf(0) }
+    val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
+    val isEnglish = currentLang == AppLanguage.EN
 
     val isAdmin = userRole == UserRole.ADMIN_OPERATOR
 
@@ -75,11 +80,10 @@ fun CoreTelemetryHubView(
             .background(OmnisBgDark)
             .testTag("core_telemetry_hub")
     ) {
-        // Hlavní 3-sekční přepínač (Telemetrie & Jističe / Red-Teaming & Audit / 8D & Kauzální analýza)
         val sections = listOf(
-            Triple(0, "Telemetrie & Jističe", Icons.Default.Speed),
+            Triple(0, if (isEnglish) "Telemetry & Breakers" else "Telemetrie & Jističe", Icons.Default.Speed),
             Triple(1, "Red-Teaming & Audit", Icons.Default.Shield),
-            Triple(2, "8D & Kauzální analýza", Icons.Default.Analytics)
+            Triple(2, if (isEnglish) "8D & Causal Analysis" else "8D & Kauzální analýza", Icons.Default.Analytics)
         )
 
         Surface(
@@ -131,21 +135,21 @@ fun CoreTelemetryHubView(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         HubSubToolChip(
-                            label = "Systémové logy",
+                            label = if (isEnglish) "System Logs" else "Systémové logy",
                             selected = telemetrySubTool == 0,
                             accent = OmnisCyan,
                             testTag = "core_sub_telemetry_logs",
                             onClick = { telemetrySubTool = 0 }
                         )
                         HubSubToolChip(
-                            label = "APEX Metriky",
+                            label = if (isEnglish) "APEX Metrics" else "APEX Metriky",
                             selected = telemetrySubTool == 1,
                             accent = OmnisCyan,
                             testTag = "core_sub_apex_metrics",
                             onClick = { telemetrySubTool = 1 }
                         )
                         HubSubToolChip(
-                            label = "Sync Logy",
+                            label = if (isEnglish) "Sync Logs" else "Sync Logy",
                             selected = telemetrySubTool == 2,
                             accent = OmnisEmerald,
                             testTag = "core_sub_sync_logs",
@@ -181,14 +185,14 @@ fun CoreTelemetryHubView(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         HubSubToolChip(
-                            label = "Dialektika",
+                            label = if (isEnglish) "Dialectics" else "Dialektika",
                             selected = redTeamSubTool == 0,
                             accent = OmnisViolet,
                             testTag = "core_sub_dialectics",
                             onClick = { redTeamSubTool = 0 }
                         )
                         HubSubToolChip(
-                            label = "Multi-Agent Debata",
+                            label = if (isEnglish) "Multi-Agent Debate" else "Multi-Agent Debata",
                             selected = redTeamSubTool == 1,
                             accent = OmnisCyan,
                             testTag = "core_sub_multi_agent",
@@ -196,7 +200,7 @@ fun CoreTelemetryHubView(
                         )
                         if (isAdmin) {
                             HubSubToolChip(
-                                label = "Produkční Audit",
+                                label = if (isEnglish) "Production Audit" else "Produkční Audit",
                                 selected = redTeamSubTool == 2,
                                 accent = OmnisEmerald,
                                 testTag = "core_sub_prod_audit",
@@ -210,7 +214,7 @@ fun CoreTelemetryHubView(
                                 onClick = { redTeamSubTool = 3 }
                             )
                             HubSubToolChip(
-                                label = "Sémantický Test",
+                                label = if (isEnglish) "Semantic Test" else "Sémantický Test",
                                 selected = redTeamSubTool == 4,
                                 accent = OmnisCyan,
                                 testTag = "core_sub_semantic_test",
@@ -255,15 +259,40 @@ fun CoreTelemetryHubView(
                                     onClearLlmAnalysis = viewModel::clearLlmErrorAnalysis
                                 )
                             }
-                            else -> TestSemanticChatView(
-                                records = emptyList(),
-                                isLoading = isLoading,
-                                inputQuery = inputQuery,
-                                onQueryChange = viewModel::onQueryChange,
-                                onSend = { viewModel.sendQuery() },
-                                onWeightChange = { _, _, _, _ -> },
-                                onReSynthesize = { _, _ -> }
-                            )
+                            else -> {
+                                val weightOverrides = remember { mutableStateMapOf<Pair<Long, String>, Float>() }
+                                val semanticRecords = remember(records, weightOverrides.toMap(), isEnglish) {
+                                    mapOmnisRecordsToSemanticRecords(records, weightOverrides, isEnglish)
+                                }
+                                TestSemanticChatView(
+                                    records = semanticRecords,
+                                    isLoading = isLoading,
+                                    inputQuery = inputQuery,
+                                    onQueryChange = viewModel::onQueryChange,
+                                    onSend = { viewModel.sendQuery() },
+                                    onWeightChange = { recId, _, word, value ->
+                                        weightOverrides[recId to word] = value
+                                        when (word.uppercase()) {
+                                            "SYS" -> viewModel.setSimSys(value)
+                                            "ECON" -> viewModel.setSimEcon(value)
+                                            "PSYCH" -> viewModel.setSimPsych(value)
+                                            "ECO" -> viewModel.setSimEco(value)
+                                            "LAW" -> viewModel.setSimLaw(value)
+                                            "SEC" -> viewModel.setSimSec(value)
+                                            "PHYS" -> viewModel.setSimPhys(value)
+                                            "SOC" -> viewModel.setSimSoc(value)
+                                        }
+                                    },
+                                    onReSynthesize = { recId, domain ->
+                                        val prompt = if (isEnglish) {
+                                            "Re-synthesize semantic context (domain=$domain, recordId=$recId) with updated 8D weights."
+                                        } else {
+                                            "Re-syntéza sémantického kontextu (doména=$domain, recordId=$recId) s upravenými 8D vahami."
+                                        }
+                                        viewModel.sendQuery(prompt)
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -279,21 +308,21 @@ fun CoreTelemetryHubView(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         HubSubToolChip(
-                            label = "8D Matice",
+                            label = if (isEnglish) "8D Matrix" else "8D Matice",
                             selected = matrixSubTool == 0,
                             accent = OmnisViolet,
                             testTag = "core_sub_8d_matrix",
                             onClick = { matrixSubTool = 0 }
                         )
                         HubSubToolChip(
-                            label = "Kauzální Simulátor",
+                            label = if (isEnglish) "Causal Simulator" else "Kauzální Simulátor",
                             selected = matrixSubTool == 1,
                             accent = OmnisCyan,
                             testTag = "core_sub_causal",
                             onClick = { matrixSubTool = 1 }
                         )
                         HubSubToolChip(
-                            label = "Tenzorový Dohled",
+                            label = if (isEnglish) "Tensor Oversight" else "Tenzorový Dohled",
                             selected = matrixSubTool == 2,
                             accent = OmnisEmerald,
                             testTag = "core_sub_tensor_oversight",
@@ -301,7 +330,7 @@ fun CoreTelemetryHubView(
                         )
                         if (isAdmin) {
                             HubSubToolChip(
-                                label = "Kognitivní Uzly",
+                                label = if (isEnglish) "Cognitive Nodes" else "Kognitivní Uzly",
                                 selected = matrixSubTool == 3,
                                 accent = OmnisAmber,
                                 testTag = "core_sub_cognitive_nodes",
@@ -405,6 +434,8 @@ private fun LiveCascadeTelemetryCard(modifier: Modifier = Modifier) {
     val keyPoolLogs by OmnisGeminiClient.keyPoolLog.collectAsStateWithLifecycle()
     val lastError by OmnisGeminiClient.lastOnlineError.collectAsStateWithLifecycle()
     val breaker by OmnisCircuitBreaker.telemetry.collectAsStateWithLifecycle()
+    val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
+    val isEnglish = currentLang == AppLanguage.EN
 
     val isDegraded = breaker.isDegraded || !lastError.isNullOrBlank()
     val statusColor = if (isDegraded) OmnisAmber else OmnisEmerald
@@ -437,12 +468,12 @@ private fun LiveCascadeTelemetryCard(modifier: Modifier = Modifier) {
                     )
                     Icon(
                         imageVector = Icons.Default.Layers,
-                        contentDescription = "Živá kaskáda modelů",
+                        contentDescription = if (isEnglish) "Live model cascade" else "Živá kaskáda modelů",
                         tint = OmnisCyan,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "AI KASKÁDA: $activeModel",
+                        text = if (isEnglish) "AI CASCADE: $activeModel" else "AI KASKÁDA: $activeModel",
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.5.sp,
@@ -480,7 +511,7 @@ private fun LiveCascadeTelemetryCard(modifier: Modifier = Modifier) {
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
-                            contentDescription = "Resetovat jistič",
+                            contentDescription = if (isEnglish) "Reset breaker" else "Resetovat jistič",
                             tint = if (canDirectReset) OmnisEmerald else OmnisTextMuted,
                             modifier = Modifier.size(14.dp)
                         )
@@ -500,14 +531,19 @@ private fun LiveCascadeTelemetryCard(modifier: Modifier = Modifier) {
             }
 
             val quotaText = breaker.quota?.takeIf { it.hasRpmData }?.let {
-                " • Kvóta: ${it.remaining ?: "?"}/${it.limit ?: "?"}"
+                if (isEnglish) " • Quota: ${it.remaining ?: "?"}/${it.limit ?: "?"}"
+                else " • Kvóta: ${it.remaining ?: "?"}/${it.limit ?: "?"}"
             }.orEmpty()
             val cooldownText = if (breaker.cooldownRemainingSeconds > 0L) {
                 " • Cooldown: ${breaker.cooldownRemainingSeconds}s"
             } else ""
 
             Text(
-                text = "Zdroj: $activeKeyName • Breaker: ${breaker.state.name} (Selhání: ${breaker.consecutiveFailures})$cooldownText$quotaText",
+                text = if (isEnglish) {
+                    "Source: $activeKeyName • Breaker: ${breaker.state.name} (Failures: ${breaker.consecutiveFailures})$cooldownText$quotaText"
+                } else {
+                    "Zdroj: $activeKeyName • Breaker: ${breaker.state.name} (Selhání: ${breaker.consecutiveFailures})$cooldownText$quotaText"
+                },
                 color = OmnisCyan,
                 fontSize = 10.5.sp,
                 fontFamily = FontFamily.Monospace
@@ -529,7 +565,7 @@ private fun LiveCascadeTelemetryCard(modifier: Modifier = Modifier) {
                 ) {
                     Icon(
                         imageVector = Icons.Default.BugReport,
-                        contentDescription = "Poslední chyba kaskády",
+                        contentDescription = if (isEnglish) "Last cascade error" else "Poslední chyba kaskády",
                         tint = OmnisAmber,
                         modifier = Modifier.size(14.dp)
                     )

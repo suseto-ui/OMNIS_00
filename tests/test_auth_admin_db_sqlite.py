@@ -124,6 +124,17 @@ def test_database_module_normalization_rag64_hybrid_and_pool(tmp_path: Path) -> 
                         content="Bad dim",
                         embedding_64=[0.1] * 8,
                     )
+                sess.add(
+                    User(
+                        id="sq-u1",
+                        username="sq_u1",
+                        email="sq_u1@omnis.local",
+                        role="STANDARD_USER",
+                        is_active=True,
+                        is_approved=True,
+                    )
+                )
+                await sess.flush()
                 conv = Conversation(id="conv-rag-1", user_id="sq-u1", title="RAG", ontology_domain="SYS")
                 sess.add(conv)
                 await sess.flush()
@@ -562,5 +573,93 @@ def test_audit_akge_memory_epistemic_and_system_routes(
         asyncio.run(_async_index_document_chunks("doc-1", "Manual", ["chunk alpha", "chunk beta"], "SYS", 1.1))
         assert sq_client.get("/api/epistemic/stats", headers=sq_std_h).json()["total_memories"] >= 2
         assert sq_client.get("/api/epistemic/export?limit=10", headers=sq_adm_h).json()["export_count"] >= 2
+    finally:
+        _dispose_sqlite_db()
+
+
+def test_sqlite_foreign_key_violation_cascade_and_rollback(tmp_path: Path) -> None:
+    """Ověří PRAGMA foreign_keys=ON, selhání cizího klíče, rollback transakce i ON DELETE CASCADE."""
+    from sqlalchemy import select as sa_select
+    from sqlalchemy.exc import IntegrityError
+    from backend.models import ImpactMatrixMetric, Message
+
+    _init_sqlite_db(tmp_path, "fk_rollback.db")
+    try:
+        async def _verify_fk_and_rollback() -> None:
+            async with db_module.async_session_factory() as s:
+                fk_state = (await s.execute(text("PRAGMA foreign_keys"))).scalar_one()
+                assert fk_state == 1
+
+                # 1. Porušení cizího klíče + explicitní rollback celé transakce
+                s.add(
+                    User(
+                        id="fk-rolled-back-user",
+                        username="fk_rb_user",
+                        email="fk_rb@omnis.local",
+                        role="STANDARD_USER",
+                        is_active=True,
+                        is_approved=True,
+                    )
+                )
+                s.add(
+                    Conversation(
+                        id="fk-orphan-conv",
+                        user_id="nonexistent-user-id",
+                        title="Orphan Conversation",
+                        ontology_domain="SYS",
+                    )
+                )
+                with pytest.raises(IntegrityError):
+                    await s.commit()
+                await s.rollback()
+
+                res = await s.execute(sa_select(User).where(User.id == "fk-rolled-back-user"))
+                assert res.scalar_one_or_none() is None
+
+                # 2. Platný zápis + ON DELETE CASCADE přes Conversation -> Message -> ImpactMatrixMetric & VectorMemory
+                u = User(
+                    id="fk-owner-1",
+                    username="fk_owner",
+                    email="fk_owner@omnis.local",
+                    role="STANDARD_USER",
+                    is_active=True,
+                    is_approved=True,
+                )
+                c = Conversation(id="fk-conv-1", user_id="fk-owner-1", title="FK Cascade", ontology_domain="SYS")
+                m = Message(
+                    id="00000000-0000-0000-0000-0000000000f1",
+                    conversation_id="fk-conv-1",
+                    user_id="fk-owner-1",
+                    role="assistant",
+                    content="Cascade test",
+                )
+                s.add_all([u, c, m])
+                await s.flush()
+                s.add(
+                    ImpactMatrixMetric(
+                        id="fk-metric-1",
+                        message_id=m.id,
+                        conversation_id=c.id,
+                        composite_score=0.8,
+                    )
+                )
+                s.add(
+                    VectorMemory(
+                        id="fk-vm-1",
+                        conversation_id=c.id,
+                        content="Cascade memory",
+                        embedding=[0.1] * 64,
+                    )
+                )
+                await s.commit()
+
+                await s.delete(c)
+                await s.commit()
+
+                assert (await s.execute(sa_select(Message).where(Message.id == m.id))).scalar_one_or_none() is None
+                assert (await s.execute(sa_select(ImpactMatrixMetric).where(ImpactMatrixMetric.id == "fk-metric-1"))).scalar_one_or_none() is None
+                assert (await s.execute(sa_select(VectorMemory).where(VectorMemory.id == "fk-vm-1"))).scalar_one_or_none() is None
+
+        asyncio.run(_verify_fk_and_rollback())
     finally:
         _dispose_sqlite_db()
