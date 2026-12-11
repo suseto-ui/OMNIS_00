@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -43,6 +44,7 @@ fun ProfileScreen(
     var isEditMode by remember { mutableStateOf(false) }
     var bio by remember(profile) { mutableStateOf(profile?.bio ?: "") }
     var avatarUrl by remember(profile) { mutableStateOf(profile?.avatarUrl ?: "") }
+    var saveStatusMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.loadUserProfile()
@@ -52,6 +54,7 @@ fun ProfileScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(OmnisBgDark)
+            .navigationBarsPadding()
             .padding(16.dp)
     ) {
         if (isLoading && profile == null) {
@@ -111,20 +114,42 @@ fun ProfileScreen(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
+                        val isAdminRole = profile?.role?.contains("ADMIN", ignoreCase = true) == true
+                        val badgeColor = if (isAdminRole) OmnisAmber else OmnisEmerald
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = OmnisBgDark,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, OmnisEmerald.copy(alpha = 0.5f))
+                            border = androidx.compose.foundation.BorderStroke(1.dp, badgeColor.copy(alpha = 0.55f)),
+                            modifier = Modifier.testTag("profile_role_badge")
                         ) {
                             Text(
-                                text = "${if (isEnglish) "ROLE" else "ROLE"}: ${profile?.role ?: if (isEnglish) "STANDARD" else "BĚŽNÝ UŽIVATEL"}",
-                                color = OmnisEmerald,
+                                text = "ROLE: ${profile?.role ?: if (isEnglish) "STANDARD" else "BĚŽNÝ UŽIVATEL"}",
+                                color = badgeColor,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                                 fontFamily = FontFamily.Monospace
                             )
                         }
+                    }
+                }
+
+                saveStatusMessage?.let { status ->
+                    Surface(
+                        color = OmnisEmerald.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(10.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, OmnisEmerald.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("profile_save_status")
+                    ) {
+                        Text(
+                            text = status,
+                            color = OmnisEmerald,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        )
                     }
                 }
 
@@ -152,10 +177,19 @@ fun ProfileScreen(
                                 onClick = {
                                     if (isEditMode) {
                                         viewModel.updateUserProfile(UserProfileUpdate(bio = bio, avatarUrl = avatarUrl))
+                                        saveStatusMessage = if (isEnglish) {
+                                            "✓ Profile changes saved."
+                                        } else {
+                                            "✓ Změny profilu byly uloženy."
+                                        }
+                                    } else {
+                                        saveStatusMessage = null
                                     }
                                     isEditMode = !isEditMode
                                 },
-                                modifier = Modifier.minimumInteractiveComponentSize()
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("profile_edit_button")
                             ) {
                                 Icon(
                                     imageVector = if (isEditMode) Icons.Default.Save else Icons.Default.Edit,
@@ -215,7 +249,10 @@ fun ProfileScreen(
 
                 Button(
                     onClick = { viewModel.logout() },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("profile_logout_button"),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5252).copy(alpha = 0.2f)),
                     border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFF5252))
                 ) {
@@ -227,6 +264,8 @@ fun ProfileScreen(
                         fontWeight = FontWeight.Bold
                     )
                 }
+
+                Spacer(modifier = Modifier.height(24.dp))
             }
         }
     }

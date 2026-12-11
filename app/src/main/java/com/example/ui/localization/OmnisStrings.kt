@@ -254,8 +254,65 @@ object OmnisStrings {
         if (lang == AppLanguage.EN) "Create New Goal" else "Vytvořit Nový Cíl"
 
     // ==========================================
+    // BOČNÍ MENU – ANALÝZA & ADMIN SEKCE
+    // ==========================================
+    fun drawerSectionAnalysis(lang: AppLanguage = currentLang) =
+        if (lang == AppLanguage.EN) "ANALYSIS & SIMULATION" else "ANALYTIKA & SIMULACE"
+
+    fun drawerSectionAdmin(lang: AppLanguage = currentLang) =
+        if (lang == AppLanguage.EN) "ADMINISTRATION & OPS" else "ADMINISTRACE & PROVOZ"
+
+    fun drawerAdminSubtitle(lang: AppLanguage = currentLang) =
+        if (lang == AppLanguage.EN) "ADMINISTRATION & SYSTEM" else "ADMINISTRACE & SYSTÉM"
+
+    fun drawerManageThreads(count: Int, lang: AppLanguage = currentLang) =
+        if (lang == AppLanguage.EN) "THREADS ($count)" else "SPRÁVA VLÁKEN ($count)"
+
+    fun drawerAllThreadsFilter(lang: AppLanguage = currentLang) =
+        if (lang == AppLanguage.EN) "🌐 All (Latest)" else "🌐 Všechna (Nejnovější)"
+
+    fun drawerNoMatchingThreads(lang: AppLanguage = currentLang) =
+        if (lang == AppLanguage.EN) "No threads match filter" else "Žádná vlákna neodpovídají filtru"
+
+    fun drawerRenameTitleAdmin(lang: AppLanguage = currentLang) =
+        if (lang == AppLanguage.EN) "Rename Thread (Admin)" else "Přejmenovat vlákno (Admin)"
+
+    fun drawerRenamePromptAdmin(userName: String, lang: AppLanguage = currentLang) =
+        if (lang == AppLanguage.EN) "New title for user $userName:" else "Nový název pro vlákno uživatele $userName:"
+
+    fun drawerDeleteThread(lang: AppLanguage = currentLang) =
+        if (lang == AppLanguage.EN) "Delete thread" else "Smazat vlákno"
+
+    fun drawerSemanticGateway(lang: AppLanguage = currentLang) =
+        if (lang == AppLanguage.EN) "SEMANTIC GATEWAY" else "SÉMANTICKÁ BRÁNA"
+
+    fun drawerSemanticGatewayDesc(enabled: Boolean, lang: AppLanguage = currentLang) = when {
+        enabled && lang == AppLanguage.EN -> "ON (Filter & Elevate)"
+        enabled -> "ZAPNUTO (Filtrování & Elevace)"
+        lang == AppLanguage.EN -> "OFF (Bypass / Direct Pass)"
+        else -> "VYPNUTO (Bypass / Direct Pass)"
+    }
+
+    fun drawerCircuitBreaker(lang: AppLanguage = currentLang) =
+        if (lang == AppLanguage.EN) "MASTER BREAKER" else "HLAVNÍ JISTIČ"
+
+    fun drawerCircuitBreakerDesc(tripped: Boolean, lang: AppLanguage = currentLang) = when {
+        tripped && lang == AppLanguage.EN -> "TRIPPED (Blocked)"
+        tripped -> "VYPNUTO (Blokáda)"
+        lang == AppLanguage.EN -> "ON (Active)"
+        else -> "ZAPNUTO (Aktivní)"
+    }
+
+    fun drawerAdminOperator(lang: AppLanguage = currentLang) =
+        if (lang == AppLanguage.EN) "Admin / Operator" else "Admin / Operátor"
+
+    fun doubleBackExitPrompt(lang: AppLanguage = currentLang) =
+        if (lang == AppLanguage.EN) "Press Back again to exit O.M.N.I.S." else "Stiskněte Zpět ještě jednou pro ukončení O.M.N.I.S."
+
+    // ==========================================
     // JAZYKOVÝ PŘEPÍNAČ
     // ==========================================
     fun languageLabel(lang: AppLanguage = currentLang) =
         if (lang == AppLanguage.EN) "Language" else "Jazyk"
 }
+

@@ -17,6 +17,8 @@ import com.example.auth.UserRole
 import com.example.data.OmnisRecord
 import com.example.ui.*
 import com.example.ui.chat.ChatView
+import com.example.ui.localization.AppLanguage
+import com.example.ui.localization.AppLocaleManager
 import com.example.ui.theme.OmnisBgDark
 import com.example.ui.theme.OmnisBorderDark
 import com.example.ui.theme.OmnisCyan
@@ -71,7 +73,7 @@ fun UserTabRouter(
                 val artifacts by viewModel.artifacts.collectAsStateWithLifecycle()
                 val isEcoMode by viewModel.isEcoMode.collectAsStateWithLifecycle()
                 com.example.ui.cockpit.OmnisCockpitView(
-                    latestRecord = records.firstOrNull { it.role == "assistant" },
+                    latestRecord = records.lastOrNull { it.role == "assistant" },
                     activeGoals = goals.filter { it.status == "ACTIVE" },
                     recentArtifacts = artifacts,
                     onTabSwitch = viewModel::setTab,
@@ -119,6 +121,8 @@ fun UserTabRouter(
             }
             OmnisTab.NEXUS -> {
                 val activeAgentIds by viewModel.activeNexusAgents.collectAsStateWithLifecycle()
+                val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
+                val isEnglish = currentLang == AppLanguage.EN
                 var nexusMode by remember { mutableIntStateOf(0) }
 
                 Column(modifier = Modifier.fillMaxSize()) {
@@ -130,13 +134,25 @@ fun UserTabRouter(
                         Tab(
                             selected = nexusMode == 0,
                             onClick = { nexusMode = 0 },
-                            text = { Text("Topologie Sítě", fontWeight = FontWeight.Bold, fontSize = 12.sp) },
+                            text = {
+                                Text(
+                                    text = if (isEnglish) "Network Topology" else "Topologie Sítě",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                            },
                             icon = { Icon(Icons.Default.Hub, contentDescription = null, modifier = Modifier.size(16.dp)) }
                         )
                         Tab(
                             selected = nexusMode == 1,
                             onClick = { nexusMode = 1 },
-                            text = { Text("Agentní Dialog", fontWeight = FontWeight.Bold, fontSize = 12.sp) },
+                            text = {
+                                Text(
+                                    text = if (isEnglish) "Agent Dialogue" else "Agentní Dialog",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                            },
                             icon = { Icon(Icons.Default.Group, contentDescription = null, modifier = Modifier.size(16.dp)) }
                         )
                     }
@@ -176,9 +192,8 @@ fun UserTabRouter(
                 )
             }
             OmnisTab.SCENARIOS -> {
-                val records by viewModel.records.collectAsStateWithLifecycle()
                 com.example.ui.scenarios.ScenarioPlannerView(
-                    currentRecord = records.firstOrNull(),
+                    currentRecord = records.lastOrNull { it.role == "assistant" } ?: records.lastOrNull(),
                     onSaveArtifact = viewModel::onCreateArtifact,
                     onCreateGoal = viewModel::onCreateGoal,
                     onSendToChat = { prompt ->
@@ -201,6 +216,8 @@ fun UserTabRouter(
                 )
             }
             OmnisTab.MEMORY -> {
+                val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
+                val isEnglish = currentLang == AppLanguage.EN
                 MemoryView(
                     records = records,
                     onItemClick = { record ->
@@ -209,7 +226,12 @@ fun UserTabRouter(
                     fragments = fragments,
                     onInjectContext = { frag ->
                         viewModel.setTab(OmnisTab.CHAT)
-                        viewModel.sendQuery("Injektovat sémantický kontext paměti [${frag.title}]: ${frag.summary}")
+                        val prefix = if (isEnglish) {
+                            "Inject semantic memory context [${frag.title}]: ${frag.summary}"
+                        } else {
+                            "Injektovat sémantický kontext paměti [${frag.title}]: ${frag.summary}"
+                        }
+                        viewModel.sendQuery(prefix)
                     }
                 )
             }
@@ -282,10 +304,16 @@ fun UserTabRouter(
             }
             OmnisTab.SETTINGS -> {
                 val userExperienceMode by viewModel.userExperienceMode.collectAsStateWithLifecycle()
+                val goals by viewModel.goals.collectAsStateWithLifecycle()
+                val artifacts by viewModel.artifacts.collectAsStateWithLifecycle()
                 com.example.ui.settings.SettingsView(
                     userExperienceMode = userExperienceMode,
                     onExperienceModeChange = viewModel::setUserExperienceMode,
-                    onSpeak = onSpeak
+                    onSpeak = onSpeak,
+                    records = records,
+                    fragments = fragments,
+                    goals = goals,
+                    artifacts = artifacts
                 )
             }
             OmnisTab.PROFILE -> {

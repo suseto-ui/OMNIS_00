@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -128,15 +129,17 @@ fun UserDrawerContent(
                 .verticalScroll(rememberScrollState())
         ) {
             // Hlavička Uživatel
-            val session by com.example.auth.OmnisAuthService.currentSession.collectAsState()
+            val session by com.example.auth.OmnisAuthService.currentSession.collectAsStateWithLifecycle()
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .clickable { onTabSelected(OmnisTab.PROFILE) }
                     .padding(vertical = 8.dp, horizontal = 4.dp)
+                    .testTag("user_drawer_profile_header")
             ) {
                 Surface(
                     modifier = Modifier.size(42.dp),
@@ -206,7 +209,10 @@ fun UserDrawerContent(
                     ),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.heightIn(min = 36.dp).minimumInteractiveComponentSize(),
+                    modifier = Modifier
+                        .heightIn(min = 36.dp)
+                        .minimumInteractiveComponentSize()
+                        .testTag("user_drawer_new_thread_btn"),
                     border = androidx.compose.foundation.BorderStroke(0.5.dp, OmnisCyan.copy(alpha = 0.6f))
                 ) {
                     Icon(
@@ -345,6 +351,7 @@ fun UserDrawerContent(
             UserSectionHeader("💬 ${OmnisStrings.drawerSectionConversation(currentLang)}")
 
             UserDrawerItem(
+                tab = OmnisTab.CHAT,
                 title = OmnisStrings.tabTitle(OmnisTab.CHAT, currentLang),
                 icon = Icons.AutoMirrored.Filled.Chat,
                 selected = activeTab == OmnisTab.CHAT,
@@ -353,6 +360,7 @@ fun UserDrawerContent(
             )
 
             UserDrawerItem(
+                tab = OmnisTab.NEXUS,
                 title = OmnisStrings.tabTitle(OmnisTab.NEXUS, currentLang),
                 icon = Icons.Default.Hub,
                 selected = activeTab == OmnisTab.NEXUS,
@@ -361,6 +369,7 @@ fun UserDrawerContent(
             )
 
             UserDrawerItem(
+                tab = OmnisTab.MEMORY,
                 title = OmnisStrings.tabTitle(OmnisTab.MEMORY, currentLang),
                 icon = Icons.Default.Psychology,
                 selected = activeTab == OmnisTab.MEMORY,
@@ -370,10 +379,61 @@ fun UserDrawerContent(
 
             HorizontalDivider(color = OmnisBorderDark.copy(alpha = 0.4f), modifier = Modifier.padding(vertical = 6.dp))
 
-            // 2. Sekce: CÍLE & VÝSTUPY
+            // 2. Sekce: ANALYTIKA & SIMULACE
+            UserSectionHeader("🔬 ${OmnisStrings.drawerSectionAnalysis(currentLang)}")
+
+            UserDrawerItem(
+                tab = OmnisTab.ANALYTICS,
+                title = OmnisStrings.tabTitle(OmnisTab.ANALYTICS, currentLang),
+                icon = Icons.Default.DonutLarge,
+                selected = activeTab == OmnisTab.ANALYTICS,
+                tint = OmnisViolet,
+                onClick = { onTabSelected(OmnisTab.ANALYTICS) }
+            )
+
+            UserDrawerItem(
+                tab = OmnisTab.DIALECTICS,
+                title = OmnisStrings.tabTitle(OmnisTab.DIALECTICS, currentLang),
+                icon = Icons.Default.Balance,
+                selected = activeTab == OmnisTab.DIALECTICS,
+                tint = OmnisViolet,
+                onClick = { onTabSelected(OmnisTab.DIALECTICS) }
+            )
+
+            UserDrawerItem(
+                tab = OmnisTab.MULTI_AGENT_DEBATE,
+                title = OmnisStrings.tabTitle(OmnisTab.MULTI_AGENT_DEBATE, currentLang),
+                icon = Icons.Default.Forum,
+                selected = activeTab == OmnisTab.MULTI_AGENT_DEBATE,
+                tint = OmnisCyan,
+                onClick = { onTabSelected(OmnisTab.MULTI_AGENT_DEBATE) }
+            )
+
+            UserDrawerItem(
+                tab = OmnisTab.CAUSAL_SIMULATOR,
+                title = OmnisStrings.tabTitle(OmnisTab.CAUSAL_SIMULATOR, currentLang),
+                icon = Icons.Default.AccountTree,
+                selected = activeTab == OmnisTab.CAUSAL_SIMULATOR,
+                tint = OmnisCyan,
+                onClick = { onTabSelected(OmnisTab.CAUSAL_SIMULATOR) }
+            )
+
+            UserDrawerItem(
+                tab = OmnisTab.TENSOR_OVERSIGHT,
+                title = OmnisStrings.tabTitle(OmnisTab.TENSOR_OVERSIGHT, currentLang),
+                icon = Icons.Default.VerifiedUser,
+                selected = activeTab == OmnisTab.TENSOR_OVERSIGHT,
+                tint = OmnisEmerald,
+                onClick = { onTabSelected(OmnisTab.TENSOR_OVERSIGHT) }
+            )
+
+            HorizontalDivider(color = OmnisBorderDark.copy(alpha = 0.4f), modifier = Modifier.padding(vertical = 6.dp))
+
+            // 3. Sekce: CÍLE & VÝSTUPY
             UserSectionHeader("🎯 ${OmnisStrings.drawerSectionPlanning(currentLang)}")
 
             UserDrawerItem(
+                tab = OmnisTab.DASHBOARD,
                 title = OmnisStrings.tabTitle(OmnisTab.DASHBOARD, currentLang),
                 icon = Icons.Default.Speed,
                 selected = activeTab == OmnisTab.DASHBOARD,
@@ -382,6 +442,7 @@ fun UserDrawerContent(
             )
 
             UserDrawerItem(
+                tab = OmnisTab.GOALS,
                 title = OmnisStrings.tabTitle(OmnisTab.GOALS, currentLang),
                 icon = Icons.Default.Flag,
                 selected = activeTab == OmnisTab.GOALS,
@@ -390,6 +451,7 @@ fun UserDrawerContent(
             )
 
             UserDrawerItem(
+                tab = OmnisTab.SCENARIOS,
                 title = OmnisStrings.tabTitle(OmnisTab.SCENARIOS, currentLang),
                 icon = Icons.Default.Timeline,
                 selected = activeTab == OmnisTab.SCENARIOS,
@@ -398,6 +460,7 @@ fun UserDrawerContent(
             )
 
             UserDrawerItem(
+                tab = OmnisTab.ARTIFACTS,
                 title = OmnisStrings.tabTitle(OmnisTab.ARTIFACTS, currentLang),
                 icon = Icons.Default.Inventory2,
                 selected = activeTab == OmnisTab.ARTIFACTS,
@@ -406,6 +469,7 @@ fun UserDrawerContent(
             )
 
             UserDrawerItem(
+                tab = OmnisTab.REPUTATION,
                 title = OmnisStrings.tabTitle(OmnisTab.REPUTATION, currentLang),
                 icon = Icons.Default.EmojiEvents,
                 selected = activeTab == OmnisTab.REPUTATION,
@@ -415,10 +479,11 @@ fun UserDrawerContent(
 
             HorizontalDivider(color = OmnisBorderDark.copy(alpha = 0.4f), modifier = Modifier.padding(vertical = 6.dp))
 
-            // 3. Sekce: STAV & NASTAVENÍ
+            // 4. Sekce: STAV & NASTAVENÍ
             UserSectionHeader("⚙️ ${OmnisStrings.drawerSectionDiagnostics(currentLang)}")
 
             UserDrawerItem(
+                tab = OmnisTab.CORE_TELEMETRY,
                 title = OmnisStrings.tabTitle(OmnisTab.CORE_TELEMETRY, currentLang),
                 icon = Icons.Default.Analytics,
                 selected = activeTab == OmnisTab.CORE_TELEMETRY,
@@ -427,6 +492,16 @@ fun UserDrawerContent(
             )
 
             UserDrawerItem(
+                tab = OmnisTab.SYNC_LOGS,
+                title = OmnisStrings.tabTitle(OmnisTab.SYNC_LOGS, currentLang),
+                icon = Icons.Default.CloudSync,
+                selected = activeTab == OmnisTab.SYNC_LOGS,
+                tint = OmnisCyan,
+                onClick = { onTabSelected(OmnisTab.SYNC_LOGS) }
+            )
+
+            UserDrawerItem(
+                tab = OmnisTab.GUIDE,
                 title = OmnisStrings.tabTitle(OmnisTab.GUIDE, currentLang),
                 icon = Icons.AutoMirrored.Filled.MenuBook,
                 selected = activeTab == OmnisTab.GUIDE,
@@ -435,6 +510,7 @@ fun UserDrawerContent(
             )
 
             UserDrawerItem(
+                tab = OmnisTab.SETTINGS,
                 title = OmnisStrings.tabTitle(OmnisTab.SETTINGS, currentLang),
                 icon = Icons.Default.Settings,
                 selected = activeTab == OmnisTab.SETTINGS,
@@ -483,7 +559,9 @@ fun UserDrawerContent(
 
                     IconButton(
                         onClick = onLogoutClick,
-                        modifier = Modifier.size(48.dp)
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("user_drawer_logout_button")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ExitToApp,
@@ -523,6 +601,7 @@ private fun UserSectionHeader(text: String) {
 
 @Composable
 private fun UserDrawerItem(
+    tab: OmnisTab,
     title: String,
     icon: ImageVector,
     selected: Boolean,
@@ -534,6 +613,7 @@ private fun UserDrawerItem(
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .padding(vertical = 2.dp)
+            .testTag("user_drawer_item_${tab.name.lowercase()}")
             .clickable { onClick() },
         color = if (selected) tint.copy(alpha = 0.15f) else Color.Transparent,
         shape = RoundedCornerShape(8.dp),
@@ -562,3 +642,4 @@ private fun UserDrawerItem(
         }
     }
 }
+

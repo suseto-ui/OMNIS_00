@@ -72,7 +72,12 @@ fun UserTopAppBar(
                 titleContentColor = Color.White
             ),
             navigationIcon = {
-                IconButton(onClick = onMenuClick) {
+                IconButton(
+                    onClick = onMenuClick,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("user_topbar_menu_button")
+                ) {
                     Icon(
                         imageVector = Icons.Default.Menu,
                         contentDescription = if (isEnglish) "Open menu" else "Otevřít nabídku",
@@ -236,8 +241,9 @@ fun UserTopAppBar(
                         IconButton(
                             onClick = { showOverflowMenu = true },
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(48.dp)
                                 .minimumInteractiveComponentSize()
+                                .testTag("user_topbar_more_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.MoreVert,

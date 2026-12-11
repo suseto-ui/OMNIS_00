@@ -76,7 +76,7 @@ fun AdminDbHealthCard(
                 ) {
                     Icon(Icons.Default.Storage, contentDescription = null, tint = OmnisEmerald, modifier = Modifier.size(18.dp))
                     Text(
-                        text = "HYBRIDNÍ DATABÁZE (ROOM v19 + PG17)",
+                        text = if (isEnglish) "HYBRID DATABASE (ROOM v19 + PG17)" else "HYBRIDNÍ DATABÁZE (ROOM v19 + PG17)",
                         color = OmnisEmerald,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -123,21 +123,35 @@ fun AdminDbHealthCard(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Metrics row: Total, Synced, Pending
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                DbMetricBox(label = "CELKEM (ROOM)", value = localCount.toString(), color = Color.White, modifier = Modifier.weight(1f))
-                DbMetricBox(label = "PG17 SYNCHRO", value = postgresSyncedCount.toString(), color = OmnisEmerald, modifier = Modifier.weight(1f))
-                DbMetricBox(label = "ČEKÁ NA SYNC", value = unSyncedCount.toString(), color = if (unSyncedCount > 0) OmnisAmber else OmnisTextMuted, modifier = Modifier.weight(1f))
+                DbMetricBox(
+                    label = if (isEnglish) "TOTAL (ROOM)" else "CELKEM (ROOM)",
+                    value = localCount.toString(),
+                    color = Color.White,
+                    modifier = Modifier.weight(1f)
+                )
+                DbMetricBox(
+                    label = if (isEnglish) "PG17 SYNCED" else "PG17 SYNCHRO",
+                    value = postgresSyncedCount.toString(),
+                    color = OmnisEmerald,
+                    modifier = Modifier.weight(1f)
+                )
+                DbMetricBox(
+                    label = if (isEnglish) "PENDING SYNC" else "ČEKÁ NA SYNC",
+                    value = unSyncedCount.toString(),
+                    color = if (unSyncedCount > 0) OmnisAmber else OmnisTextMuted,
+                    modifier = Modifier.weight(1f)
+                )
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
             val formattedLastSync = lastOutboxSyncTimestamp?.let {
                 java.text.SimpleDateFormat("dd.MM.yyyy HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(it))
-            } ?: "Čeká na první dávku"
+            } ?: if (isEnglish) "Awaiting first batch" else "Čeká na první dávku"
 
             // Connection Info Box (Sovereign Non-GCP Outbox -> PostgreSQL 17 / ElectricSQL)
             Surface(
@@ -148,13 +162,23 @@ fun AdminDbHealthCard(
             ) {
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Primární Sync Vrstva:", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                        Text(
+                            if (isEnglish) "Primary Sync Layer:" else "Primární Sync Vrstva:",
+                            color = OmnisTextMuted,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
                         Text("Room Outbox -> PG17 / ElectricSQL", color = OmnisEmerald, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Čeká v Outbox frontě:", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                         Text(
-                            text = "$pendingOutboxCount položek",
+                            if (isEnglish) "Outbox Queue:" else "Čeká v Outbox frontě:",
+                            color = OmnisTextMuted,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Text(
+                            text = if (isEnglish) "$pendingOutboxCount items" else "$pendingOutboxCount položek",
                             color = if (pendingOutboxCount > 0) OmnisAmber else OmnisEmerald,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
@@ -162,7 +186,12 @@ fun AdminDbHealthCard(
                         )
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Poslední synchronizace:", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                        Text(
+                            if (isEnglish) "Last Sync:" else "Poslední synchronizace:",
+                            color = OmnisTextMuted,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
                         Text(formattedLastSync, color = Color.White, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -231,7 +260,7 @@ fun AdminDbHealthCard(
             if (syncStatus is CloudSqlSyncManager.SyncStatus.Offline) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "⚠️ Stav spojení: ${syncStatus.reason}",
+                    text = if (isEnglish) "⚠️ Connection state: ${syncStatus.reason}" else "⚠️ Stav spojení: ${syncStatus.reason}",
                     color = OmnisAmber,
                     fontSize = 10.sp,
                     lineHeight = 13.sp
@@ -239,7 +268,7 @@ fun AdminDbHealthCard(
             } else if (syncStatus is CloudSqlSyncManager.SyncStatus.Success && syncStatus.syncedCount > 0) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "✓ Poslední dávka: synchronizováno ${syncStatus.syncedCount} záznamů.",
+                    text = if (isEnglish) "✓ Last batch: ${syncStatus.syncedCount} records synced." else "✓ Poslední dávka: synchronizováno ${syncStatus.syncedCount} záznamů.",
                     color = OmnisEmerald,
                     fontSize = 10.sp
                 )
@@ -273,7 +302,12 @@ fun AdminDbHealthCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (isSyncing) "SYNCHRONIZUJI..." else "VYNUTIT SYNC (SYNC NOW)",
+                        text = when {
+                            isSyncing && isEnglish -> "SYNCING..."
+                            isSyncing -> "SYNCHRONIZUJI..."
+                            isEnglish -> "FORCE SYNC (SYNC NOW)"
+                            else -> "VYNUTIT SYNC (SYNC NOW)"
+                        },
                         color = Color.Black,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -303,7 +337,7 @@ fun AdminDbHealthCard(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "TEST SPOJENÍ",
+                        text = if (isEnglish) "TEST CONN" else "TEST SPOJENÍ",
                         color = OmnisCyan,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -315,7 +349,11 @@ fun AdminDbHealthCard(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "Lokální Room v19 (SQLCipher AES-256) slouží jako šifrovaná primární vrstva s nulovou latencí. Změny se atomicky ukládají do Outboxu a replikují do PostgreSQL 17.",
+                text = if (isEnglish) {
+                    "Local Room v19 (SQLCipher AES-256) provides encrypted zero-latency primary storage. Changes queue atomically via Outbox to PostgreSQL 17."
+                } else {
+                    "Lokální Room v19 (SQLCipher AES-256) slouží jako šifrovaná primární vrstva s nulovou latencí. Změny se atomicky ukládají do Outboxu a replikují do PostgreSQL 17."
+                },
                 color = OmnisTextMuted,
                 fontSize = 10.sp,
                 lineHeight = 13.sp
@@ -329,6 +367,8 @@ fun AdminSqlCipherAndAuthCard(
     onTestProtectedApi: (withoutToken: Boolean, adminPath: Boolean) -> Unit = { _, _ -> }
 ) {
     val currentContext = androidx.compose.ui.platform.LocalContext.current
+    val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
+    val isEnglish = currentLang == AppLanguage.EN
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = OmnisCardDark,
@@ -393,29 +433,29 @@ fun AdminSqlCipherAndAuthCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Room Databáze:", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                        Text(if (isEnglish) "Room Database:" else "Room Databáze:", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                         Text("omnis_encrypted_db (SQLCipher)", color = Color.White, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Šifrovací algoritmus:", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                        Text("AES-256-CBC (Diskové stránky)", color = OmnisEmerald, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                        Text(if (isEnglish) "Encryption Algorithm:" else "Šifrovací algoritmus:", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                        Text(if (isEnglish) "AES-256-CBC (Page-level)" else "AES-256-CBC (Diskové stránky)", color = OmnisEmerald, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Správa šifrovacího klíče:", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                        Text(if (isEnglish) "Key Management:" else "Správa šifrovacího klíče:", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                         Text("Android KeyStore (Master Key)", color = OmnisCyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Uživatelská hesla:", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                        Text("PBKDF2WithHmacSHA256 (16B sůl)", color = OmnisAmber, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                        Text(if (isEnglish) "User Passwords:" else "Uživatelská hesla:", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                        Text(if (isEnglish) "PBKDF2WithHmacSHA256 (16B salt)" else "PBKDF2WithHmacSHA256 (16B sůl)", color = OmnisAmber, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("OkHttp Middleware:", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                         Text("JwtAuthInterceptor (Strict)", color = Color.White, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Biometrický senzor:", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                        Text(if (isEnglish) "Biometric Sensor:" else "Biometrický senzor:", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                         Text(
-                            text = "Aktivní (BiometricPrompt v1.2)",
+                            text = if (isEnglish) "Active (BiometricPrompt v1.2)" else "Aktivní (BiometricPrompt v1.2)",
                             color = OmnisEmerald,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
@@ -430,11 +470,12 @@ fun AdminSqlCipherAndAuthCard(
                 onClick = {
                     com.example.security.BiometricAuthenticator.authenticate(
                         context = currentContext,
-                        title = "O.M.N.I.S. Test Biometrie",
-                        subtitle = "Diagnostika senzoru v Admin Hubu",
+                        title = if (isEnglish) "O.M.N.I.S. Biometric Test" else "O.M.N.I.S. Test Biometrie",
+                        subtitle = if (isEnglish) "Sensor diagnostics in Admin Hub" else "Diagnostika senzoru v Admin Hubu",
                         callback = object : com.example.security.BiometricAuthenticator.AuthenticationCallback {
                             override fun onSuccess() {
-                                android.widget.Toast.makeText(currentContext, "Biometrické ověření bylo úspěšné!", android.widget.Toast.LENGTH_SHORT).show()
+                                val msg = if (isEnglish) "Biometric verification succeeded!" else "Biometrické ověření bylo úspěšné!"
+                                android.widget.Toast.makeText(currentContext, msg, android.widget.Toast.LENGTH_SHORT).show()
                             }
 
                             override fun onFailure(error: String) {
@@ -458,7 +499,7 @@ fun AdminSqlCipherAndAuthCard(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "DIAGNOSTIKA BIOMETRICKÉHO SENZORU",
+                    text = if (isEnglish) "DIAGNOSE BIOMETRIC SENSOR" else "DIAGNOSTIKA BIOMETRICKÉHO SENZORU",
                     color = OmnisCyan,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
@@ -467,7 +508,7 @@ fun AdminSqlCipherAndAuthCard(
             }
 
             Text(
-                text = "SIMULACE A TESTOVÁNÍ SÍŤOVÉHO INTERCEPTORU",
+                text = if (isEnglish) "NETWORK INTERCEPTOR SIMULATION & TESTING" else "SIMULACE A TESTOVÁNÍ SÍŤOVÉHO INTERCEPTORU",
                 color = OmnisTextMuted,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
@@ -490,7 +531,7 @@ fun AdminSqlCipherAndAuthCard(
                     contentPadding = PaddingValues(horizontal = 4.dp)
                 ) {
                     Text(
-                        text = "S PLATNÝM JWT",
+                        text = if (isEnglish) "VALID JWT" else "S PLATNÝM JWT",
                         color = OmnisEmerald,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
@@ -511,7 +552,7 @@ fun AdminSqlCipherAndAuthCard(
                     contentPadding = PaddingValues(horizontal = 4.dp)
                 ) {
                     Text(
-                        text = "BEZ JWT (401)",
+                        text = if (isEnglish) "NO JWT (401)" else "BEZ JWT (401)",
                         color = Color(0xFFFF5252),
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
@@ -531,7 +572,7 @@ fun AdminSqlCipherAndAuthCard(
                     contentPadding = PaddingValues(horizontal = 4.dp)
                 ) {
                     Text(
-                        text = "ADMIN TRASA",
+                        text = if (isEnglish) "ADMIN ROUTE" else "ADMIN TRASA",
                         color = OmnisAmber,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
@@ -541,7 +582,11 @@ fun AdminSqlCipherAndAuthCard(
             }
 
             Text(
-                text = "Při detekci neautorizovaného přístupu (chybějící/expirovaný JWT) interceptor vrátí lokální HTTP 401/403 a okamžitě vyvolá odhlášení do přihlašovací obrazovky.",
+                text = if (isEnglish) {
+                    "When unauthorized access (missing/expired JWT) is detected, the interceptor returns HTTP 401/403 and triggers immediate sign-out."
+                } else {
+                    "Při detekci neautorizovaného přístupu (chybějící/expirovaný JWT) interceptor vrátí lokální HTTP 401/403 a okamžitě vyvolá odhlášení do přihlašovací obrazovky."
+                },
                 color = OmnisTextMuted,
                 fontSize = 9.sp,
                 lineHeight = 12.sp

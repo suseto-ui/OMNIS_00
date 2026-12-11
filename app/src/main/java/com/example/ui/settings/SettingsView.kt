@@ -26,6 +26,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.MemoryFragment
+import com.example.data.OmnisArtifact
+import com.example.data.OmnisGoal
+import com.example.data.OmnisRecord
 import com.example.ui.UserExperienceMode
 import com.example.ui.chat.ChatDisplayPreferences
 import com.example.ui.localization.AppLanguage
@@ -34,14 +38,17 @@ import com.example.ui.speech.SpeechSettingsManager
 import com.example.ui.speech.VoiceGender
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 @Composable
 fun SettingsView(
     userExperienceMode: UserExperienceMode,
     onExperienceModeChange: (UserExperienceMode) -> Unit,
     onSpeak: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    records: List<OmnisRecord> = emptyList(),
+    fragments: List<MemoryFragment> = emptyList(),
+    goals: List<OmnisGoal> = emptyList(),
+    artifacts: List<OmnisArtifact> = emptyList()
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -49,6 +56,7 @@ fun SettingsView(
     val speechRate by SpeechSettingsManager.speechRate.collectAsStateWithLifecycle()
     val speechPitch by SpeechSettingsManager.speechPitch.collectAsStateWithLifecycle()
     val voiceGender by SpeechSettingsManager.voiceGender.collectAsStateWithLifecycle()
+    val bootstrapConfig by com.example.config.DynamicRuntimeConfigManager.bootstrapConfig.collectAsStateWithLifecycle()
 
     val showLegalBarPref by ChatDisplayPreferences.showLegalStatusBarAboveInput.collectAsStateWithLifecycle()
     val showReasoningPref by ChatDisplayPreferences.showReasoningTrace.collectAsStateWithLifecycle()
@@ -64,6 +72,7 @@ fun SettingsView(
             .fillMaxSize()
             .background(OmnisBgDark)
             .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -239,7 +248,7 @@ fun SettingsView(
                             val isSelected = voiceGender == g
                             Button(
                                 onClick = { SpeechSettingsManager.setVoiceGender(context, g) },
-                                modifier = Modifier.weight(1f).height(38.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = if (isSelected) OmnisCyan else OmnisBgDark,
                                     contentColor = if (isSelected) Color.Black else Color.White
@@ -271,7 +280,7 @@ fun SettingsView(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("test_voice_button"),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = OmnisCyan.copy(alpha = 0.2f),
@@ -453,6 +462,136 @@ fun SettingsView(
             }
         }
 
+        // Sekce 3.1: Preferovaný AI Model (Zero-Secret Registry)
+        Surface(
+            color = OmnisPanelDark,
+            shape = RoundedCornerShape(12.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, OmnisBorderDark),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("ai_model_settings_card")
+        ) {
+            val remoteModels = bootstrapConfig?.models.orEmpty()
+            val modelOptions = remember(remoteModels) {
+                if (remoteModels.isNotEmpty()) {
+                    remoteModels.map { it.modelId to "${it.displayName} (${it.provider})" }
+                } else {
+                    listOf(
+                        "gemini-3.5-flash" to if (isEnglish) "Gemini 3.5 Flash (ECO Default)" else "Gemini 3.5 Flash (Výchozí ECO)",
+                        "gemini-2.5-flash" to if (isEnglish) "Gemini 2.5 Flash (PRO Cascade)" else "Gemini 2.5 Flash (PRO Kaskáda)"
+                    )
+                }
+            }
+            var selectedModelId by remember(bootstrapConfig?.preferences?.preferredModel, modelOptions) {
+                mutableStateOf(
+                    bootstrapConfig?.preferences?.preferredModel?.takeIf { it.isNotBlank() }
+                        ?: modelOptions.firstOrNull()?.first
+                        ?: "gemini-3.5-flash"
+                )
+            }
+            var modelSyncStatus by remember { mutableStateOf<String?>(null) }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Memory,
+                        contentDescription = null,
+                        tint = OmnisViolet,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (isEnglish) "Preferred AI Model" else "Preferovaný AI Model",
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                HorizontalDivider(color = OmnisBorderDark, thickness = 1.dp)
+
+                Text(
+                    text = if (isEnglish) {
+                        "Select the default server cascade model synced with your profile:"
+                    } else {
+                        "Zvolte preferovaný model serverové kaskády synchronizovaný s vaším účtem:"
+                    },
+                    color = OmnisTextMuted,
+                    fontSize = 12.sp
+                )
+
+                modelOptions.forEach { (modelId, label) ->
+                    val isSelected = selectedModelId == modelId
+                    Surface(
+                        onClick = {
+                            selectedModelId = modelId
+                            coroutineScope.launch {
+                                val synced = com.example.config.DynamicRuntimeConfigManager.syncUserPreferences(
+                                    preferredModel = modelId
+                                )
+                                modelSyncStatus = if (synced) {
+                                    if (isEnglish) "✓ Synced preference: $modelId" else "✓ Preference uložena na serveru: $modelId"
+                                } else {
+                                    if (isEnglish) "Selected locally: $modelId" else "Vybráno lokálně: $modelId"
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isSelected) OmnisViolet.copy(alpha = 0.16f) else OmnisBgDark,
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (isSelected) OmnisViolet else OmnisBorderDark
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("ai_model_option_${modelId.replace(".", "_").replace("-", "_")}")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = isSelected,
+                                onClick = null,
+                                colors = RadioButtonDefaults.colors(selectedColor = OmnisViolet)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = label,
+                                    color = if (isSelected) OmnisCyan else Color.White,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 13.sp
+                                )
+                                Text(
+                                    text = modelId,
+                                    color = OmnisTextMuted,
+                                    fontSize = 10.5.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
+                modelSyncStatus?.let { status ->
+                    Text(
+                        text = status,
+                        color = OmnisEmerald,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+
         // Sekce 3.5: Bezpečnost, Šifrování & Biometrické Ověření
         Surface(
             color = OmnisPanelDark,
@@ -536,7 +675,7 @@ fun SettingsView(
                             }
                         )
                     },
-                    modifier = Modifier.fillMaxWidth().height(42.dp).testTag("test_biometric_button"),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("test_biometric_button"),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = OmnisEmerald.copy(alpha = 0.2f),
                         contentColor = OmnisEmerald
@@ -864,9 +1003,9 @@ fun SettingsView(
                                 .onSuccess { pkg ->
                                     com.example.memory.RagMemoryCache.clear()
                                     backupStatus = if (isEnglish) {
-                                        "✓ Verified v${pkg.version}: ${pkg.records.size} records, ${pkg.fragments.size} fragments loaded."
+                                        "✓ Verified v${pkg.version}: ${pkg.records.size} records, ${pkg.fragments.size} fragments, ${pkg.goals.size} goals, ${pkg.artifacts.size} artifacts loaded."
                                     } else {
-                                        "✓ Ověřeno v${pkg.version}: načteno ${pkg.records.size} záznamů, ${pkg.fragments.size} fragmentů."
+                                        "✓ Ověřeno v${pkg.version}: načteno ${pkg.records.size} záznamů, ${pkg.fragments.size} fragmentů, ${pkg.goals.size} cílů, ${pkg.artifacts.size} artefaktů."
                                     }
                                 }
                                 .onFailure { err ->
@@ -883,17 +1022,17 @@ fun SettingsView(
                     Button(
                         onClick = {
                             val json = com.example.data.CognitiveStateBackupEngine.exportToJson(
-                                records = emptyList(),
-                                fragments = emptyList(),
-                                goals = emptyList(),
-                                artifacts = emptyList()
+                                records = records,
+                                fragments = fragments,
+                                goals = goals,
+                                artifacts = artifacts
                             )
                             val outFile = java.io.File(context.cacheDir, "omnis_backup_${System.currentTimeMillis()}.json")
                             runCatching { outFile.writeText(json) }
                             backupStatus = if (isEnglish) {
-                                "✓ Cognitive state exported (${json.length} B, SHA-256 verified) -> ${outFile.name}"
+                                "✓ Cognitive state exported (${records.size} records, ${json.length} B, SHA-256 verified) -> ${outFile.name}"
                             } else {
-                                "✓ Kognitivní balíček vyexportován (${json.length} B, SHA-256 ověřeno) -> ${outFile.name}"
+                                "✓ Kognitivní balíček vyexportován (${records.size} záznamů, ${json.length} B, SHA-256 ověřeno) -> ${outFile.name}"
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan),
@@ -970,6 +1109,8 @@ fun SettingsView(
                 )
             }
         }
+
+        Spacer(modifier = Modifier.height(24.dp))
     }
 }
 

@@ -42,6 +42,8 @@ import com.example.auth.OmnisAuthService
 import com.example.auth.PendingUserDto
 import com.example.auth.PendingUsersResult
 import com.example.auth.UserAuthService
+import com.example.ui.localization.AppLanguage
+import com.example.ui.localization.AppLocaleManager
 import com.example.ui.theme.OmnisBgDark
 import com.example.ui.theme.OmnisBorderDark
 import com.example.ui.theme.OmnisCyan
@@ -53,6 +55,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun AdminPendingUsersSection() {
     val coroutineScope = rememberCoroutineScope()
+    val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
+    val isEnglish = currentLang == AppLanguage.EN
+
     var pendingUsers by remember { mutableStateOf<List<PendingUserDto>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
     var processingEmail by remember { mutableStateOf<String?>(null) }
@@ -64,7 +69,7 @@ fun AdminPendingUsersSection() {
     fun loadPending() {
         val token = session?.token
         if (token.isNullOrBlank()) {
-            errorMessage = "Chybí platná relace administrátora."
+            errorMessage = if (isEnglish) "Valid administrator session required." else "Chybí platná relace administrátora."
             return
         }
         coroutineScope.launch {
@@ -104,7 +109,7 @@ fun AdminPendingUsersSection() {
             ) {
                 Icon(Icons.Default.PersonAdd, contentDescription = null, tint = OmnisCyan)
                 Text(
-                    text = "ŽÁDOSTI O REGISTRACI ÚČTŮ",
+                    text = if (isEnglish) "PENDING ACCOUNT REQUESTS" else "ŽÁDOSTI O REGISTRACI ÚČTŮ",
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp,
@@ -119,7 +124,7 @@ fun AdminPendingUsersSection() {
                         .minimumInteractiveComponentSize()
                         .testTag("pending_refresh_button")
                 ) {
-                    Text("Obnovit", color = OmnisCyan, fontSize = 11.sp)
+                    Text(if (isEnglish) "Refresh" else "Obnovit", color = OmnisCyan, fontSize = 11.sp)
                 }
             }
 
@@ -172,7 +177,7 @@ fun AdminPendingUsersSection() {
                 }
             } else if (pendingUsers.isEmpty()) {
                 Text(
-                    text = "Žádné čekající žádosti o registraci.",
+                    text = if (isEnglish) "No pending registration requests." else "Žádné čekající žádosti o registraci.",
                     color = OmnisTextMuted,
                     fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
@@ -207,7 +212,7 @@ fun AdminPendingUsersSection() {
                                         fontFamily = FontFamily.Monospace
                                     )
                                     Text(
-                                        text = "Vytvořeno: ${user.createdAt.ifBlank { "—" }}",
+                                        text = "${if (isEnglish) "Created" else "Vytvořeno"}: ${user.createdAt.ifBlank { "—" }}",
                                         color = OmnisTextMuted,
                                         fontSize = 10.sp
                                     )
@@ -237,7 +242,7 @@ fun AdminPendingUsersSection() {
                                     ) {
                                         Icon(
                                             Icons.Default.Check,
-                                            contentDescription = "Schválit uživatele ${user.username}",
+                                            contentDescription = if (isEnglish) "Approve ${user.username}" else "Schválit uživatele ${user.username}",
                                             tint = if (isBusy) OmnisTextMuted else OmnisEmerald
                                         )
                                     }
@@ -265,7 +270,7 @@ fun AdminPendingUsersSection() {
                                     ) {
                                         Icon(
                                             Icons.Default.Close,
-                                            contentDescription = "Zamítnout uživatele ${user.username}",
+                                            contentDescription = if (isEnglish) "Reject ${user.username}" else "Zamítnout uživatele ${user.username}",
                                             tint = if (isBusy) OmnisTextMuted else Color(0xFFFF5252)
                                         )
                                     }
