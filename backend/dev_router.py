@@ -1,10 +1,18 @@
 from fastapi import APIRouter, Depends
-from typing import Dict, Any
+from pydantic import BaseModel, ConfigDict, Field
+from typing import Dict, Any, Optional
 from backend.auth_router import get_current_user
 from backend.admin_router import get_current_admin
 from backend.models import User
 
 router = APIRouter(prefix="/api/dev", tags=["Development"])
+
+
+class DevFeedbackRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rating: Optional[int] = Field(default=None, ge=1, le=5)
+    comment: str = Field(default="", max_length=2000)
+    category: Optional[str] = Field(default="general", max_length=64)
 
 # In-memory úložiště pro lokální demo/vývoj
 telemetry_state = {
@@ -45,5 +53,5 @@ async def reset_telemetry(current_admin: User = Depends(get_current_admin)):
     return {"status": "reset_successful"}
 
 @router.post("/feedback")
-async def log_feedback(feedback: dict, current_user: User = Depends(get_current_user)):
-    return {"status": "captured"}
+async def log_feedback(feedback: DevFeedbackRequest, current_user: User = Depends(get_current_user)):
+    return {"status": "captured", "category": feedback.category}

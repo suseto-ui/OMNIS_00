@@ -4,20 +4,24 @@ import asyncio
 import hmac
 import logging
 import os
+import threading
+import time
 import uuid
+from collections import defaultdict, deque
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Deque, Dict, Optional, Tuple
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from google.auth.transport import requests
 from google.oauth2 import id_token
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.config import OmnisSettings
-from backend.database import get_db, is_mock_session
+from backend.config import OmnisSettings, is_production_env
+from backend.database import DatabaseUnavailableError, get_db, is_mock_session, set_pg_rls_context
 from backend.models import AuditLog, User, UserProfile
 from backend.schemas import (
     GoogleAuthRequest,
@@ -49,6 +53,11 @@ GOOGLE_CLIENT_ID = (get_secret("GOOGLE_CLIENT_ID") or "").strip() or None
 _bootstrap_lock = asyncio.Lock()
 _bootstrap_completed_in_memory = False
 
+_AUTH_RATE_WINDOW_SECONDS = 60.0
+_AUTH_RATE_MAX_ATTEMPTS = 15
+_auth_rate_lock = threading.Lock()
+_auth_rate_buckets: Dict[Tuple[str, str], Deque[float]] = defaultdict(deque)
+
 
 class AdminBootstrapRequest(BaseModel):
     username: str = Field(..., min_length=3, max_length=80)
@@ -61,6 +70,50 @@ def reset_bootstrap_state_for_tests() -> None:
     """Resetuje in-memory příznak jednorázového bootstrapu (pouze pro izolované testy)."""
     global _bootstrap_completed_in_memory
     _bootstrap_completed_in_memory = False
+
+
+def reset_auth_rate_limiter_for_tests() -> None:
+    """Vymaže interní okna auth rate-limiteru (pouze pro izolované testy)."""
+    with _auth_rate_lock:
+        _auth_rate_buckets.clear()
+
+
+def _resolve_client_ip(request: Optional[Request]) -> str:
+    if request is None:
+        return "unknown"
+    forwarded = (request.headers.get("x-forwarded-for") or "").strip()
+    if forwarded:
+        first_hop = forwarded.split(",")[0].strip()
+        if first_hop:
+            return first_hop[:64]
+    if request.client and request.client.host:
+        return str(request.client.host)[:64]
+    return "unknown"
+
+
+def _enforce_auth_rate_limit(endpoint: str, request: Optional[Request], identifier: str = "") -> None:
+    now = time.monotonic()
+    cutoff = now - _AUTH_RATE_WINDOW_SECONDS
+    client_ip = _resolve_client_ip(request)
+    keys: list[Tuple[str, str]] = [(f"{endpoint}:ip", client_ip)]
+    cleaned_id = (identifier or "").strip().lower()[:128]
+    if cleaned_id:
+        keys.append((f"{endpoint}:id", f"{client_ip}:{cleaned_id}"))
+
+    with _auth_rate_lock:
+        for bucket_key in keys:
+            bucket = _auth_rate_buckets[bucket_key]
+            while bucket and bucket[0] <= cutoff:
+                bucket.popleft()
+            if len(bucket) >= _AUTH_RATE_MAX_ATTEMPTS:
+                retry_after = max(1, int(_AUTH_RATE_WINDOW_SECONDS - (now - bucket[0])) + 1)
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Příliš mnoho pokusů o autentizaci. Zkuste to znovu za chvíli.",
+                    headers={"Retry-After": str(retry_after)},
+                )
+        for bucket_key in keys:
+            _auth_rate_buckets[bucket_key].append(now)
 
 
 def _fs_dict_to_user(data: dict) -> User:
@@ -120,6 +173,8 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db: AsyncSession
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token payload")
 
     if is_mock_session(db):
+        if is_production_env():
+            raise DatabaseUnavailableError("Mock session není v produkčním prostředí povolena.")
         fs_user = fs_find_one("users", username=username)
         user = _fs_dict_to_user(fs_user) if fs_user else None
     else:
@@ -137,6 +192,7 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db: AsyncSession
 @router.post("/bootstrap-admin", response_model=Token, status_code=status.HTTP_201_CREATED)
 async def bootstrap_first_admin(
     req: AdminBootstrapRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -145,6 +201,8 @@ async def bootstrap_first_admin(
     Po aktivaci prvního účtu ADMIN_OPERATOR se endpoint trvale zneplatní (HTTP 409).
     """
     global _bootstrap_completed_in_memory
+
+    _enforce_auth_rate_limit("bootstrap_admin", request, req.email)
 
     settings = OmnisSettings()
     expected_token = (settings.ADMIN_BOOTSTRAP_TOKEN or os.getenv("ADMIN_BOOTSTRAP_TOKEN", "")).strip()
@@ -188,6 +246,8 @@ async def bootstrap_first_admin(
         hashed_pw = get_password_hash(req.password)
 
         if is_mock_session(db):
+            if is_production_env():
+                raise DatabaseUnavailableError("Mock session není v produkčním prostředí povolena.")
             existing_users = fs_list_collection("users")
             if any(str(u.get("role", "")).upper() == "ADMIN_OPERATOR" for u in existing_users):
                 _bootstrap_completed_in_memory = True
@@ -254,8 +314,18 @@ async def bootstrap_first_admin(
                     details={"username": clean_username},
                 )
             )
-            await db.commit()
-            await db.refresh(admin_user)
+            try:
+                await db.commit()
+                await db.refresh(admin_user)
+            except IntegrityError:
+                await db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Konflikt integrity při vytváření účtu administrátora.",
+                )
+            except Exception:
+                await db.rollback()
+                raise
             _bootstrap_completed_in_memory = True
 
         logger.info("One-time ADMIN_OPERATOR bootstrap completed for %s; bootstrap permanently locked.", clean_email)
@@ -271,9 +341,10 @@ async def bootstrap_first_admin(
 
 
 @router.post("/register")
-async def register(user_in: UserCreate, db: AsyncSession = Depends(get_db)):
+async def register(user_in: UserCreate, request: Request, db: AsyncSession = Depends(get_db)):
     clean_username = user_in.username.strip()
     clean_email = user_in.email.strip().lower()
+    _enforce_auth_rate_limit("register", request, clean_email)
     if len(clean_username) < 3:
         raise HTTPException(status_code=400, detail="Uživatelské jméno musí mít alespoň 3 znaky.")
     if len(user_in.password) < MIN_PASSWORD_LENGTH:
@@ -285,6 +356,8 @@ async def register(user_in: UserCreate, db: AsyncSession = Depends(get_db)):
     hashed_pw = get_password_hash(user_in.password)
 
     if is_mock_session(db):
+        if is_production_env():
+            raise DatabaseUnavailableError("Mock session není v produkčním prostředí povolena.")
         existing_all = fs_list_collection("users")
         if any(
             str(u.get("username", "")).lower() == clean_username.lower()
@@ -329,8 +402,15 @@ async def register(user_in: UserCreate, db: AsyncSession = Depends(get_db)):
         profile = UserProfile(user_id=user.id)
         db.add(profile)
 
-        await db.commit()
-        await db.refresh(user)
+        try:
+            await db.commit()
+            await db.refresh(user)
+        except IntegrityError:
+            await db.rollback()
+            raise HTTPException(status_code=400, detail="Uživatelské jméno nebo e-mail je již registrován.")
+        except Exception:
+            await db.rollback()
+            raise
 
     return {
         "access_token": "",
@@ -343,12 +423,15 @@ async def register(user_in: UserCreate, db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/login", response_model=Token)
-async def login(user_in: UserLogin, db: AsyncSession = Depends(get_db)):
+async def login(user_in: UserLogin, request: Request, db: AsyncSession = Depends(get_db)):
     identifier = user_in.username.strip()
+    _enforce_auth_rate_limit("login", request, identifier)
     if not identifier or not user_in.password:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Jméno a heslo nesmí být prázdné.")
 
     if is_mock_session(db):
+        if is_production_env():
+            raise DatabaseUnavailableError("Mock session není v produkčním prostředí povolena.")
         users = fs_list_collection("users")
         matched = next(
             (
@@ -381,7 +464,8 @@ async def login(user_in: UserLogin, db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/google", response_model=Token)
-async def google_auth(req: GoogleAuthRequest, db: AsyncSession = Depends(get_db)):
+async def google_auth(req: GoogleAuthRequest, request: Request, db: AsyncSession = Depends(get_db)):
+    _enforce_auth_rate_limit("google_auth", request)
     try:
         idinfo = _verify_google_oauth_token(req.id_token)
 
@@ -398,6 +482,8 @@ async def google_auth(req: GoogleAuthRequest, db: AsyncSession = Depends(get_db)
         picture = idinfo.get("picture")
 
         if is_mock_session(db):
+            if is_production_env():
+                raise DatabaseUnavailableError("Mock session není v produkčním prostředí povolena.")
             users = fs_list_collection("users")
             matched = next((u for u in users if u.get("google_id") == google_id), None)
             if not matched:
@@ -468,8 +554,15 @@ async def google_auth(req: GoogleAuthRequest, db: AsyncSession = Depends(get_db)
                     needs_commit = True
 
             if needs_commit:
-                await db.commit()
-                await db.refresh(user)
+                try:
+                    await db.commit()
+                    await db.refresh(user)
+                except IntegrityError:
+                    await db.rollback()
+                    raise HTTPException(status_code=400, detail="Konflikt účtu při Google přihlášení.")
+                except Exception:
+                    await db.rollback()
+                    raise
 
         if not user.is_active:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Uživatelský účet byl deaktivován.")
@@ -486,6 +579,8 @@ async def google_auth(req: GoogleAuthRequest, db: AsyncSession = Depends(get_db)
 @user_router.get("/profile", response_model=UserProfileResponse)
 async def get_profile(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     if is_mock_session(db):
+        if is_production_env():
+            raise DatabaseUnavailableError("Mock session není v produkčním prostředí povolena.")
         profile_doc = fs_get_doc("user_profiles", str(current_user.id)) or {}
         if not profile_doc:
             profile_doc = {"id": str(uuid.uuid4()), "user_id": str(current_user.id), "preferences_json": {}}
@@ -503,13 +598,18 @@ async def get_profile(current_user: User = Depends(get_current_user), db: AsyncS
             "created_at": current_user.created_at,
         }
 
+    await set_pg_rls_context(db, str(current_user.id), current_user.role)
     result = await db.execute(select(UserProfile).where(UserProfile.user_id == current_user.id))
     profile = result.scalar_one_or_none()
     if profile is None:
         profile = UserProfile(user_id=current_user.id)
         db.add(profile)
-        await db.commit()
-        await db.refresh(profile)
+        try:
+            await db.commit()
+            await db.refresh(profile)
+        except Exception:
+            await db.rollback()
+            raise
 
     return {
         "id": profile.id,
@@ -532,6 +632,8 @@ async def update_profile(
     db: AsyncSession = Depends(get_db),
 ):
     if is_mock_session(db):
+        if is_production_env():
+            raise DatabaseUnavailableError("Mock session není v produkčním prostředí povolena.")
         profile_doc = fs_get_doc("user_profiles", str(current_user.id)) or {
             "id": str(uuid.uuid4()),
             "user_id": str(current_user.id),
@@ -548,6 +650,7 @@ async def update_profile(
         fs_set_doc("user_profiles", str(current_user.id), profile_doc, merge=True)
         return await get_profile(current_user, db)
 
+    await set_pg_rls_context(db, str(current_user.id), current_user.role)
     result = await db.execute(select(UserProfile).where(UserProfile.user_id == current_user.id))
     profile = result.scalar_one_or_none()
     if profile is None:
@@ -563,6 +666,10 @@ async def update_profile(
     if profile_in.preferences_json is not None:
         profile.preferences_json = profile_in.preferences_json
 
-    await db.commit()
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
 
     return await get_profile(current_user, db)

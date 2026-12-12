@@ -86,7 +86,7 @@ class SyncMessageItem(BaseModel):
 class SyncMessagesRequest(BaseModel):
     messages: List[SyncMessageItem] = Field(default_factory=list)
     records: Optional[List[SyncMessageItem]] = None
-    client_version: Optional[str] = "4.5"
+    client_version: Optional[str] = "4.5.0"
     device_id: Optional[str] = None
 
 class SyncMessagesResponse(BaseModel):
@@ -117,7 +117,7 @@ class SyncMemoryItem(BaseModel):
 
 class SyncMemoryRequest(BaseModel):
     fragments: List[SyncMemoryItem] = Field(default_factory=list)
-    client_version: Optional[str] = "4.5"
+    client_version: Optional[str] = "4.5.0"
 
 class SyncMemoryResponse(BaseModel):
     synced_count: int
@@ -133,7 +133,7 @@ class SyncTelemetryItem(BaseModel):
 
 class SyncTelemetryRequest(BaseModel):
     logs: List[SyncTelemetryItem] = Field(default_factory=list)
-    client_version: Optional[str] = "4.5"
+    client_version: Optional[str] = "4.5.0"
 
 class SyncTelemetryResponse(BaseModel):
     synced_count: int
@@ -143,7 +143,7 @@ class HealthCheckResponse(BaseModel):
     status: str
     database: Dict[str, Any]
     service: str = "O.M.N.I.S. Core Gateway"
-    version: str = "4.5"
+    version: str = "4.5.0"
     timestamp: int = Field(default_factory=lambda: int(datetime.now().timestamp() * 1000))
 
 # ==========================================================
@@ -290,6 +290,8 @@ class QueryRequest(BaseModel):
     history: Optional[List[ChatMessage]] = Field(default=None, max_length=40)
     image_data: Optional[str] = Field(default=None, max_length=22_000_000)
     image_mime: Optional[str] = Field(default="image/jpeg", max_length=128)
+    model: Optional[str] = Field(default=None, max_length=128)
+    key_slot: Optional[str] = Field(default=None, max_length=80)
 
 
 class ImpactMatrixScores(BaseModel):

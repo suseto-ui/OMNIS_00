@@ -188,6 +188,168 @@ class TestVaultConfigServiceAndEndpoints(unittest.TestCase):
         self.assertIn("X-Config-Version", r_boot.headers)
         self.assertNotIn(secret_key, r_boot.text)
 
+    def test_06_admin_vault_sequence_and_rbac_key_slot_enforcement(self):
+        from fastapi.testclient import TestClient
+        from backend.main import app
+        from backend.security import create_access_token
+        from backend.security.in_memory_store import _COLLECTIONS, fs_set_doc
+
+        _COLLECTIONS.setdefault("users", {}).clear()
+        fs_set_doc("users", "u-std-seq", {
+            "id": "u-std-seq", "username": "alice_seq", "email": "alice_seq@example.com",
+            "role": "STANDARD_USER", "is_active": True, "is_approved": True,
+        })
+        fs_set_doc("users", "u-adm-seq", {
+            "id": "u-adm-seq", "username": "boss_seq", "email": "boss_seq@omnis.local",
+            "role": "ADMIN_OPERATOR", "is_active": True, "is_approved": True,
+        })
+
+        std_token = create_access_token({"sub": "alice_seq", "role": "STANDARD_USER"})
+        adm_token = create_access_token({"sub": "boss_seq", "role": "ADMIN_OPERATOR"})
+        client = TestClient(app)
+
+        for idx, slot in enumerate(("GEMINI_PRIMARY", "GEMINI_BACKUP_2", "GEMINI_BACKUP_3"), start=1):
+            r = client.post(
+                "/api/v1/admin/vault/keys",
+                headers={"Authorization": f"Bearer {adm_token}"},
+                json={
+                    "slot_name": slot,
+                    "provider": "gemini",
+                    "raw_value": f"AIzaSyVaultSeqTestKey0000{idx}11112222",
+                    "priority": idx * 10,
+                    "is_active": True,
+                },
+            )
+            self.assertEqual(r.status_code, 200)
+
+        # STANDARD_USER nesmí číst ani měnit sekvenci klíčů (403)
+        self.assertEqual(
+            client.get("/api/v1/admin/vault/sequence", headers={"Authorization": f"Bearer {std_token}"}).status_code,
+            403,
+        )
+        self.assertEqual(
+            client.put(
+                "/api/v1/admin/vault/sequence",
+                headers={"Authorization": f"Bearer {std_token}"},
+                json={"action": "SET_SLOT", "slot_name": "GEMINI_BACKUP_2", "mode": "MANUAL"},
+            ).status_code,
+            403,
+        )
+        # STANDARD_USER nesmí podstrčit key_slot při inferenci (403)
+        self.assertEqual(
+            client.post(
+                "/api/v1/inference/cascade",
+                headers={"Authorization": f"Bearer {std_token}"},
+                json={"prompt": "test", "key_slot": "GEMINI_BACKUP_2"},
+            ).status_code,
+            403,
+        )
+
+        # ADMIN_OPERATOR zamkne slot 2 + model, pak rotuje NEXT na slot 3 a vrátí AUTO
+        r_pin = client.put(
+            "/api/v1/admin/vault/sequence",
+            headers={"Authorization": f"Bearer {adm_token}"},
+            json={
+                "action": "SET_SLOT",
+                "slot_name": "GEMINI_BACKUP_2",
+                "mode": "MANUAL",
+                "execution_model": "gemini-3.1-pro-preview",
+            },
+        )
+        self.assertEqual(r_pin.status_code, 200)
+        cfg_pin = r_pin.json()["admin_execution_config"]
+        self.assertEqual(cfg_pin["key_rotation_mode"], "MANUAL")
+        self.assertEqual(cfg_pin["pinned_key_slot"], "GEMINI_BACKUP_2")
+        self.assertEqual(cfg_pin["execution_model"], "gemini-3.1-pro-preview")
+
+        r_next = client.put(
+            "/api/v1/admin/vault/sequence",
+            headers={"Authorization": f"Bearer {adm_token}"},
+            json={"action": "NEXT"},
+        )
+        self.assertEqual(r_next.status_code, 200)
+        self.assertEqual(r_next.json()["admin_execution_config"]["pinned_key_slot"], "GEMINI_BACKUP_3")
+
+        r_auto = client.put(
+            "/api/v1/admin/vault/sequence",
+            headers={"Authorization": f"Bearer {adm_token}"},
+            json={"action": "SET_MODE", "mode": "AUTO"},
+        )
+        self.assertEqual(r_auto.status_code, 200)
+        self.assertEqual(r_auto.json()["admin_execution_config"]["key_rotation_mode"], "AUTO")
+
+
+class TestThreeKeySequenceAndModelUnification(unittest.TestCase):
+    def test_llm_cascade_three_key_failover_manual_pin_and_preferred_model(self):
+        from backend.app.llm_cascade import LLMCascadeRouter
+
+        router = LLMCascadeRouter()
+        router.reload_from_vault({
+            "gemini_entries": [
+                ("GEMINI_PRIMARY", "AIzaSyTestKey1111111111"),
+                ("GEMINI_BACKUP_2", "AIzaSyTestKey2222222222"),
+                ("GEMINI_BACKUP_3", "AIzaSyTestKey3333333333"),
+            ],
+            "key_rotation_mode": "AUTO",
+            "execution_model": "gemini-3.5-flash",
+            "reset_breakers": True,
+        })
+
+        calls = []
+
+        async def _fake_gemini(api_key, _messages, timeout=12.0, model_override=None):  # noqa: ARG001
+            calls.append((api_key, model_override))
+            if api_key == "AIzaSyTestKey1111111111":
+                raise RuntimeError("HTTP 429 Too Many Requests: quota exhausted")
+            return f"ok:{model_override}:{api_key[-4:]}"
+
+        router._call_gemini_rest = _fake_gemini  # type: ignore[method-assign]
+
+        # 1. AUTO failover ze slotu 1 (429) -> slot 2 + preferovaný model gemini-2.5-flash
+        res_auto = asyncio.run(
+            router.generate_completion(
+                [{"role": "user", "content": "ahoj"}],
+                preferred_model="gemini-2.5-flash",
+            )
+        )
+        self.assertEqual(res_auto["status"], "success")
+        self.assertEqual(res_auto["key_slot_used"], "GEMINI_BACKUP_2")
+        self.assertEqual(res_auto["model_used"], "gemini-2.5-flash")
+        self.assertEqual(calls[0], ("AIzaSyTestKey1111111111", "gemini-2.5-flash"))
+        self.assertEqual(calls[1], ("AIzaSyTestKey2222222222", "gemini-2.5-flash"))
+
+        # 2. MANUAL pinning na GEMINI_BACKUP_3
+        calls.clear()
+        res_manual = asyncio.run(
+            router.generate_completion(
+                [{"role": "user", "content": "ahoj"}],
+                preferred_model="gemini-3.1-pro-preview",
+                preferred_key_slot="GEMINI_BACKUP_3",
+            )
+        )
+        self.assertEqual(res_manual["status"], "success")
+        self.assertEqual(res_manual["key_slot_used"], "GEMINI_BACKUP_3")
+        self.assertEqual(res_manual["model_used"], "gemini-3.1-pro-preview")
+        self.assertEqual(calls, [("AIzaSyTestKey3333333333", "gemini-3.1-pro-preview")])
+
+    def test_rate_limit_guard_and_vault_canonical_models_are_unified(self):
+        root = Path(__file__).resolve().parents[2]
+        guard_src = (root / "backend" / "security" / "rate_limit_guard.py").read_text(encoding="utf-8")
+        vault_src = (root / "backend" / "vault_config_service.py").read_text(encoding="utf-8")
+        for canonical_model in (
+            "gemini-3.5-flash",
+            "gemini-2.5-flash",
+            "gemini-flash-latest",
+            "gemini-3.1-pro-preview",
+            "gemma4:e4b",
+            "llama-3.3-70b-versatile",
+            "openrouter/free",
+        ):
+            self.assertIn(canonical_model, guard_src)
+            self.assertIn(canonical_model, vault_src)
+        for phantom in ("gemma-4-26b-a4b-it", "gemma-4-31b-it", "gemma4-local"):
+            self.assertNotIn(phantom, vault_src)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -27,7 +27,14 @@ class AkgeCsrAndResilienceTest {
         context = ApplicationProvider.getApplicationContext()
         AkgeTensorKernel.resetToEquilibrium()
         PromptGateway.clearState()
+        com.example.action.ResilienceManager.setCircuitState(com.example.action.ResilienceManager.CircuitState.CLOSED)
         OmnisCircuitBreaker.reportSuccess()
+    }
+
+    @org.junit.After
+    fun tearDown() {
+        com.example.action.ResilienceManager.setCircuitState(com.example.action.ResilienceManager.CircuitState.CLOSED)
+        com.example.api.OmnisGeminiClient.customApiService = null
     }
 
     @Test

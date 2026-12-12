@@ -163,10 +163,11 @@ class CascadeInferenceRequest(BaseModel):
     prompt: Optional[str] = Field(default=None, min_length=1, max_length=MAX_MESSAGE_CHARS)
     mode: Optional[Literal["gemma4_local", "groq", "gemini", "openrouter", "all"]] = None
     model: Optional[str] = Field(default=None, min_length=2, max_length=128)
+    key_slot: Optional[str] = Field(default=None, min_length=2, max_length=80)
     max_tokens: Optional[int] = Field(default=None, ge=64, le=16384)
     temperature: Optional[float] = Field(default=None, ge=0.0, le=2.0)
 
-    @field_validator("prompt", "model")
+    @field_validator("prompt", "model", "key_slot")
     @classmethod
     def _strip_optional(cls, v: Optional[str]) -> Optional[str]:
         if v is None:
@@ -243,6 +244,25 @@ async def validate_model_against_registry(
             detail=f"Nepodporovaný nebo neregistrovaný model '{clean_model}'.",
         )
     return clean_model
+
+
+def authorize_admin_key_slot(
+    key_slot: Optional[str],
+    current_user: User,
+) -> Optional[str]:
+    """Vynutí, že ruční výběr trezorového klíče (key_slot) smí provést pouze ADMIN_OPERATOR."""
+    if not key_slot:
+        return None
+    clean_slot = key_slot.strip().upper().replace(" ", "_")
+    if not clean_slot:
+        return None
+    role_upper = str(getattr(current_user, "role", "") or "STANDARD_USER").upper()
+    if role_upper != "ADMIN_OPERATOR":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Výběr konkrétního trezorového klíče (key_slot) je oprávněn nastavit pouze ADMIN_OPERATOR.",
+        )
+    return clean_slot
 
 
 def _normalize_mime(mime_type: str) -> str:

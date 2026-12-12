@@ -97,7 +97,7 @@ object OmnisGeminiClient {
         KeyPool.initFromContext(ctx)
     }
 
-    val circuitBreaker = OmnisCircuitBreaker(failureThreshold = 3)
+    val circuitBreaker = OmnisCircuitBreaker(failureThreshold = 2, syncWithGlobalGateway = true)
 
     val PRIMARY_TEXT_MODELS = listOf(
         "gemini-3.5-flash",
@@ -196,21 +196,29 @@ object OmnisGeminiClient {
 
         fun refresh(custom1: String? = null, custom2: String? = null, custom3: String? = null) {
             val boot = com.example.config.DynamicRuntimeConfigManager.bootstrapConfig.value
+            val execCfg = com.example.config.DynamicRuntimeConfigManager.adminExecutionConfig.value
+                ?: boot?.adminExecutionConfig
             val summaryCount = boot?.adminVaultSummary?.count { it.isActive } ?: 0
             val modelsCount = boot?.models?.size ?: 0
-            val preferredModel = com.example.config.DynamicRuntimeConfigManager.getPreferredTextModel(_isEcoModeEnabled.value)
-            if (boot != null) {
-                _activeModel.value = preferredModel
+            val effectiveModel = com.example.config.DynamicRuntimeConfigManager.getEffectiveExecutionModel(_isEcoModeEnabled.value)
+            if (boot != null || execCfg != null) {
+                _activeModel.value = effectiveModel
             }
-            val hasAuth = OmnisAuthService.isAuthenticated.value || OmnisAuthService.currentSession.value?.token?.isNotBlank() == true
-            _activeKeyName.value = if (hasAuth) {
-                if (summaryCount > 0) {
-                    "Sovereign Backend Vault ($summaryCount aktivních slotů)"
-                } else {
-                    "Sovereign Backend Proxy (Server Vault)"
+            val session = OmnisAuthService.currentSession.value
+            val hasAuth = OmnisAuthService.isAuthenticated.value || session?.token?.isNotBlank() == true
+            val isAdmin = OmnisAuthService.effectiveRole() == UserRole.ADMIN_OPERATOR
+            _activeKeyName.value = when {
+                !hasAuth -> "Vyžadováno přihlášení k backendu"
+                isAdmin && execCfg != null -> {
+                    val slotInfo = if (execCfg.keyRotationMode.equals("MANUAL", ignoreCase = true)) {
+                        execCfg.pinnedKeySlot ?: execCfg.activeKeySlot ?: "GEMINI_PRIMARY"
+                    } else {
+                        execCfg.activeKeySlot ?: "3-klíčová sekvence"
+                    }
+                    "Vault ${execCfg.keyRotationMode}: $slotInfo ($summaryCount aktivních)"
                 }
-            } else {
-                "Vyžadováno přihlášení k backendu"
+                summaryCount > 0 -> "Sovereign Backend Vault ($summaryCount aktivních slotů)"
+                else -> "Sovereign Backend Proxy (Server Vault)"
             }
             _rotationStats.value = "Zero-Secret Proxy • Modely na serveru: $modelsCount • Aktivní sloty: $summaryCount"
         }
@@ -248,7 +256,7 @@ object OmnisGeminiClient {
         }
     }
 
-    var baseUrl: String = "${com.example.BuildConfig.OMNIS_BACKEND_URL}/"
+    var baseUrl: String = "${com.example.config.DynamicRuntimeConfigManager.backendBaseUrl()}/"
     var customApiService: OmnisApiService? = null
     var ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO
 
@@ -339,9 +347,12 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                 ${candidateAnswer.take(600)}
             """.trimIndent()
 
+            val execModel = com.example.config.DynamicRuntimeConfigManager.getEffectiveExecutionModel(ecoMode = true)
+            val adminSlot = com.example.config.DynamicRuntimeConfigManager.getEffectiveAdminKeySlot()
             val payload = JSONObject().apply {
                 put("prompt", opponentPrompt)
-                put("override_mode", "eco")
+                put("model", execModel)
+                adminSlot?.let { put("key_slot", it) }
                 put("messages", JSONArray().apply {
                     put(JSONObject().apply {
                         put("role", "user")
@@ -480,7 +491,9 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
         val proxyNote = lastBackendProxyReason ?: "Sovereign Backend Proxy nedostupný."
         Log.w(TAG, proxyNote)
         _lastOnlineError.value = proxyNote
-        circuitBreaker.recordFailure()
+        if (!lastFailureReportedToBreaker) {
+            circuitBreaker.recordFailure()
+        }
 
         val offlineCtx = appContext
         if (com.example.gateway.OmnisCircuitBreaker.getCurrentState() == com.example.gateway.CircuitState.OPEN && offlineCtx != null) {
@@ -540,15 +553,21 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
         persona: String?,
         entropy: Float?,
         modelLabel: String = "omnis-backend-proxy",
-        httpTelemetry: com.example.gateway.HttpResponseTelemetry? = null
+        httpTelemetry: com.example.gateway.HttpResponseTelemetry? = null,
+        keySlotUsed: String? = null
     ) {
-        val preferred = com.example.config.DynamicRuntimeConfigManager.getPreferredTextModel(_isEcoModeEnabled.value)
-        val effectiveModel = if (modelLabel == "omnis-backend-proxy") preferred else modelLabel
+        val preferred = com.example.config.DynamicRuntimeConfigManager.getEffectiveExecutionModel(_isEcoModeEnabled.value)
+        val effectiveModel = if (modelLabel == "omnis-backend-proxy" || modelLabel.isBlank()) preferred else modelLabel
         if (_activeModel.value != effectiveModel) {
             _modelSwitchLog.value = (_modelSwitchLog.value + "Aktivován Sovereign Backend Proxy ($effectiveModel)").takeLast(20)
         }
         _activeModel.value = effectiveModel
-        _activeKeyName.value = "Sovereign Backend Vault"
+        _activeKeyName.value = if (!keySlotUsed.isNullOrBlank()) {
+            "Sovereign Backend Vault ($keySlotUsed)"
+        } else {
+            val adminSlot = com.example.config.DynamicRuntimeConfigManager.getEffectiveAdminKeySlot()
+            if (adminSlot != null) "Vault MANUAL: $adminSlot" else "Sovereign Backend Vault"
+        }
         _lastOnlineError.value = null
         lastBackendProxyReason = null
         lastBackendHttpTelemetry = httpTelemetry
@@ -583,9 +602,12 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
     ): com.example.gateway.BackendProxyResponse<HybridOmnisResponse> {
         val cascadeUrl = com.example.config.DynamicRuntimeConfigManager.endpoint("cascade", "/api/v1/inference/cascade")
             .ifBlank { "$cleanBase/api/v1/inference/cascade" }
+        val execModel = com.example.config.DynamicRuntimeConfigManager.getEffectiveExecutionModel(useLite)
+        val adminSlot = com.example.config.DynamicRuntimeConfigManager.getEffectiveAdminKeySlot()
         val cascadePayload = JSONObject().apply {
             put("prompt", safeRaw)
-            put("override_mode", if (useLite) "eco" else "pro")
+            put("model", execModel)
+            adminSlot?.let { put("key_slot", it) }
             put("messages", JSONArray().apply {
                 put(JSONObject().apply {
                     put("role", "user")
@@ -620,6 +642,8 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
             val statusStr = json.optString("status", "")
             val contentStr = json.optString("content", "").trim()
             val providerStr = json.optString("provider", "Sovereign Cascade")
+            val modelUsedStr = json.optString("model_used", "").ifBlank { execModel }
+            val keySlotUsedStr = json.optString("key_slot_used", "").ifBlank { null }
             if (statusStr == "success" && contentStr.isNotBlank()) {
                 val mapped = HybridOmnisResponse(
                     intent = "CASCADE_V1_SYNTHESIS",
@@ -627,7 +651,7 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                     executionPlan = listOf(
                         ExecutionPlanStep(
                             stepNumber = 1,
-                            actionDescription = "Syntéza dokončena přes $providerStr"
+                            actionDescription = "Syntéza dokončena přes $providerStr ($modelUsedStr)"
                         )
                     ),
                     immediateResponse = contentStr,
@@ -635,7 +659,13 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                     activePersona = _activePersona.value ?: "O.M.N.I.S. Core",
                     systemEntropy = 0.08f
                 )
-                recordBackendProxySuccess(mapped.activePersona, mapped.systemEntropy, providerStr, telemetry)
+                recordBackendProxySuccess(
+                    persona = mapped.activePersona,
+                    entropy = mapped.systemEntropy,
+                    modelLabel = modelUsedStr,
+                    httpTelemetry = telemetry,
+                    keySlotUsed = keySlotUsedStr
+                )
                 return com.example.gateway.BackendProxyResponse(mapped, telemetry)
             }
             val tiers = json.optJSONArray("tiers_tried")?.let { arr ->
@@ -684,7 +714,13 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                 .ifBlank { "$cleanBase/api/v3/omnis/process" }
             val url = "$processEndpoint?user_input=$encodedInput"
             val mediaType = "application/json; charset=utf-8".toMediaType()
-            val bodyJson = JSONObject().apply { put("user_input", safeRaw) }.toString().toRequestBody(mediaType)
+            val execModel = com.example.config.DynamicRuntimeConfigManager.getEffectiveExecutionModel(_isEcoModeEnabled.value)
+            val adminSlot = com.example.config.DynamicRuntimeConfigManager.getEffectiveAdminKeySlot()
+            val bodyJson = JSONObject().apply {
+                put("user_input", safeRaw)
+                put("model", execModel)
+                adminSlot?.let { put("key_slot", it) }
+            }.toString().toRequestBody(mediaType)
             val request = Request.Builder()
                 .url(url)
                 .header("Authorization", "Bearer $token")
@@ -855,8 +891,8 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
 
         val errMsg = lastBackendProxyReason ?: "Serverová LLM kaskáda je momentálně nedostupná."
         _lastOnlineError.value = errMsg
-        circuitBreaker.recordFailure()
         if (!lastFailureReportedToBreaker) {
+            circuitBreaker.recordFailure()
             val capturedTelemetry = lastBackendHttpTelemetry
             if (capturedTelemetry != null) {
                 com.example.gateway.OmnisCircuitBreaker.reportFailure(capturedTelemetry, errMsg)
@@ -1074,9 +1110,12 @@ Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D ka
         val cascadeUrl = com.example.config.DynamicRuntimeConfigManager.endpoint("cascade", "/api/v1/inference/cascade")
 
         return@withContext try {
+            val execModel = com.example.config.DynamicRuntimeConfigManager.getEffectiveExecutionModel(_isEcoModeEnabled.value)
+            val adminSlot = com.example.config.DynamicRuntimeConfigManager.getEffectiveAdminKeySlot()
             val payload = JSONObject().apply {
                 put("prompt", batchPrompt.toString())
-                put("override_mode", if (_isEcoModeEnabled.value) "eco" else "pro")
+                put("model", execModel)
+                adminSlot?.let { put("key_slot", it) }
                 put("messages", JSONArray().apply {
                     put(JSONObject().apply {
                         put("role", "user")
@@ -1173,8 +1212,10 @@ Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D ka
             )
         }
 
-        // 1. Kontrola stavu jističe: Pokud je OPEN, automatický průchod je ZAKÁZÁN!
-        if (circuitBreaker.getState() == OmnisCircuitBreaker.State.OPEN) {
+        // 1. Kontrola stavu jističe: Pokud je OPEN (a nejde o pohotovostní režim gateway), automatický průchod je ZAKÁZÁN!
+        val isGatewayStandbyOpen = customApiService == null &&
+            com.example.gateway.OmnisCircuitBreaker.getCurrentState() == com.example.gateway.CircuitState.OPEN
+        if (!isGatewayStandbyOpen && circuitBreaker.getState() == OmnisCircuitBreaker.State.OPEN) {
             val acceptance = circuitBreaker.evaluateAndAcceptNewInput(cleanQuery, domain)
             if (acceptance is OmnisCircuitBreaker.InputAcceptanceResult.Blocked) {
                 return@withContext SynthesisResult(
@@ -1357,10 +1398,13 @@ Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D ka
 
         val dialecticUrl = com.example.config.DynamicRuntimeConfigManager.endpoint("dialectic", "/api/v1/inference/dialectic")
         return@withContext try {
+            val execModel = com.example.config.DynamicRuntimeConfigManager.getEffectiveExecutionModel(_isEcoModeEnabled.value)
+            val adminSlot = com.example.config.DynamicRuntimeConfigManager.getEffectiveAdminKeySlot()
             val payload = JSONObject().apply {
                 put("thesis", thesis.take(11500))
                 put("domain", "SYSTEMS_INTELLIGENCE")
-                put("mode", if (_isEcoModeEnabled.value) "eco" else "pro")
+                put("model", execModel)
+                adminSlot?.let { put("key_slot", it) }
             }
             val request = Request.Builder()
                 .url(dialecticUrl)
@@ -1424,10 +1468,14 @@ Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D ka
 
         val ocrUrl = com.example.config.DynamicRuntimeConfigManager.endpoint("vision_ocr", "/api/v1/inference/vision-ocr")
         return@withContext try {
+            val execModel = com.example.config.DynamicRuntimeConfigManager.getEffectiveExecutionModel(_isEcoModeEnabled.value)
+            val adminSlot = com.example.config.DynamicRuntimeConfigManager.getEffectiveAdminKeySlot()
             val payload = JSONObject().apply {
                 put("image_base64", base64Image)
                 put("mime_type", "image/jpeg")
                 put("mode", "general")
+                put("model", execModel)
+                adminSlot?.let { put("key_slot", it) }
             }
             val request = Request.Builder()
                 .url(ocrUrl)
@@ -1474,9 +1522,13 @@ Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D ka
 
         val docUrl = com.example.config.DynamicRuntimeConfigManager.endpoint("document_extract", "/api/v1/inference/document-extract")
         return@withContext try {
+            val execModel = com.example.config.DynamicRuntimeConfigManager.getEffectiveExecutionModel(_isEcoModeEnabled.value)
+            val adminSlot = com.example.config.DynamicRuntimeConfigManager.getEffectiveAdminKeySlot()
             val payload = JSONObject().apply {
                 put("data_base64", base64Data)
                 put("mime_type", mimeType)
+                put("model", execModel)
+                adminSlot?.let { put("key_slot", it) }
             }
             val request = Request.Builder()
                 .url(docUrl)
@@ -1532,7 +1584,13 @@ Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D ka
                     put("composite_score", rec.compositeScore.toDouble())
                 })
             }
-            val payload = JSONObject().apply { put("records", recordsArray) }
+            val execModel = com.example.config.DynamicRuntimeConfigManager.getEffectiveExecutionModel(_isEcoModeEnabled.value)
+            val adminSlot = com.example.config.DynamicRuntimeConfigManager.getEffectiveAdminKeySlot()
+            val payload = JSONObject().apply {
+                put("records", recordsArray)
+                put("model", execModel)
+                adminSlot?.let { put("key_slot", it) }
+            }
             val request = Request.Builder()
                 .url(compareUrl)
                 .header("Authorization", "Bearer $token")
@@ -1597,9 +1655,13 @@ Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D ka
         val lines = JSONArray().apply {
             records.takeLast(20).forEach { put("[${it.role}]: ${it.content.take(500)}") }
         }
+        val execModel = com.example.config.DynamicRuntimeConfigManager.getEffectiveExecutionModel(ecoMode = true)
+        val adminSlot = com.example.config.DynamicRuntimeConfigManager.getEffectiveAdminKeySlot()
         val payload = JSONObject().apply {
             put("records", lines)
             put("thread_title", records.lastOrNull()?.threadTitle ?: "Vlákno")
+            put("model", execModel)
+            adminSlot?.let { put("key_slot", it) }
         }
         var hitRateLimit429 = false
         val summaryFromServer = runCatching {

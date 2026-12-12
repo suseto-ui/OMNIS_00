@@ -154,6 +154,14 @@ async def process_user_query(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> QueryResponse:
+    from backend.vault_config_service import resolve_execution_preferences
+
+    effective_model, effective_slot = await resolve_execution_preferences(
+        user=current_user,
+        requested_model=request.model,
+        requested_key_slot=request.key_slot,
+        db=db,
+    )
     clean_image_b64, clean_image_mime = _validate_image_attachment(request.image_data, request.image_mime)
     est_in = estimate_tokens(request.query) + (512 if clean_image_b64 else 0) + 128
     ticket = await rate_limiter.check_and_reserve(
@@ -175,24 +183,28 @@ async def process_user_query(
         if conversation and conversation.user_id != current_user.id and current_user.role != "ADMIN_OPERATOR":
             raise HTTPException(status_code=403, detail="Přístup ke konverzaci odepřen.")
 
-    if not conversation:
-        title_snippet = request.query[:45].strip()
-        conv_id = str(conv_id) if conv_id else str(uuid.uuid4())
-        conversation = Conversation(
-            id=conv_id,
-            user_id=str(current_user.id),
-            title=f"Analýza: {title_snippet}...",
-            ontology_domain=request.ontology_domain,
-            created_at=datetime.now(timezone.utc),
-            updated_at=datetime.now(timezone.utc),
-        )
-        db.add(conversation)
-        await db.commit()
-    else:
-        conv_id = str(conversation.id)
-        conversation.updated_at = datetime.now(timezone.utc)
-        db.add(conversation)
-        await db.commit()
+    try:
+        if not conversation:
+            title_snippet = request.query[:45].strip()
+            conv_id = str(conv_id) if conv_id else str(uuid.uuid4())
+            conversation = Conversation(
+                id=conv_id,
+                user_id=str(current_user.id),
+                title=f"Analýza: {title_snippet}...",
+                ontology_domain=request.ontology_domain,
+                created_at=datetime.now(timezone.utc),
+                updated_at=datetime.now(timezone.utc),
+            )
+            db.add(conversation)
+            await db.commit()
+        else:
+            conv_id = str(conversation.id)
+            conversation.updated_at = datetime.now(timezone.utc)
+            db.add(conversation)
+            await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
 
     await set_pg_rls_context(db, str(current_user.id), current_user.role)
     scoped_user_id = None if current_user.role == "ADMIN_OPERATOR" else str(current_user.id)
@@ -243,7 +255,11 @@ async def process_user_query(
                 updated_at=now_dt,
             )
             db.add(cached_msg)
-            await db.commit()
+            try:
+                await db.commit()
+            except Exception:
+                await db.rollback()
+                raise
             
             im = c_meta.get("impact_matrix", {})
             im_scores = ImpactMatrixScores(
@@ -299,6 +315,8 @@ async def process_user_query(
             history=request.history,
             image_data=clean_image_b64,
             image_mime=clean_image_mime,
+            preferred_model=effective_model,
+            preferred_slot=effective_slot,
         ),
         timeout_seconds=get_inference_timeout_seconds(),
         operation_name="cognitive_query",
@@ -307,7 +325,7 @@ async def process_user_query(
         user=current_user,
         db=db,
         endpoint="/api/query",
-        model_used="cognitive_service",
+        model_used=effective_model or "cognitive_service",
         prompt_tokens=est_in,
         completion_tokens=estimate_tokens(answer or ""),
     )
@@ -388,7 +406,11 @@ async def process_user_query(
         await db.commit()
     except Exception as exc:
         await db.rollback()
-        logger.error(f"Chyba při zápisu konverzace do DB: {exc}. Odpověď přesto vracíme.")
+        from backend.config import is_production_env
+        if is_production_env():
+            logger.error("CRITICAL: Chyba při zápisu konverzace do DB v produkci: %s", exc)
+            raise HTTPException(status_code=500, detail="Uložení konverzace do databáze selhalo.") from exc
+        logger.error("Chyba při zápisu konverzace do DB: %s. Odpověď přesto vracíme.", exc)
 
     background_content = f"Dotaz: {request.query}\nOdpověď: {answer[:300]}"
     consequence_forensics_dump = (
@@ -475,6 +497,14 @@ async def process_user_query_stream(
     Streams the 5-phase cognitive synthesis in real-time via Server-Sent Events (SSE).
     Emits events: init, phase_start, token_chunk, matrix_update, consequence_forensics, complete.
     """
+    from backend.vault_config_service import resolve_execution_preferences
+
+    effective_model, effective_slot = await resolve_execution_preferences(
+        user=current_user,
+        requested_model=request.model,
+        requested_key_slot=request.key_slot,
+        db=db,
+    )
     clean_image_b64, clean_image_mime = _validate_image_attachment(request.image_data, request.image_mime)
     est_in = estimate_tokens(request.query) + (512 if clean_image_b64 else 0) + 128
     ticket = await rate_limiter.check_and_reserve(
@@ -493,24 +523,28 @@ async def process_user_query_stream(
         if conversation and conversation.user_id != current_user.id and current_user.role != "ADMIN_OPERATOR":
             raise HTTPException(status_code=403, detail="Přístup ke konverzaci odepřen.")
 
-    if not conversation:
-        title_snippet = request.query[:45].strip()
-        conv_id = str(conv_id) if conv_id else str(uuid.uuid4())
-        conversation = Conversation(
-            id=conv_id,
-            user_id=str(current_user.id),
-            title=f"Analýza: {title_snippet}...",
-            ontology_domain=request.ontology_domain,
-            created_at=datetime.now(timezone.utc),
-            updated_at=datetime.now(timezone.utc),
-        )
-        db.add(conversation)
-        await db.commit()
-    else:
-        conv_id = str(conversation.id)
-        conversation.updated_at = datetime.now(timezone.utc)
-        db.add(conversation)
-        await db.commit()
+    try:
+        if not conversation:
+            title_snippet = request.query[:45].strip()
+            conv_id = str(conv_id) if conv_id else str(uuid.uuid4())
+            conversation = Conversation(
+                id=conv_id,
+                user_id=str(current_user.id),
+                title=f"Analýza: {title_snippet}...",
+                ontology_domain=request.ontology_domain,
+                created_at=datetime.now(timezone.utc),
+                updated_at=datetime.now(timezone.utc),
+            )
+            db.add(conversation)
+            await db.commit()
+        else:
+            conv_id = str(conversation.id)
+            conversation.updated_at = datetime.now(timezone.utc)
+            db.add(conversation)
+            await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
 
     scoped_user_id = None if current_user.role == "ADMIN_OPERATOR" else str(current_user.id)
 
@@ -602,6 +636,8 @@ async def process_user_query_stream(
                 history=request.history,
                 image_data=clean_image_b64,
                 image_mime=clean_image_mime,
+                preferred_model=effective_model,
+                preferred_slot=effective_slot,
             ),
             timeout_seconds=get_inference_timeout_seconds(),
             operation_name="cognitive_query_stream",
@@ -610,7 +646,7 @@ async def process_user_query_stream(
             user=current_user,
             db=db,
             endpoint="/api/query/stream",
-            model_used="cognitive_service",
+            model_used=effective_model or "cognitive_service",
             prompt_tokens=est_in,
             completion_tokens=estimate_tokens(answer or ""),
         )

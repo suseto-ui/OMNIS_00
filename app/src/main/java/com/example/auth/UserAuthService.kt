@@ -54,7 +54,7 @@ class UserAuthService {
     companion object {
         val instance: UserAuthService by lazy { UserAuthService() }
         val BASE_URL: String
-            get() = com.example.BuildConfig.OMNIS_BACKEND_URL
+            get() = com.example.config.DynamicRuntimeConfigManager.backendBaseUrl()
     }
 
     private val client = okhttp3.OkHttpClient.Builder()

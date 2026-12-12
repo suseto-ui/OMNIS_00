@@ -117,6 +117,60 @@ class DynamicRuntimeConfigManagerTest {
         assertTrue(url.endsWith("/api/v1/inference/cascade"))
         DynamicRuntimeConfigManager.clearOnLogout()
         assertNull(DynamicRuntimeConfigManager.bootstrapConfig.value)
+        assertNull(DynamicRuntimeConfigManager.adminExecutionConfig.value)
         assertEquals(true, DynamicRuntimeConfigManager.isFeatureEnabled("nonexistent", true))
+    }
+
+    @Test
+    fun `unified fallback models match canonical 7 models and parse admin execution config`() {
+        DynamicRuntimeConfigManager.clearOnLogout()
+        val adminModels = DynamicRuntimeConfigManager.getUnifiedModels(isAdmin = true, userRole = "ADMIN_OPERATOR")
+        val stdModels = DynamicRuntimeConfigManager.getUnifiedModels(isAdmin = false, userRole = "STANDARD_USER")
+
+        assertEquals(7, adminModels.size)
+        assertEquals(6, stdModels.size)
+        assertTrue(adminModels.any { it.modelId == "gemini-3.1-pro-preview" })
+        assertFalse(stdModels.any { it.modelId == "gemini-3.1-pro-preview" })
+        assertTrue(stdModels.any { it.modelId == "llama-3.3-70b-versatile" })
+        assertTrue(stdModels.any { it.modelId == "openrouter/free" })
+        assertTrue(stdModels.any { it.modelId == "gemma4:e4b" })
+
+        val adminBootstrapJson = """
+            {
+              "config_version": 4,
+              "server_time": "2026-12-12T00:00:00Z",
+              "user": {"role": "ADMIN_OPERATOR"},
+              "feature_flags": {},
+              "endpoint_map": {"admin_vault_sequence": "/api/v1/admin/vault/sequence"},
+              "models": [],
+              "personas": [],
+              "quotas": {"daily_requests": 500, "max_tokens_per_request": 16384, "max_concurrent_agents": 8, "allowed_tiers": ["eco", "standard", "pro"]},
+              "preferences": {"language": "CS", "eco_mode": false, "preferred_model": "gemini-2.5-flash", "experience_mode": "PRO", "priority_profile": "Balanced Core", "tts_enabled": false},
+              "admin_vault_summary": [],
+              "admin_execution_config": {
+                "execution_model": "gemini-3.1-pro-preview",
+                "cascade_mode": "gemma4_local",
+                "key_rotation_mode": "MANUAL",
+                "pinned_key_slot": "GEMINI_BACKUP_2",
+                "active_key_slot": "GEMINI_BACKUP_2",
+                "allow_failover_on_manual": true,
+                "canonical_slots": ["GEMINI_PRIMARY", "GEMINI_BACKUP_2", "GEMINI_BACKUP_3"],
+                "pool_runtime": [
+                  {"slot": 1, "slot_name": "GEMINI_PRIMARY", "masked": "AIzaSy...1111", "status": "ACTIVE", "is_current": false, "is_pinned": false, "fail_count": 0, "success_count": 2, "cooldown_remaining_seconds": 0, "last_error": null},
+                  {"slot": 2, "slot_name": "GEMINI_BACKUP_2", "masked": "AIzaSy...2222", "status": "ACTIVE", "is_current": true, "is_pinned": true, "fail_count": 0, "success_count": 1, "cooldown_remaining_seconds": 0, "last_error": null}
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val parsed = DynamicRuntimeConfigManager.parseBootstrapJson(adminBootstrapJson)
+        val exec = parsed.adminExecutionConfig
+        assertNotNull(exec)
+        assertEquals("gemini-3.1-pro-preview", exec?.executionModel)
+        assertEquals("MANUAL", exec?.keyRotationMode)
+        assertEquals("GEMINI_BACKUP_2", exec?.pinnedKeySlot)
+        assertEquals(3, exec?.canonicalSlots?.size)
+        assertEquals(2, exec?.poolRuntime?.size)
+        assertTrue(exec?.poolRuntime?.get(1)?.isPinned == true)
     }
 }

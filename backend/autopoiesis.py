@@ -35,36 +35,50 @@ async def submit_feedback(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> AutopoieticFeedbackResponse:
+    import logging
+    from backend.config import is_production_env
+    from backend.database import DatabaseUnavailableError, is_mock_session
+
+    logger = logging.getLogger("omnis.autopoiesis")
     adaptation_delta = (payload.user_rating - 3) * 0.05
 
-    try:
-        await set_pg_rls_context(db, str(current_user.id), current_user.role)
-        message = await db.get(Message, payload.message_id)
-        if message:
-            conv = await db.get(Conversation, message.conversation_id)
-            if conv and conv.user_id != str(current_user.id) and current_user.role != "ADMIN_OPERATOR":
-                raise HTTPException(status_code=403, detail="Přístup ke zprávě odepřen.")
-        if message and payload.adjusted_matrix:
-            stmt = select(ImpactMatrixMetric).where(ImpactMatrixMetric.message_id == message.id)
-            result = await db.execute(stmt)
-            metric = result.scalar_one_or_none()
-            if metric:
-                metric.sys = payload.adjusted_matrix.sys
-                metric.econ = payload.adjusted_matrix.econ
-                metric.psych = payload.adjusted_matrix.psych
-                metric.eco = payload.adjusted_matrix.eco
-                metric.law = payload.adjusted_matrix.law
-                metric.sec = payload.adjusted_matrix.sec
-                metric.phys = payload.adjusted_matrix.phys
-                metric.soc = payload.adjusted_matrix.soc
-                metric.composite_score = payload.adjusted_matrix.composite_score
-                metric.reasoning = payload.adjusted_matrix.reasoning
-                await db.commit()
-    except HTTPException:
-        raise
-    except Exception:
-        # Graceful handling for mock sessions or transient state
-        pass
+    if is_mock_session(db):
+        if is_production_env():
+            raise DatabaseUnavailableError("Database unavailable in production for autopoietic feedback.")
+    else:
+        try:
+            await set_pg_rls_context(db, str(current_user.id), current_user.role)
+            message = await db.get(Message, payload.message_id)
+            if message:
+                conv = await db.get(Conversation, message.conversation_id)
+                if conv and conv.user_id != str(current_user.id) and current_user.role != "ADMIN_OPERATOR":
+                    raise HTTPException(status_code=403, detail="Přístup ke zprávě odepřen.")
+            if message and payload.adjusted_matrix:
+                stmt = select(ImpactMatrixMetric).where(ImpactMatrixMetric.message_id == message.id)
+                result = await db.execute(stmt)
+                metric = result.scalar_one_or_none()
+                if metric:
+                    metric.sys = payload.adjusted_matrix.sys
+                    metric.econ = payload.adjusted_matrix.econ
+                    metric.psych = payload.adjusted_matrix.psych
+                    metric.eco = payload.adjusted_matrix.eco
+                    metric.law = payload.adjusted_matrix.law
+                    metric.sec = payload.adjusted_matrix.sec
+                    metric.phys = payload.adjusted_matrix.phys
+                    metric.soc = payload.adjusted_matrix.soc
+                    metric.composite_score = payload.adjusted_matrix.composite_score
+                    metric.reasoning = payload.adjusted_matrix.reasoning
+                    await db.commit()
+        except HTTPException:
+            await db.rollback()
+            raise
+        except DatabaseUnavailableError:
+            await db.rollback()
+            raise
+        except Exception as exc:
+            await db.rollback()
+            logger.error("Failed to persist autopoietic feedback: %s", exc)
+            raise HTTPException(status_code=500, detail="Uložení autopoietické zpětné vazby selhalo.") from exc
 
     fb_text = payload.feedback_text or f"Hodnocení valence: {payload.user_rating}/5"
 

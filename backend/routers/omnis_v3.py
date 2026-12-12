@@ -6,6 +6,7 @@ který deleguje inferenci na serverový LLMCascadeRouter a GeminiKeyPool (cognit
 
 from __future__ import annotations
 
+import inspect
 import logging
 from typing import Any, Dict, List, Literal, Optional
 
@@ -28,7 +29,7 @@ from backend.security.rate_limit_guard import (
     rate_limiter,
     run_with_timeout,
 )
-from backend.vault_config_service import get_active_prompt_policy
+from backend.vault_config_service import get_active_prompt_policy, resolve_execution_preferences
 
 logger = logging.getLogger("omnis.v3_gateway")
 
@@ -52,6 +53,8 @@ class HybridOmnisProcessRequest(BaseModel):
     user_input: Optional[str] = Field(default=None, min_length=1, max_length=16000)
     domain: Optional[str] = Field(default=None, min_length=2, max_length=64)
     mode: Optional[Literal["gemma4_local", "groq", "gemini", "openrouter", "all"]] = None
+    model: Optional[str] = Field(default=None, min_length=2, max_length=128)
+    key_slot: Optional[str] = Field(default=None, min_length=2, max_length=80)
 
 
 class HybridOmnisResponse(BaseModel):
@@ -138,6 +141,13 @@ async def process_hybrid_omnis_intent(
             system_entropy=0.22,
         )
 
+    effective_model, effective_slot = await resolve_execution_preferences(
+        user=_current_user,
+        requested_model=payload.model if payload else None,
+        requested_key_slot=payload.key_slot if payload else None,
+        db=db,
+    )
+
     master_policy = await get_active_prompt_policy("master_system_prompt", db)
     master_prompt_text = str(master_policy.get("content_text") or "").strip()
 
@@ -159,15 +169,23 @@ async def process_hybrid_omnis_intent(
     response.headers["X-RateLimit-Remaining"] = str(ticket.remaining)
 
     timeout_s = get_inference_timeout_seconds()
+    gen_fn = cascade.generate_completion
+    gen_params = inspect.signature(gen_fn).parameters
+    gen_kwargs: Dict[str, Any] = {"override_mode": override_mode}
+    if "preferred_model" in gen_params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in gen_params.values()):
+        gen_kwargs["preferred_model"] = effective_model
+    if "preferred_key_slot" in gen_params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in gen_params.values()):
+        gen_kwargs["preferred_key_slot"] = effective_slot
+
     cascade_result = await run_with_timeout(
-        cascade.generate_completion(cascade_messages, override_mode=override_mode),
+        gen_fn(cascade_messages, **gen_kwargs),
         timeout_seconds=timeout_s,
         operation_name="omnis_v3_process",
     )
 
     if cascade_result.get("status") == "success" and str(cascade_result.get("content") or "").strip():
         content_text = str(cascade_result["content"]).strip()
-        provider_label = str(cascade_result.get("provider") or "Sovereign Cascade")
+        provider_label = str(cascade_result.get("model_used") or cascade_result.get("provider") or "Sovereign Cascade")
         await rate_limiter.record_usage_and_audit(
             user=_current_user,
             db=db,
@@ -198,6 +216,8 @@ async def process_hybrid_omnis_intent(
                 cognitive_service.process_query(
                     query=clean_input,
                     ontology_domain=domain_name,
+                    preferred_model=effective_model,
+                    preferred_slot=effective_slot,
                 ),
                 timeout_seconds=timeout_s,
                 operation_name="omnis_v3_gemini_fallback",
@@ -208,7 +228,7 @@ async def process_hybrid_omnis_intent(
                     user=_current_user,
                     db=db,
                     endpoint="/api/v3/omnis/process",
-                    model_used="gemini_keypool",
+                    model_used=effective_model or "gemini_keypool",
                     prompt_tokens=est_in,
                     completion_tokens=estimate_tokens(clean_answer),
                 )

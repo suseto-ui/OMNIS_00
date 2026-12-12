@@ -59,6 +59,7 @@ class OmnisSystemAndOutputVerificationTest {
 
     @After
     fun tearDown() {
+        com.example.action.ResilienceManager.setCircuitState(com.example.action.ResilienceManager.CircuitState.CLOSED)
         com.example.auth.OmnisAuthService.cleanup()
         Dispatchers.resetMain()
         com.example.api.OmnisGeminiClient.ioDispatcher = Dispatchers.IO

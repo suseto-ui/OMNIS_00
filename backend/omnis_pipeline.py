@@ -426,6 +426,7 @@ async def assemble_omnis_cognitive_cycle(
     ontology_domain: str = "SYSTEMS_INTELLIGENCE",
     context_memories: Optional[List[str]] = None,
     gemini_parsed_response: Optional[Dict[str, Any]] = None,
+    db: Optional[Any] = None,
 ) -> OmnisAssemblyOutput:
     """
     Hlavní orchestrátor:
@@ -557,28 +558,56 @@ async def assemble_omnis_cognitive_cycle(
     probs = [s / total_s for s in valid_scores]
     system_entropy = -sum(p * math.log(p) for p in probs)
 
-    # 8. Autonomní Znalostní Syntéza (Learning)
+    # 8. Autonomní Znalostní Syntéza (Async Learning)
     learned_node_id = None
-    from .database import SessionLocal
+    from .config import is_production_env
+    from . import database as db_module
+    from .database import DatabaseUnavailableError, is_mock_session
     from .knowledge_synthesis import KnowledgeSynthesisEngine
+
+    matrix_dict = {
+        "sys": p5.sys, "econ": p5.econ, "psych": p5.psych, "eco": p5.eco,
+        "law": p5.law, "sec": p5.sec, "phys": p5.phys, "soc": p5.soc,
+    }
     try:
-        with SessionLocal() as db:
-            matrix_dict = {
-                "sys": p5.sys, "econ": p5.econ, "psych": p5.psych, "eco": p5.eco,
-                "law": p5.law, "sec": p5.sec, "phys": p5.phys, "soc": p5.soc
-            }
-            node = KnowledgeSynthesisEngine.extract_and_persist_fragment(
-                db=db,
-                query=raw_query,
-                answer=formatted_answer,
-                matrix=matrix_dict,
-                composite_score=p5.composite_score,
-                domain=ontology_domain
-            )
-            if node:
-                learned_node_id = node.id
+        if db is not None:
+            if is_mock_session(db) and is_production_env():
+                raise DatabaseUnavailableError(
+                    "Database unavailable in production during knowledge synthesis."
+                )
+            if not is_mock_session(db):
+                node = await KnowledgeSynthesisEngine.extract_and_persist_fragment_async(
+                    db=db,
+                    query=raw_query,
+                    answer=formatted_answer,
+                    matrix=matrix_dict,
+                    composite_score=p5.composite_score,
+                    domain=ontology_domain,
+                    commit=False,
+                )
+                if node:
+                    learned_node_id = node.id
+        elif (
+            db_module.async_session_factory is not None
+            and not isinstance(db_module.async_session_factory, db_module._NullSessionFactory)
+        ):
+            async with db_module.async_session_factory() as synth_db:
+                node = await KnowledgeSynthesisEngine.extract_and_persist_fragment_async(
+                    db=synth_db,
+                    query=raw_query,
+                    answer=formatted_answer,
+                    matrix=matrix_dict,
+                    composite_score=p5.composite_score,
+                    domain=ontology_domain,
+                    commit=True,
+                )
+                if node:
+                    learned_node_id = node.id
+    except DatabaseUnavailableError:
+        raise
     except Exception as e:
-        print(f"Error during knowledge persistence: {e}")
+        import logging as _logging
+        _logging.getLogger("omnis.pipeline").warning("Knowledge synthesis persistence error: %s", e)
 
     cognitive_process = (
         f"Kognitivní proces O.M.N.I.S. [5 Fází + Forenzní analýza rizik]:\n"

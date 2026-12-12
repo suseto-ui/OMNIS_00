@@ -89,16 +89,68 @@ class GeminiKeyEntry:
     fail_count: int = 0
 
 
+CANONICAL_GEMINI_SLOTS: Tuple[str, ...] = (
+    "GEMINI_PRIMARY",
+    "GEMINI_BACKUP_2",
+    "GEMINI_BACKUP_3",
+)
+
+CANONICAL_GEMINI_MODELS: Tuple[str, ...] = (
+    "gemini-3.5-flash",
+    "gemini-2.5-flash",
+    "gemini-flash-latest",
+    "gemini-3.1-pro-preview",
+)
+
+
+def _is_key_failover_error(err_lower: str) -> bool:
+    return any(
+        k in err_lower
+        for k in (
+            "429",
+            "402",
+            "401",
+            "403",
+            "quota",
+            "exhausted",
+            "depleted",
+            "prepayment",
+            "credits",
+            "rate limit",
+            "api key not valid",
+            "api_key_invalid",
+            "permission_denied",
+            "unauthenticated",
+        )
+    )
+
+
+def _is_model_unavailable_error(err_lower: str) -> bool:
+    return any(
+        k in err_lower
+        for k in (
+            "404",
+            "not_found",
+            "not found",
+            "no longer available",
+            "not supported",
+        )
+    )
+
+
 class GeminiKeyPool:
     """
-    Spravuje fond Google Gemini API klíčů ze secrets a environmentu.
-    Při vyčerpání předplaceného kreditu (402) nebo kvóty (429) provádí
-    okamžitý, transparentní failover na další klíč (GEMINI_API_KEY -> GEMINI_API_KEY2 -> GEMINI_API_KEY3...).
+    Spravuje fond Google Gemini API klíčů ze secrets, serverového trezoru a environmentu.
+    Podporuje sekvenci 3 klíčů (GEMINI_PRIMARY -> GEMINI_BACKUP_2 -> GEMINI_BACKUP_3)
+    s režimem AUTO (automatický failover při 401/402/403/429) i MANUAL (ručně zvolený slot + rotace).
     """
 
     def __init__(self) -> None:
         self.entries: List[GeminiKeyEntry] = []
         self.active_index: int = 0
+        self.key_mode: str = "AUTO"  # "AUTO" | "MANUAL"
+        self.pinned_slot: Optional[str] = None
+        self.allow_failover_on_manual: bool = True
         self._clients: Dict[str, Any] = {}
         self._discover_keys()
 
@@ -130,7 +182,7 @@ class GeminiKeyPool:
                 return (env_name, raw)
             return None
 
-        # Prioritní řazení: 1 -> 2 -> 3 -> další
+        # Prioritní řazení 3-klíčové sekvence: 1 -> 2 -> 3 -> další
         candidates = [
             ("GEMINI_API_KEY", "gemini_api_key"),
             ("GEMINI_API_KEY1", "gemini_api_key1"),
@@ -163,28 +215,157 @@ class GeminiKeyPool:
         masked = f"{raw_key[:6]}...{raw_key[-4:]}" if len(raw_key) > 10 else "***"
         self.entries.append(GeminiKeyEntry(name=name, raw_key=raw_key, masked=masked))
 
-    def get_active_entry(self) -> Optional[GeminiKeyEntry]:
-        if not self.entries:
-            return None
-
-        # Najít první aktivní klíč počínaje active_index
-        total = len(self.entries)
-        for i in range(total):
-            idx = (self.active_index + i) % total
-            entry = self.entries[idx]
-            
-            # Pokud byl klíč dočasně omezen rate-limitem (429), zkontrolovat 60s cooldown
-            if entry.status == "RATE_LIMITED_429" and entry.exhausted_at:
-                if (time.time() - entry.exhausted_at) > 60:
+    def _refresh_cooldowns(self) -> None:
+        now = time.time()
+        for entry in self.entries:
+            if entry.status == "RATE_LIMITED_429" and entry.exhausted_at is not None:
+                if (now - entry.exhausted_at) > 60:
                     entry.status = "ACTIVE"
                     entry.error_reason = None
-            
+
+    def find_entry_index(self, slot_name: Optional[str]) -> Optional[int]:
+        if not slot_name:
+            return None
+        target = slot_name.strip().upper()
+        for idx, entry in enumerate(self.entries):
+            if entry.name.strip().upper() == target:
+                return idx
+        return None
+
+    def set_mode(
+        self,
+        mode: str,
+        pinned_slot: Optional[str] = None,
+        allow_failover: Optional[bool] = None,
+    ) -> None:
+        normalized_mode = (mode or "AUTO").strip().upper()
+        if normalized_mode not in ("AUTO", "MANUAL"):
+            raise ValueError(f"Neplatný režim sekvence klíčů: {mode}")
+        if allow_failover is not None:
+            self.allow_failover_on_manual = bool(allow_failover)
+        self.key_mode = normalized_mode
+
+        if normalized_mode == "AUTO":
+            self.pinned_slot = None
+            return
+
+        if pinned_slot:
+            idx = self.find_entry_index(pinned_slot)
+            if idx is None:
+                raise KeyError(f"Slot '{pinned_slot}' není v aktivním fondu klíčů.")
+            self.active_index = idx
+            self.pinned_slot = self.entries[idx].name
+            self.entries[idx].status = "ACTIVE"
+            self.entries[idx].error_reason = None
+        elif self.entries:
+            idx = min(max(0, self.active_index), len(self.entries) - 1)
+            self.active_index = idx
+            self.pinned_slot = self.entries[idx].name
+
+    def select_slot(
+        self,
+        slot_name: str,
+        mode: str = "MANUAL",
+        allow_failover: Optional[bool] = None,
+    ) -> GeminiKeyEntry:
+        idx = self.find_entry_index(slot_name)
+        if idx is None:
+            raise KeyError(f"Slot '{slot_name}' není v aktivním fondu klíčů.")
+        self.active_index = idx
+        entry = self.entries[idx]
+        entry.status = "ACTIVE"
+        entry.error_reason = None
+        self.set_mode(mode=mode, pinned_slot=entry.name if mode.upper() == "MANUAL" else None, allow_failover=allow_failover)
+        logger.info("🎯 [KEY SEQUENCE SELECT] Aktivován slot %s (%s) v režimu %s", entry.name, entry.masked, self.key_mode)
+        return entry
+
+    def rotate_next_slot(self, reason: str = "MANUAL_ROTATION") -> Optional[GeminiKeyEntry]:
+        if not self.entries:
+            return None
+        self._refresh_cooldowns()
+        total = len(self.entries)
+        base_idx = min(max(0, self.active_index), total - 1)
+        chosen_idx: Optional[int] = None
+        for offset in range(1, total + 1):
+            cand_idx = (base_idx + offset) % total
+            if self.entries[cand_idx].status == "ACTIVE":
+                chosen_idx = cand_idx
+                break
+        if chosen_idx is None:
+            chosen_idx = (base_idx + 1) % total
+            self.entries[chosen_idx].status = "ACTIVE"
+            self.entries[chosen_idx].error_reason = None
+
+        self.active_index = chosen_idx
+        chosen = self.entries[chosen_idx]
+        if self.key_mode == "MANUAL":
+            self.pinned_slot = chosen.name
+        logger.info("🔁 [%s] Sekvence posunuta na slot %s (%s)", reason, chosen.name, chosen.masked)
+        return chosen
+
+    def reset_all_statuses(self) -> None:
+        for entry in self.entries:
+            entry.status = "ACTIVE"
+            entry.error_reason = None
+            entry.exhausted_at = None
+
+    def get_candidate_entries(self, preferred_slot: Optional[str] = None) -> List[GeminiKeyEntry]:
+        if not self.entries:
+            return []
+        self._refresh_cooldowns()
+        total = len(self.entries)
+        explicit_idx = self.find_entry_index(preferred_slot) if preferred_slot else None
+        if explicit_idx is not None:
+            ordered = [self.entries[explicit_idx]]
+            if self.allow_failover_on_manual or self.key_mode == "AUTO":
+                others = [self.entries[(explicit_idx + i) % total] for i in range(1, total)]
+                ordered.extend([e for e in others if e.status == "ACTIVE"])
+                ordered.extend([e for e in others if e.status != "ACTIVE"])
+            return ordered
+
+        if self.key_mode == "MANUAL" and self.pinned_slot:
+            pinned_idx = self.find_entry_index(self.pinned_slot)
+            if pinned_idx is not None:
+                ordered = [self.entries[pinned_idx]]
+                if self.allow_failover_on_manual:
+                    others = [self.entries[(pinned_idx + i) % total] for i in range(1, total)]
+                    ordered.extend([e for e in others if e.status == "ACTIVE"])
+                    ordered.extend([e for e in others if e.status != "ACTIVE"])
+                return ordered
+
+        start_idx = min(max(0, self.active_index), total - 1)
+        rotated = [self.entries[(start_idx + i) % total] for i in range(total)]
+        active = [e for e in rotated if e.status == "ACTIVE"]
+        inactive = [e for e in rotated if e.status != "ACTIVE"]
+        return active + inactive if active else rotated
+
+    def get_active_entry(self, preferred_slot: Optional[str] = None) -> Optional[GeminiKeyEntry]:
+        if not self.entries:
+            return None
+        self._refresh_cooldowns()
+        if preferred_slot:
+            pref_idx = self.find_entry_index(preferred_slot)
+            if pref_idx is not None:
+                return self.entries[pref_idx]
+
+        if self.key_mode == "MANUAL" and self.pinned_slot:
+            pinned_idx = self.find_entry_index(self.pinned_slot)
+            if pinned_idx is not None:
+                pinned_entry = self.entries[pinned_idx]
+                if pinned_entry.status == "ACTIVE" or not self.allow_failover_on_manual:
+                    self.active_index = pinned_idx
+                    return pinned_entry
+
+        total = len(self.entries)
+        start_idx = min(max(0, self.active_index), total - 1)
+        for i in range(total):
+            idx = (start_idx + i) % total
+            entry = self.entries[idx]
             if entry.status == "ACTIVE":
                 self.active_index = idx
                 return entry
 
-        # Pokud jsou všechny označené jako vyčerpané, vrátit aktuální pro možnost retry
-        return self.entries[self.active_index]
+        return self.entries[start_idx]
 
     def get_client_for_entry(self, entry: GeminiKeyEntry) -> Any:
         if entry.name in self._clients:
@@ -199,27 +380,41 @@ class GeminiKeyPool:
             return None
 
     def mark_exhausted(self, entry: GeminiKeyEntry, error_detail: str) -> Optional[GeminiKeyEntry]:
-        err_lower = error_detail.lower()
+        self._refresh_cooldowns()
+        err_lower = (error_detail or "").lower()
         if any(w in err_lower for w in ["402", "depleted", "prepayment", "credits"]):
             entry.status = "EXHAUSTED_402"
-        elif any(w in err_lower for w in ["429", "quota"]):
+        elif any(w in err_lower for w in ["429", "quota", "rate limit"]):
             entry.status = "RATE_LIMITED_429"
+        elif any(w in err_lower for w in ["401", "403", "api key not valid", "api_key_invalid", "permission_denied", "unauthenticated"]):
+            entry.status = "INVALID_KEY"
         else:
             entry.status = "FAILED"
 
-        entry.error_reason = error_detail[:250]
+        entry.error_reason = (error_detail or "Unknown key error")[:250]
         entry.exhausted_at = time.time()
         entry.fail_count += 1
 
+        if self.key_mode == "MANUAL" and not self.allow_failover_on_manual:
+            logger.warning(
+                "⚡ [MANUAL KEY LOCKED] Klíč %s (%s) označen %s, ale failover je v MANUAL režimu vypnut.",
+                entry.name,
+                entry.masked,
+                entry.status,
+            )
+            return None
+
         logger.warning(
             f"⚡ [O.M.N.I.S. KEY-FAILOVER DETEKOVÁN] Klíč {entry.name} ({entry.masked}) byl označen jako {entry.status}: "
-            f"{entry.error_reason}. Rotuji na další klíč v serverovém fondu."
+            f"{entry.error_reason}. Rotuji na další klíč v 3-klíčové sekvenci."
         )
 
-        # Okamžitá rotace na další klíč
+        # Okamžitá rotace na další aktivní klíč v sekvenci
+        entry_idx = self.find_entry_index(entry.name)
+        base_idx = entry_idx if entry_idx is not None else min(max(0, self.active_index), max(0, len(self.entries) - 1))
         total = len(self.entries)
         for i in range(1, total):
-            cand_idx = (self.active_index + i) % total
+            cand_idx = (base_idx + i) % total
             cand = self.entries[cand_idx]
             if cand.status == "ACTIVE":
                 self.active_index = cand_idx
@@ -233,12 +428,28 @@ class GeminiKeyPool:
         entry.status = "ACTIVE"
         entry.success_count += 1
         entry.error_reason = None
+        entry.exhausted_at = None
+        idx = self.find_entry_index(entry.name)
+        if idx is not None:
+            self.active_index = idx
 
-    def reload_from_vault(self, vault_entries: List[Tuple[str, str]]) -> None:
+    def reload_from_vault(
+        self,
+        vault_entries: List[Tuple[str, str]],
+        *,
+        key_mode: Optional[str] = None,
+        pinned_slot: Optional[str] = None,
+        allow_failover: Optional[bool] = None,
+    ) -> None:
         """
-        Atomicky aktualizuje aktivní fond Gemini API klíčů z šifrovaného serverového trezoru.
-        Při vyprázdnění trezoru zachová klíče z environmentu pouze pokud trezor neobsahuje žádný aktivní záznam.
+        Atomicky aktualizuje aktivní fond Gemini API klíčů z šifrovaného serverového trezoru
+        při zachování aktivního/připnutého slotu a nastavení sekvence.
         """
+        prev_active_name = (
+            self.entries[self.active_index].name
+            if self.entries and 0 <= self.active_index < len(self.entries)
+            else None
+        )
         new_entries: List[GeminiKeyEntry] = []
         seen_keys = set()
         for slot_name, raw_key in vault_entries:
@@ -250,23 +461,58 @@ class GeminiKeyPool:
             new_entries.append(GeminiKeyEntry(name=slot_name, raw_key=cleaned, masked=masked))
 
         self.entries = new_entries
-        self.active_index = 0
         self._clients.clear()
+
+        if key_mode is not None:
+            normalized_mode = key_mode.strip().upper()
+            if normalized_mode in ("AUTO", "MANUAL"):
+                self.key_mode = normalized_mode
+        if allow_failover is not None:
+            self.allow_failover_on_manual = bool(allow_failover)
+        if self.key_mode == "AUTO":
+            self.pinned_slot = None
+        elif pinned_slot is not None:
+            self.pinned_slot = pinned_slot.strip().upper() or None
+
+        target_name = self.pinned_slot if (self.key_mode == "MANUAL" and self.pinned_slot) else prev_active_name
+        matched_idx = self.find_entry_index(target_name) if target_name else None
+        self.active_index = matched_idx if matched_idx is not None else 0
 
         all_raw_keys = [e.raw_key for e in self.entries if e.raw_key]
         if all_raw_keys:
             masker = SecretMasker(all_raw_keys)
             logger.addFilter(masker)
             logging.getLogger().addFilter(masker)
-        logger.info("GeminiKeyPool hot-reloaded from server vault: %d active keys", len(self.entries))
+        logger.info(
+            "GeminiKeyPool hot-reloaded from server vault: %d active keys (mode=%s, active_idx=%d)",
+            len(self.entries),
+            self.key_mode,
+            self.active_index,
+        )
+
+    def get_sequence_state(self) -> Dict[str, Any]:
+        active = self.get_active_entry()
+        return {
+            "mode": self.key_mode,
+            "pinned_slot": self.pinned_slot,
+            "active_slot": active.name if active else None,
+            "allow_failover_on_manual": self.allow_failover_on_manual,
+            "pool_size": len(self.entries),
+            "slots": self.get_pool_status(),
+        }
 
     def get_pool_status(self) -> List[Dict[str, Any]]:
+        self._refresh_cooldowns()
         return [
             {
                 "name": e.name,
+                "slot_index": idx + 1,
                 "masked": e.masked,
                 "status": e.status,
                 "is_active": (idx == self.active_index),
+                "is_pinned": (self.key_mode == "MANUAL" and self.pinned_slot == e.name),
+                "mode": self.key_mode,
+                "pinned_slot": self.pinned_slot,
                 "success_count": e.success_count,
                 "fail_count": e.fail_count,
                 "error_reason": e.error_reason,
@@ -322,13 +568,11 @@ class GeminiCognitiveService:
         ]
 
         async with RATE_LIMIT_SEMAPHORE:
-            max_attempts = len(self.key_pool.entries) or 1
-            for _ in range(max_attempts):
-                entry = self.key_pool.get_active_entry()
-                if not entry:
-                    break
+            candidates = self.key_pool.get_candidate_entries()
+            for entry in candidates:
                 client = self.key_pool.get_client_for_entry(entry)
                 if not client:
+                    self.key_pool.mark_exhausted(entry, "Nelze inicializovat SDK klienta pro embedding")
                     continue
                 try:
                     loop = asyncio.get_running_loop()
@@ -368,17 +612,16 @@ class GeminiCognitiveService:
                                     return normalized
                         except Exception as inner_e:
                             inner_str = str(inner_e).lower()
-                            if any(k in inner_str for k in ["402", "depleted", "prepayment", "quota", "exhausted", "429"]):
+                            if _is_key_failover_error(inner_str):
                                 raise inner_e
                             continue
                 except Exception as exc:
                     exc_str = str(exc).lower()
-                    if any(k in exc_str for k in ["402", "depleted", "prepayment", "quota", "exhausted", "429"]):
+                    if _is_key_failover_error(exc_str):
                         self.key_pool.mark_exhausted(entry, str(exc))
                         continue
-                    else:
-                        logger.exception("Error calling embedding API")
-                        break
+                    logger.exception("Error calling embedding API")
+                    break
 
         # Deterministic fallback embedding generation (768-dim hash projection)
         return self._generate_fallback_embedding(text_input)
@@ -402,6 +645,8 @@ class GeminiCognitiveService:
         history: Optional[List[ChatMessage]] = None,
         image_data: Optional[str] = None,
         image_mime: Optional[str] = "image/jpeg",
+        preferred_model: Optional[str] = None,
+        preferred_slot: Optional[str] = None,
     ) -> Tuple[str, Optional[str], List[str], ImpactMatrixScores, Optional[Dict[str, Any]], TokenUsageStats, float, List[str]]:
         """
         Executes an O.M.N.I.S. cognitive query cycle with full conversational context.
@@ -495,16 +740,11 @@ class GeminiCognitiveService:
         gemini_history.append({"role": "user", "parts": user_parts})
 
         models_to_try = [
+            preferred_model if (preferred_model and preferred_model.startswith("gemini")) else None,
             MODEL_NAME,
-            "gemini-3.5-flash",
-            "gemini-2.5-flash",
-            "gemini-flash-latest",
-            "gemma-4-26b-a4b-it",
-            "gemma-4-31b-it",
-            "gemini-3.1-pro-preview",
-            "gemini-2.5-pro",
+            *CANONICAL_GEMINI_MODELS,
         ]
-        unique_models = []
+        unique_models: List[str] = []
         for m in models_to_try:
             if m and m not in unique_models:
                 unique_models.append(m)
@@ -513,13 +753,11 @@ class GeminiCognitiveService:
         failover_keys_used: List[str] = []
 
         async with RATE_LIMIT_SEMAPHORE:
-            max_rotations = len(self.key_pool.entries) or 1
-            for key_rot in range(max_rotations):
-                active_entry = self.key_pool.get_active_entry()
-                if not active_entry:
-                    break
+            candidates = self.key_pool.get_candidate_entries(preferred_slot=preferred_slot)
+            for key_rot, active_entry in enumerate(candidates):
                 client = self.key_pool.get_client_for_entry(active_entry)
                 if not client:
+                    failover_keys_used.append(active_entry.name)
                     self.key_pool.mark_exhausted(active_entry, "Nelze inicializovat SDK klienta")
                     continue
 
@@ -539,18 +777,18 @@ class GeminiCognitiveService:
                         if parsed:
                             # 1. ENFORCE HARD-CODED SCHEMA
                             parsed = self._enforce_strict_schema(parsed)
-                            
+
                             assembled = await assemble_omnis_cognitive_cycle(
                                 raw_query=query,
                                 ontology_domain=ontology_domain,
                                 context_memories=context_memories,
                                 gemini_parsed_response=parsed,
                             )
-                            
+
                             # Označit klíč jako úspěšný
                             self.key_pool.mark_success(active_entry)
 
-                            # Pokud došlo k rotaci vyčerpaného klíče na další v Secrets, informujeme v odpovědi
+                            # Pokud došlo k rotaci vyčerpaného klíče na další v sekvenci, informujeme v odpovědi
                             if key_rot > 0 or failover_keys_used:
                                 failover_notice = (
                                     f"> 🔄 **Automatický Key-Failover aktivován:** Vyčerpaný klíč byl automaticky nahrazen. "
@@ -564,7 +802,7 @@ class GeminiCognitiveService:
                                 fallback_notice = f"> ⚡ **Dynamický Fallback Engine aktivován:** Primární model nedostupný. Syntéza zpracována modelem `{current_model}`.\n\n"
                                 assembled.formatted_answer = fallback_notice + assembled.formatted_answer
                                 assembled.cognitive_process = f"[SYSTEM: Switched to {current_model} due to primary unavailability]\n" + assembled.cognitive_process
-                            
+
                             matrix_dict = parsed.get("impact_matrix", {})
                             if not matrix_dict or not isinstance(matrix_dict, dict):
                                 matrix_dict = {
@@ -581,22 +819,24 @@ class GeminiCognitiveService:
                                     "adversarial_vulnerabilities": assembled.phase5.adversarial_vulnerabilities,
                                     "leverage_point": assembled.phase2.leverage_point,
                                 }
-                            
+
                             # 2. RUN ADVERSARIAL RED-TEAMING (Skeptical Opponent Pass)
                             adversarial_vulns, critique_summary, adv_score, flagged_issues = await self.run_adversarial_red_team(
                                 query=query,
                                 answer=assembled.formatted_answer,
                                 ontology_domain=ontology_domain,
-                                current_matrix=matrix_dict
+                                current_matrix=matrix_dict,
+                                client=client,
+                                model_name=current_model,
                             )
-                            
+
                             # Inject findings into final outputs
                             matrix_dict["adversarial_vulnerabilities"] = list(set(
                                 list(matrix_dict.get("adversarial_vulnerabilities") or []) + adversarial_vulns
                             ))
                             issues_str = ", ".join(flagged_issues) if flagged_issues else "Žádné"
                             assembled.formatted_answer += f"\n\n### 🛡️ Skeptická Oponentura & Red-Teaming Audit\n> **Skóre oponenta:** {adv_score:.2f} / 1.00\n> **Nalezené slabiny:** {issues_str}\n> **Shrnutí kritiky:** {critique_summary}\n>\n" + "\n".join(f"> - *{v}*" for v in adversarial_vulns)
-                            
+
                             forensics_dict = None
                             if assembled.risk_forensics:
                                 forensics_dict = {
@@ -653,16 +893,16 @@ class GeminiCognitiveService:
                     except Exception as exc:
                         exc_str = str(exc).lower()
                         last_error_detail = str(exc)
-                        if any(k in exc_str for k in ["429", "402", "quota", "exhausted", "depleted", "prepayment"]):
+                        if _is_key_failover_error(exc_str):
                             logger.warning(
-                                f"Klíč {active_entry.name} vyčerpal kvótu/kredit: {exc}. "
-                                f"Rotuji na další klíč v serverovém fondu!"
+                                f"Klíč {active_entry.name} selhal/vyčerpal kvótu: {exc}. "
+                                f"Rotuji na další klíč v 3-klíčové sekvenci!"
                             )
                             failover_keys_used.append(active_entry.name)
                             self.key_pool.mark_exhausted(active_entry, str(exc))
                             key_exhausted = True
-                            break # Break model loop, advance to next key in key pool
-                        elif any(k in exc_str for k in ["404", "not_found", "no longer available"]):
+                            break
+                        elif _is_model_unavailable_error(exc_str):
                             logger.warning(f"Model {current_model} nedostupný: {exc}. Zkouším další model.")
                             continue
                         else:
@@ -670,7 +910,6 @@ class GeminiCognitiveService:
                             break
 
                 if not key_exhausted:
-                    # Pokud chyba nebyla vyčerpáním klíče, nerotujeme bezhlavě další klíče
                     break
 
         # Fallback synthesis with exact diagnostic context
@@ -931,18 +1170,22 @@ class GeminiCognitiveService:
         query: str,
         answer: str,
         ontology_domain: str,
-        current_matrix: Dict[str, Any]
+        current_matrix: Dict[str, Any],
+        client: Any = None,
+        model_name: Optional[str] = None,
     ) -> Tuple[List[str], str, float, List[str]]:
         """
-        Executes an independent Adversarial Red-Teaming pass using a secondary model.
-        The secondary model acts as a skeptical, highly critical opponent to find blind spots.
+        Executes an independent Adversarial Red-Teaming pass using the active model/key.
         """
         vulnerabilities = []
         critic_summary = "Skeptická oponentura: Primární analýza byla shledána konzistentní s drobnými kognitivními riziky."
         adversarial_score = 0.15
         flagged_issues = []
-        
-        if not self._client:
+
+        active_client = client or self._client
+        target_model = (model_name if (model_name and model_name.startswith("gemini")) else None) or MODEL_NAME
+
+        if not active_client:
             vulnerabilities = [
                 f"[Skeptický Oponent] Nadměrné spoléhání na heuristické parametry v doméně {ontology_domain}.",
                 "[Skeptický Oponent] Nedostatečné ověření okrajových podmínek při extrémním systémovém stresu.",
@@ -975,14 +1218,11 @@ class GeminiCognitiveService:
         )
 
         try:
-            client = self._client
-            if not client:
-                raise RuntimeError("No active client available")
             loop = asyncio.get_running_loop()
             response = await loop.run_in_executor(
                 None,
-                lambda: client.models.generate_content(
-                    model="gemini-3.5-flash",
+                lambda: active_client.models.generate_content(
+                    model=target_model,
                     contents=[
                         {"role": "user", "parts": [{"text": opponent_prompt}]}
                     ],
@@ -1006,7 +1246,7 @@ class GeminiCognitiveService:
                 if isinstance(issues, list):
                     flagged_issues = [str(i) for i in issues if i]
         except Exception as exc:
-            logger.error(f"Error during secondary model Red-Teaming pass: {exc}")
+            logger.error(f"Error during secondary model Red-Teaming pass ({target_model}): {exc}")
             vulnerabilities = [
                 "[Skeptický Oponent] Latence rozhraní může způsobit asynchronní desynchronizaci stavu.",
                 "[Skeptický Oponent] Zranitelnost vůči neočekávaným sémantickým smyčkám."
@@ -1032,17 +1272,16 @@ class GeminiCognitiveService:
         temperature: float = 0.25,
         inline_data_b64: Optional[str] = None,
         inline_mime: Optional[str] = None,
+        preferred_slot: Optional[str] = None,
     ) -> Tuple[Optional[str], Optional[str], Optional[str]]:
         """
-        Obecné serverové volání Gemini SDK s failoverem napříč všemi klíči ve Vault fondu.
+        Obecné serverové volání Gemini SDK s 3-klíčovým failoverem napříč Vault fondem.
         Podporuje čistý text i multimodální (obrázky, PDF) vstupy bez jakéhokoli API klíče v APK.
         Vrací (text, model_used, error_detail).
         """
         candidate_models = models or [
             MODEL_NAME,
-            "gemini-3.5-flash",
-            "gemini-2.5-flash",
-            "gemini-flash-latest",
+            *CANONICAL_GEMINI_MODELS,
         ]
         unique_models: List[str] = []
         for m in candidate_models:
@@ -1065,14 +1304,11 @@ class GeminiCognitiveService:
         last_error: Optional[str] = None
 
         async with RATE_LIMIT_SEMAPHORE:
-            max_rotations = len(self.key_pool.entries) or 0
-            if max_rotations == 0:
+            candidates = self.key_pool.get_candidate_entries(preferred_slot=preferred_slot)
+            if not candidates:
                 return None, None, "V serverovém trezoru není aktivní žádný Gemini API klíč."
 
-            for _ in range(max_rotations):
-                active_entry = self.key_pool.get_active_entry()
-                if not active_entry:
-                    break
+            for active_entry in candidates:
                 client = self.key_pool.get_client_for_entry(active_entry)
                 if not client:
                     self.key_pool.mark_exhausted(active_entry, "Nelze inicializovat Google GenAI SDK klienta.")
@@ -1098,13 +1334,13 @@ class GeminiCognitiveService:
                         exc_str = str(exc)
                         last_error = exc_str
                         exc_lower = exc_str.lower()
-                        if any(k in exc_lower for k in ["429", "402", "quota", "exhausted", "depleted", "prepayment"]):
+                        if _is_key_failover_error(exc_lower):
                             self.key_pool.mark_exhausted(active_entry, exc_str)
                             key_exhausted = True
                             break
-                        if any(k in exc_lower for k in ["404", "not_found", "no longer available", "not supported"]):
+                        if _is_model_unavailable_error(exc_lower):
                             continue
-                        logger.warning("Gemini generate_raw_text (%s) failed: %s", current_model, exc_str)
+                        logger.warning("Gemini generate_raw_text (%s / %s) failed: %s", active_entry.name, current_model, exc_str)
                         continue
                 if not key_exhausted:
                     break

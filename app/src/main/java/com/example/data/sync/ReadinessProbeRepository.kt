@@ -87,7 +87,7 @@ object ReadinessProbeRepository {
 
     fun startForegroundPolling(
         scope: CoroutineScope,
-        baseUrlProvider: () -> String = { BuildConfig.OMNIS_BACKEND_URL.trimEnd('/') }
+        baseUrlProvider: () -> String = { com.example.config.DynamicRuntimeConfigManager.backendBaseUrl() }
     ) {
         if (pollingJob?.isActive == true) return
         pollingJob = scope.launch {
@@ -110,7 +110,7 @@ object ReadinessProbeRepository {
     }
 
     suspend fun probeReadiness(
-        baseUrl: String = BuildConfig.OMNIS_BACKEND_URL.trimEnd('/')
+        baseUrl: String = com.example.config.DynamicRuntimeConfigManager.backendBaseUrl()
     ): BackendReadiness = withContext(Dispatchers.IO) {
         val cleanBase = baseUrl.trimEnd('/')
         if (cleanBase.isBlank() || cleanBase.contains("placeholder", ignoreCase = true)) {
@@ -129,7 +129,7 @@ object ReadinessProbeRepository {
         try {
             val readyReq = Request.Builder()
                 .url("$cleanBase/readyz")
-                .header("User-Agent", "OMNIS-by-Suseto-Android/4.5")
+                .header("User-Agent", "OMNIS-by-Suseto-Android/${BuildConfig.VERSION_NAME}")
                 .header("Accept", "application/json")
                 .get()
                 .build()
@@ -256,7 +256,7 @@ object ReadinessProbeRepository {
         return try {
             val healthReq = Request.Builder()
                 .url("$cleanBase/healthz")
-                .header("User-Agent", "OMNIS-by-Suseto-Android/4.5")
+                .header("User-Agent", "OMNIS-by-Suseto-Android/${BuildConfig.VERSION_NAME}")
                 .header("Accept", "application/json")
                 .get()
                 .build()

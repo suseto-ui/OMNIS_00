@@ -297,10 +297,21 @@ object GeminiDiagnosticService {
     /**
      * Provede autentizovaný ping přes backendovou kaskádu `/api/v1/inference/cascade`.
      */
-    suspend fun pingPrimaryModel(model: String = "gemini-3.5-flash"): GeminiPingLogEntry = withContext(Dispatchers.IO) {
-        val token = OmnisAuthService.currentSession.value?.token?.takeIf { it.isNotBlank() }
+    suspend fun pingPrimaryModel(
+        model: String = "gemini-3.5-flash",
+        keySlot: String? = null
+    ): GeminiPingLogEntry = withContext(Dispatchers.IO) {
+        val session = OmnisAuthService.currentSession.value
+        val token = session?.token?.takeIf { it.isNotBlank() }
         val cascadeUrl = DynamicRuntimeConfigManager.endpoint("cascade", "/api/v1/inference/cascade")
-        val safeModel = model.trim().takeIf { it.matches(Regex("^[a-zA-Z0-9._-]+$")) } ?: "gemini-3.5-flash"
+        val safeModel = model.trim()
+            .takeIf { it.matches(Regex("^[a-zA-Z0-9._:/-]+$")) }
+            ?: DynamicRuntimeConfigManager.getEffectiveExecutionModel()
+        val effectiveSlot = if (OmnisAuthService.effectiveRole() == UserRole.ADMIN_OPERATOR) {
+            (keySlot?.trim()?.takeIf { it.isNotBlank() } ?: DynamicRuntimeConfigManager.getEffectiveAdminKeySlot())
+        } else {
+            null
+        }
 
         if (token == null) {
             val entry = GeminiPingLogEntry(
@@ -320,7 +331,8 @@ object GeminiDiagnosticService {
         try {
             val jsonPayload = JSONObject().apply {
                 put("prompt", "ping")
-                put("preferred_model", safeModel)
+                put("model", safeModel)
+                effectiveSlot?.let { put("key_slot", it) }
                 put("messages", JSONArray().apply {
                     put(JSONObject().apply {
                         put("role", "user")
@@ -349,15 +361,18 @@ object GeminiDiagnosticService {
                     else -> if (code >= 500) GeminiKeyStatus.SERVER_ERROR_5XX else GeminiKeyStatus.INVALID_KEY_400_403
                 }
 
+                val parsedResp = runCatching { JSONObject(bodyStr) }.getOrNull()
+                val actualModel = parsedResp?.optString("model_used", safeModel)?.ifBlank { safeModel } ?: safeModel
+                val usedSlot = parsedResp?.optString("key_slot_used", "")?.ifBlank { null } ?: effectiveSlot
                 val snippet = extractErrorMessage(bodyStr)
                 val entry = GeminiPingLogEntry(
-                    targetEndpoint = "POST /api/v1/inference/cascade ($safeModel)",
+                    targetEndpoint = "POST /api/v1/inference/cascade ($actualModel${usedSlot?.let { " | $it" } ?: ""})",
                     httpCode = code,
                     latencyMs = latency,
                     status = status,
                     statusBadge = if (code == 200) "200 OK (${latency}ms)" else "HTTP $code (${latency}ms)",
                     details = when (code) {
-                        200 -> "Úspěšný backend proxy ping přes Server Vault (model $safeModel)."
+                        200 -> "Úspěšný backend proxy ping přes Server Vault (model=$actualModel${usedSlot?.let { ", klíč=$it" } ?: ""})."
                         402 -> "HTTP 402 - Vyčerpán kredit providera na serveru."
                         429 -> "HTTP 429 - Rate Limit kaskády na serveru."
                         else -> "Backend vrátil HTTP $code: $snippet"

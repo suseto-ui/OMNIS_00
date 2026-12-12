@@ -30,7 +30,7 @@ def test_sync_gateway_health_ping():
         assert "status" in data
         assert "database" in data
         assert data["service"] == "O.M.N.I.S. Core REST Gateway"
-        assert data["version"] == "4.5"
+        assert data["version"] == "4.5.0"
         assert data["connection_pool"]["engine"] == "SQLAlchemy AsyncEngine (asyncpg)"
 
         # 2. Sync Ping
@@ -69,7 +69,7 @@ def test_sync_messages_batch():
                 "user_name": "operator"
             }
         ],
-        "client_version": "4.5"
+        "client_version": "4.5.0"
     }
 
     with TestClient(app) as client:
@@ -110,7 +110,7 @@ def test_sync_memory_fragments_batch():
                 "user_name": "operator"
             }
         ],
-        "client_version": "4.5"
+        "client_version": "4.5.0"
     }
 
     with TestClient(app) as client:
@@ -141,7 +141,7 @@ def test_sync_telemetry_batch():
                 "timestamp": 1700000000000
             }
         ],
-        "client_version": "4.5"
+        "client_version": "4.5.0"
     }
 
     with TestClient(app) as client:
@@ -192,7 +192,7 @@ def test_sync_outbox_batch_idempotency():
                 "created_at": 1700000005000,
             }
         ],
-        "client_version": "4.5",
+        "client_version": "4.5.0",
     }
 
     with TestClient(app) as client:
@@ -250,7 +250,7 @@ def test_root_healthz_and_omnis_message_snake_case_outbox():
                 "created_at": 1700000009000,
             }
         ],
-        "client_version": "4.5",
+        "client_version": "4.5.0",
     }
 
     with TestClient(app) as client:

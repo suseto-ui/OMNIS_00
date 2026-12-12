@@ -58,18 +58,22 @@ async def background_record_vector_memory(
         if db_module.async_session_factory is None:
             return
         async with db_module.async_session_factory() as session:
-            memory_entry = VectorMemory(
-                conversation_id=str(conversation_id) if conversation_id else None,
-                content=content,
-                embedding=embedding,
-                embedding_64=embedding_64,
-                memory_type=memory_type,
-                metadata_json=metadata_json or {},
-                importance_score=1.0,
-            )
-            session.add(memory_entry)
-            await session.commit()
-            logger.info(f"Background vector memory stored for conversation {conversation_id}")
+            try:
+                memory_entry = VectorMemory(
+                    conversation_id=str(conversation_id) if conversation_id else None,
+                    content=content,
+                    embedding=embedding,
+                    embedding_64=embedding_64,
+                    memory_type=memory_type,
+                    metadata_json=metadata_json or {},
+                    importance_score=1.0,
+                )
+                session.add(memory_entry)
+                await session.commit()
+                logger.info("Background vector memory stored for conversation %s", conversation_id)
+            except Exception:
+                await session.rollback()
+                raise
     except Exception as exc:
         logger.exception("Failed to record background vector memory: %s", exc)
 
@@ -199,6 +203,12 @@ async def sync_threads(
     except Exception as exc:
         await db.rollback()
         logger.error("Chyba při asynchronní synchronizaci z lokální databáze Room: %s", exc)
+        from backend.config import is_production_env
+        if is_production_env():
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Synchronizace vláken do PostgreSQL selhala.",
+            ) from exc
         return {
             "status": "partial_success",
             "message": "Chyba synchronizace (uloženo lokálně).",

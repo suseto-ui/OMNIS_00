@@ -24,15 +24,12 @@ object GeminiModelPricing {
 
     private val PRICING_MAP = mapOf(
         "gemini-3.5-flash" to ModelPricingSpec("gemini-3.5-flash", 0.15, 0.60),
-        "gemini-3.1-flash-lite-preview" to ModelPricingSpec("gemini-3.1-flash-lite-preview", 0.075, 0.30),
-        "gemini-3.1-pro-preview" to ModelPricingSpec("gemini-3.1-pro-preview", 1.25, 5.00),
-        "gemini-2.5-pro" to ModelPricingSpec("gemini-2.5-pro", 1.25, 5.00),
         "gemini-2.5-flash" to ModelPricingSpec("gemini-2.5-flash", 0.15, 0.60),
-        "gemini-2.0-flash" to ModelPricingSpec("gemini-2.0-flash", 0.10, 0.40),
-        "gemini-1.5-flash" to ModelPricingSpec("gemini-1.5-flash", 0.075, 0.30),
-        "gemini-1.5-flash-8b" to ModelPricingSpec("gemini-1.5-flash-8b", 0.0375, 0.15),
-        "gemini-2.5-flash-image" to ModelPricingSpec("gemini-2.5-flash-image", 0.15, 0.60),
-        "gemini-flash-latest" to ModelPricingSpec("gemini-flash-latest", 0.10, 0.40)
+        "gemini-flash-latest" to ModelPricingSpec("gemini-flash-latest", 0.10, 0.40),
+        "gemini-3.1-pro-preview" to ModelPricingSpec("gemini-3.1-pro-preview", 1.25, 5.00),
+        "gemma4:e4b" to ModelPricingSpec("gemma4:e4b", 0.0, 0.0),
+        "llama-3.3-70b-versatile" to ModelPricingSpec("llama-3.3-70b-versatile", 0.59, 0.79),
+        "openrouter/free" to ModelPricingSpec("openrouter/free", 0.0, 0.0)
     )
 
     private val DEFAULT_PRICING = ModelPricingSpec("gemini-flash-default", 0.10, 0.40)

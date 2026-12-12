@@ -2,6 +2,7 @@ package com.example.config
 
 import com.example.BuildConfig
 import com.example.auth.OmnisAuthService
+import com.example.auth.UserRole
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -114,6 +115,30 @@ data class RemotePromptPolicySpec(
     val isActive: Boolean
 )
 
+data class PoolRuntimeSlotState(
+    val slot: Int,
+    val slotName: String,
+    val masked: String,
+    val status: String,
+    val isCurrent: Boolean = false,
+    val isPinned: Boolean = false,
+    val failCount: Int = 0,
+    val successCount: Int = 0,
+    val cooldownRemainingSeconds: Int = 0,
+    val lastError: String? = null
+)
+
+data class AdminExecutionConfig(
+    val executionModel: String = "gemini-3.5-flash",
+    val cascadeMode: String = "gemma4_local",
+    val keyRotationMode: String = "AUTO",
+    val pinnedKeySlot: String? = null,
+    val activeKeySlot: String? = null,
+    val allowFailoverOnManual: Boolean = true,
+    val canonicalSlots: List<String> = listOf("GEMINI_PRIMARY", "GEMINI_BACKUP_2", "GEMINI_BACKUP_3"),
+    val poolRuntime: List<PoolRuntimeSlotState> = emptyList()
+)
+
 data class BootstrapConfig(
     val configVersion: Int,
     val serverTime: String,
@@ -124,7 +149,8 @@ data class BootstrapConfig(
     val personas: List<RemotePersonaSpec>,
     val quotas: RoleQuotaSpec,
     val preferences: UserPreferencesSpec,
-    val adminVaultSummary: List<VaultKeySummary>
+    val adminVaultSummary: List<VaultKeySummary>,
+    val adminExecutionConfig: AdminExecutionConfig? = null
 )
 
 /**
@@ -144,8 +170,97 @@ object DynamicRuntimeConfigManager {
     private val _clientGate = MutableStateFlow(ClientGateState())
     val clientGate: StateFlow<ClientGateState> = _clientGate.asStateFlow()
 
+    val CANONICAL_GEMINI_SLOTS = listOf(
+        "GEMINI_PRIMARY",
+        "GEMINI_BACKUP_2",
+        "GEMINI_BACKUP_3"
+    )
+
+    val UNIFIED_FALLBACK_MODELS = listOf(
+        RemoteModelSpec(
+            modelId = "gemini-3.5-flash",
+            provider = "gemini",
+            displayName = "Gemini 3.5 Flash (ECO)",
+            tier = "eco",
+            capabilities = listOf("text", "vision", "ocr", "document", "dialectic"),
+            priority = 10,
+            maxTokens = 8192,
+            isDefaultEco = true,
+            isDefaultPro = false
+        ),
+        RemoteModelSpec(
+            modelId = "gemini-2.5-flash",
+            provider = "gemini",
+            displayName = "Gemini 2.5 Flash",
+            tier = "eco",
+            capabilities = listOf("text", "vision", "ocr", "document", "dialectic"),
+            priority = 20,
+            maxTokens = 8192,
+            isDefaultEco = false,
+            isDefaultPro = false
+        ),
+        RemoteModelSpec(
+            modelId = "gemini-flash-latest",
+            provider = "gemini",
+            displayName = "Gemini Flash Latest",
+            tier = "eco",
+            capabilities = listOf("text", "vision", "ocr", "document"),
+            priority = 30,
+            maxTokens = 4096,
+            isDefaultEco = false,
+            isDefaultPro = false
+        ),
+        RemoteModelSpec(
+            modelId = "gemini-3.1-pro-preview",
+            provider = "gemini",
+            displayName = "Gemini 3.1 Pro (Syntéza)",
+            tier = "pro",
+            capabilities = listOf("text", "vision", "document", "dialectic", "compare"),
+            priority = 40,
+            maxTokens = 16384,
+            isDefaultEco = false,
+            isDefaultPro = true
+        ),
+        RemoteModelSpec(
+            modelId = "gemma4:e4b",
+            provider = "gemma4_local",
+            displayName = "Gemma 4 Edge (Server Local)",
+            tier = "edge",
+            capabilities = listOf("text", "dialectic", "summarize"),
+            priority = 50,
+            maxTokens = 4096,
+            isDefaultEco = false,
+            isDefaultPro = false
+        ),
+        RemoteModelSpec(
+            modelId = "llama-3.3-70b-versatile",
+            provider = "groq",
+            displayName = "Llama 3.3 70B Versatile (Groq)",
+            tier = "eco",
+            capabilities = listOf("text", "dialectic", "summarize"),
+            priority = 60,
+            maxTokens = 8192,
+            isDefaultEco = false,
+            isDefaultPro = false
+        ),
+        RemoteModelSpec(
+            modelId = "openrouter/free",
+            provider = "openrouter",
+            displayName = "OpenRouter Free Router",
+            tier = "eco",
+            capabilities = listOf("text", "dialectic", "summarize"),
+            priority = 70,
+            maxTokens = 4096,
+            isDefaultEco = false,
+            isDefaultPro = false
+        )
+    )
+
     private val _bootstrapConfig = MutableStateFlow<BootstrapConfig?>(null)
     val bootstrapConfig: StateFlow<BootstrapConfig?> = _bootstrapConfig.asStateFlow()
+
+    private val _adminExecutionConfig = MutableStateFlow<AdminExecutionConfig?>(null)
+    val adminExecutionConfig: StateFlow<AdminExecutionConfig?> = _adminExecutionConfig.asStateFlow()
 
     private val _isHydrating = MutableStateFlow(false)
     val isHydrating: StateFlow<Boolean> = _isHydrating.asStateFlow()
@@ -165,40 +280,95 @@ object DynamicRuntimeConfigManager {
         "summarize" to "/api/v1/inference/summarize",
         "sync_messages" to "/api/v1/sync/messages",
         "admin_vault_keys" to "/api/v1/admin/vault/keys",
+        "admin_vault_sequence" to "/api/v1/admin/vault/sequence",
         "admin_config_models" to "/api/v1/admin/config/models",
         "admin_config_prompts" to "/api/v1/admin/config/prompts",
         "admin_config_flags" to "/api/v1/admin/config/flags"
     )
 
-    fun backendBaseUrl(): String = BuildConfig.OMNIS_BACKEND_URL.trimEnd('/')
+    fun requireSecureBackendUrl(rawUrl: String): String {
+        val cleaned = rawUrl.trim().trimEnd('/')
+        if (cleaned.isBlank()) return cleaned
+        if (cleaned.startsWith("https://", ignoreCase = true)) return cleaned
+        val lower = cleaned.lowercase()
+        val isLocalLoopback = lower.startsWith("http://localhost") ||
+            lower.startsWith("http://127.0.0.1") ||
+            lower.startsWith("http://10.0.2.2")
+        if ((BuildConfig.DEBUG || com.example.data.DatabaseConfig.isTesting) && isLocalLoopback) {
+            return cleaned
+        }
+        throw IllegalStateException("Insecure backend URL rejected: HTTPS is mandatory ($cleaned)")
+    }
+
+    fun backendBaseUrl(): String = requireSecureBackendUrl(BuildConfig.OMNIS_BACKEND_URL)
 
     fun endpoint(key: String, fallback: String? = null): String {
         val dynamicPath = _bootstrapConfig.value?.endpointMap?.get(key)
         val path = dynamicPath ?: defaultEndpointMap[key] ?: fallback ?: ""
-        return if (path.startsWith("http")) path else "${backendBaseUrl()}$path"
+        return if (path.startsWith("http")) requireSecureBackendUrl(path) else "${backendBaseUrl()}$path"
     }
 
     fun isFeatureEnabled(flagKey: String, default: Boolean = true): Boolean {
         return _bootstrapConfig.value?.featureFlags?.get(flagKey) ?: default
     }
 
+    fun getUnifiedModels(
+        isAdmin: Boolean = OmnisAuthService.effectiveRole() == UserRole.ADMIN_OPERATOR,
+        userRole: String? = OmnisAuthService.effectiveRole().name
+    ): List<RemoteModelSpec> {
+        val remote = _bootstrapConfig.value?.models
+        if (!remote.isNullOrEmpty()) {
+            return remote.sortedBy { it.priority }
+        }
+        val effectiveProAllowed = isAdmin ||
+            userRole?.equals("ADMIN_OPERATOR", ignoreCase = true) == true ||
+            userRole?.equals("AUDITOR", ignoreCase = true) == true
+        return if (effectiveProAllowed) {
+            UNIFIED_FALLBACK_MODELS
+        } else {
+            UNIFIED_FALLBACK_MODELS.filter { it.tier != "pro" }
+        }
+    }
+
     fun getModelsForCapability(capability: String): List<RemoteModelSpec> {
-        val current = _bootstrapConfig.value?.models ?: emptyList()
+        val current = getUnifiedModels()
         return current.filter { capability in it.capabilities }.sortedBy { it.priority }
     }
 
     fun getPreferredTextModel(ecoMode: Boolean): String {
-        val models = _bootstrapConfig.value?.models ?: return if (ecoMode) "gemini-3.5-flash" else "gemini-2.5-flash"
+        val models = getUnifiedModels()
         if (ecoMode) {
             models.firstOrNull { it.isDefaultEco }?.let { return it.modelId }
         } else {
             models.firstOrNull { it.isDefaultPro }?.let { return it.modelId }
+            models.firstOrNull { it.modelId == "gemini-2.5-flash" }?.let { return it.modelId }
         }
         return models.firstOrNull()?.modelId ?: "gemini-3.5-flash"
     }
 
+    fun getEffectiveExecutionModel(ecoMode: Boolean = false): String {
+        val isAdmin = OmnisAuthService.effectiveRole() == UserRole.ADMIN_OPERATOR
+        val execCfg = _adminExecutionConfig.value
+        if (isAdmin && execCfg != null && execCfg.executionModel.isNotBlank()) {
+            return execCfg.executionModel
+        }
+        val userPref = _bootstrapConfig.value?.preferences?.preferredModel?.takeIf { it.isNotBlank() }
+        return userPref ?: getPreferredTextModel(ecoMode)
+    }
+
+    fun getEffectiveAdminKeySlot(): String? {
+        if (OmnisAuthService.effectiveRole() != UserRole.ADMIN_OPERATOR) return null
+        val execCfg = _adminExecutionConfig.value ?: return null
+        return if (execCfg.keyRotationMode.equals("MANUAL", ignoreCase = true)) {
+            execCfg.pinnedKeySlot?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+    }
+
     fun clearOnLogout() {
         _bootstrapConfig.value = null
+        _adminExecutionConfig.value = null
         _lastSyncError.value = null
         _isHydrating.value = false
     }
@@ -247,7 +417,9 @@ object DynamicRuntimeConfigManager {
                     if (resp.isSuccessful && raw.isNotBlank()) {
                         val parsed = parseBootstrapJson(raw)
                         _bootstrapConfig.value = parsed
+                        _adminExecutionConfig.value = parsed.adminExecutionConfig
                         _isHydrating.value = false
+                        com.example.api.OmnisGeminiClient.KeyPool.refresh()
                         return@withContext parsed
                     } else {
                         _lastSyncError.value = "Konfigurace serveru HTTP ${resp.code}"
@@ -287,6 +459,21 @@ object DynamicRuntimeConfigManager {
                 .put(body)
                 .build()
             httpClient.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val curBoot = _bootstrapConfig.value
+                    if (curBoot != null) {
+                        val updatedPrefs = curBoot.preferences.copy(
+                            ecoMode = ecoMode ?: curBoot.preferences.ecoMode,
+                            language = language ?: curBoot.preferences.language,
+                            preferredModel = preferredModel ?: curBoot.preferences.preferredModel,
+                            experienceMode = experienceMode ?: curBoot.preferences.experienceMode,
+                            priorityProfile = priorityProfile ?: curBoot.preferences.priorityProfile,
+                            ttsEnabled = ttsEnabled ?: curBoot.preferences.ttsEnabled
+                        )
+                        _bootstrapConfig.value = curBoot.copy(preferences = updatedPrefs)
+                        com.example.api.OmnisGeminiClient.KeyPool.refresh()
+                    }
+                }
                 return@withContext resp.isSuccessful
             }
         } catch (_: Exception) {
@@ -315,7 +502,63 @@ object DynamicRuntimeConfigManager {
                 }
                 val json = JSONObject(raw)
                 val list = parseVaultKeysArray(json.optJSONArray("keys"))
+                parseAdminExecutionConfig(json.optJSONObject("admin_execution_config"))?.let { execCfg ->
+                    _adminExecutionConfig.value = execCfg
+                    _bootstrapConfig.value = _bootstrapConfig.value?.copy(
+                        adminVaultSummary = list,
+                        adminExecutionConfig = execCfg
+                    )
+                    com.example.api.OmnisGeminiClient.KeyPool.refresh()
+                }
                 Result.success(list)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateAdminVaultSequence(
+        action: String = "SET_EXECUTION_CONFIG",
+        slotName: String? = null,
+        mode: String? = null,
+        executionModel: String? = null,
+        allowFailover: Boolean? = null,
+        token: String? = OmnisAuthService.currentSession.value?.token
+    ): Result<AdminExecutionConfig> = withContext(Dispatchers.IO) {
+        if (token.isNullOrBlank()) return@withContext Result.failure(IllegalStateException("Chybí autorizace."))
+        try {
+            val bodyJson = JSONObject().apply {
+                put("action", action)
+                slotName?.takeIf { it.isNotBlank() }?.let { put("slot_name", it.trim().uppercase()) }
+                mode?.takeIf { it.isNotBlank() }?.let { put("mode", it.trim().uppercase()) }
+                executionModel?.takeIf { it.isNotBlank() }?.let { put("execution_model", it.trim()) }
+                allowFailover?.let { put("allow_failover", it) }
+            }
+            val req = Request.Builder()
+                .url(endpoint("admin_vault_sequence", "/api/v1/admin/vault/sequence"))
+                .header("Authorization", "Bearer $token")
+                .put(bodyJson.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    return@withContext Result.failure(RuntimeException(extractErrorDetail(raw, resp.code)))
+                }
+                val json = JSONObject(raw)
+                val execObj = json.optJSONObject("admin_execution_config") ?: json
+                val parsedExec = parseAdminExecutionConfig(execObj)
+                    ?: return@withContext Result.failure(IllegalStateException("Neplatná odpověď sekvence ze serveru."))
+                val keysList = parseVaultKeysArray(json.optJSONArray("keys"))
+                _adminExecutionConfig.value = parsedExec
+                val curBoot = _bootstrapConfig.value
+                if (curBoot != null) {
+                    _bootstrapConfig.value = curBoot.copy(
+                        adminVaultSummary = if (keysList.isNotEmpty()) keysList else curBoot.adminVaultSummary,
+                        adminExecutionConfig = parsedExec
+                    )
+                }
+                com.example.api.OmnisGeminiClient.KeyPool.refresh()
+                Result.success(parsedExec)
             }
         } catch (e: Exception) {
             Result.failure(e)
@@ -609,6 +852,7 @@ object DynamicRuntimeConfigManager {
         )
 
         val vaultSummary = parseVaultKeysArray(root.optJSONArray("admin_vault_summary"))
+        val execCfg = parseAdminExecutionConfig(root.optJSONObject("admin_execution_config"))
 
         return BootstrapConfig(
             configVersion = root.optInt("config_version", 1),
@@ -620,7 +864,44 @@ object DynamicRuntimeConfigManager {
             personas = personas,
             quotas = quotas,
             preferences = prefs,
-            adminVaultSummary = vaultSummary
+            adminVaultSummary = vaultSummary,
+            adminExecutionConfig = execCfg
+        )
+    }
+
+    fun parseAdminExecutionConfig(obj: JSONObject?): AdminExecutionConfig? {
+        if (obj == null) return null
+        val canonicalArr = obj.optJSONArray("canonical_slots")
+        val canonicalSlots = if (canonicalArr != null && canonicalArr.length() > 0) {
+            (0 until canonicalArr.length()).mapNotNull { idx -> canonicalArr.optString(idx).takeIf { it.isNotBlank() } }
+        } else {
+            CANONICAL_GEMINI_SLOTS
+        }
+        val runtimeArr = obj.optJSONArray("pool_runtime") ?: JSONArray()
+        val runtimeSlots = (0 until runtimeArr.length()).mapNotNull { idx ->
+            val item = runtimeArr.optJSONObject(idx) ?: return@mapNotNull null
+            PoolRuntimeSlotState(
+                slot = item.optInt("slot", idx + 1),
+                slotName = item.optString("slot_name", ""),
+                masked = item.optString("masked", "***"),
+                status = item.optString("status", "ACTIVE"),
+                isCurrent = item.optBoolean("is_current", false),
+                isPinned = item.optBoolean("is_pinned", false),
+                failCount = item.optInt("fail_count", 0),
+                successCount = item.optInt("success_count", 0),
+                cooldownRemainingSeconds = item.optInt("cooldown_remaining_seconds", 0),
+                lastError = if (item.isNull("last_error")) null else item.optString("last_error", "").takeIf { it.isNotBlank() }
+            )
+        }
+        return AdminExecutionConfig(
+            executionModel = obj.optString("execution_model", "gemini-3.5-flash").ifBlank { "gemini-3.5-flash" },
+            cascadeMode = obj.optString("cascade_mode", "gemma4_local"),
+            keyRotationMode = obj.optString("key_rotation_mode", "AUTO").uppercase(),
+            pinnedKeySlot = if (obj.isNull("pinned_key_slot")) null else obj.optString("pinned_key_slot", "").takeIf { it.isNotBlank() },
+            activeKeySlot = if (obj.isNull("active_key_slot")) null else obj.optString("active_key_slot", "").takeIf { it.isNotBlank() },
+            allowFailoverOnManual = obj.optBoolean("allow_failover_on_manual", true),
+            canonicalSlots = canonicalSlots,
+            poolRuntime = runtimeSlots
         )
     }
 

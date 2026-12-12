@@ -224,6 +224,22 @@ async def get_epistemic_stats(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Vrací telemetrii a statistiky sémantické paměti a vektorové báze."""
+    from backend.config import is_production_env
+    from backend.database import DatabaseUnavailableError, is_mock_session
+
+    if is_mock_session(db):
+        if is_production_env():
+            raise DatabaseUnavailableError("Database unavailable in production for epistemic stats.")
+        return {
+            "status": "operational",
+            "total_memories": 0,
+            "memory_types": {"semantic": 0, "document_chunk": 0},
+            "vector_dimension": 768,
+            "hnsw_vector_dimension": 64,
+            "indexing_engine": "pgvector (HNSW + GIN tsvector)",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+
     try:
         total_stmt = select(func.count(VectorMemory.id))
         total_res = await db.execute(total_stmt)
@@ -242,8 +258,12 @@ async def get_epistemic_stats(
             "indexing_engine": "pgvector (HNSW + GIN tsvector)",
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
+    except DatabaseUnavailableError:
+        raise
     except Exception as exc:
-        logger.warning(f"Stats query warning: {exc}")
+        logger.warning("Stats query error: %s", exc)
+        if is_production_env():
+            raise DatabaseUnavailableError(f"Epistemic stats query failed in production: {exc}") from exc
         return {
             "status": "operational",
             "total_memories": 0,
@@ -262,6 +282,18 @@ async def export_epistemic_memories(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Záloha a export sémantické paměti pro disaster recovery."""
+    from backend.config import is_production_env
+    from backend.database import DatabaseUnavailableError, is_mock_session
+
+    if is_mock_session(db):
+        if is_production_env():
+            raise DatabaseUnavailableError("Database unavailable in production for epistemic export.")
+        return {
+            "export_count": 0,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "items": [],
+        }
+
     try:
         stmt = select(VectorMemory).order_by(desc(VectorMemory.created_at)).limit(limit)
         res = await db.execute(stmt)
@@ -279,13 +311,17 @@ async def export_epistemic_memories(
                     "created_at": item.created_at.isoformat() if item.created_at else None,
                 }
                 for item in items
-            ]
+            ],
         }
+    except DatabaseUnavailableError:
+        raise
     except Exception as exc:
         logger.error("Failed to export epistemic memories: %s", exc)
+        if is_production_env():
+            raise HTTPException(status_code=500, detail="Export sémantické paměti selhal.") from exc
         return {
             "export_count": 0,
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "items": [],
-            "error": "Export sémantické paměti selhal."
+            "error": "Export sémantické paměti selhal.",
         }

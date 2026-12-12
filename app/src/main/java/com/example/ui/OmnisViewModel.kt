@@ -211,7 +211,12 @@ class OmnisViewModel @JvmOverloads constructor(
     val pendingGatewayReview = MutableStateFlow<com.example.defense.PromptGatewayResult?>(null)
 
     fun toggleCircuitBreaker() {
-        isCircuitBreakerTripped.value = !isCircuitBreakerTripped.value
+        val tripped = !isCircuitBreakerTripped.value
+        isCircuitBreakerTripped.value = tripped
+        com.example.action.ResilienceManager.setCircuitState(
+            if (tripped) com.example.action.ResilienceManager.CircuitState.OPEN
+            else com.example.action.ResilienceManager.CircuitState.CLOSED
+        )
     }
 
     fun togglePromptGateway() {

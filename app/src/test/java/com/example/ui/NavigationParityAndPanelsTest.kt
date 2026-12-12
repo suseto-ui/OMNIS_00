@@ -181,6 +181,12 @@ class NavigationParityAndPanelsTest {
         composeRule.onNodeWithTag("admin_hub_chip_vault").assertIsDisplayed()
         composeRule.onNodeWithTag("admin_hub_chip_vault").performClick()
         composeRule.onNodeWithTag("gemini_api_key_diagnostic_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("vault_sequence_controller").assertExists()
+        composeRule.onNodeWithTag("vault_mode_auto_button").assertExists()
+        composeRule.onNodeWithTag("vault_mode_manual_button").assertExists()
+        composeRule.onNodeWithTag("vault_slot_select_GEMINI_PRIMARY").assertExists()
+        composeRule.onNodeWithTag("vault_rotate_next_key_button").assertExists()
+        composeRule.onNodeWithTag("vault_exec_model_gemini-3.5-flash").assertExists()
     }
 
     @Test
@@ -208,6 +214,7 @@ class NavigationParityAndPanelsTest {
 
     @Test
     fun settingsView_displaysModelSelectorAndExportsRealBackupCounts() {
+        OmnisAuthService.setRoleForTesting(UserRole.STANDARD_USER)
         val sampleRecords = listOf(
             OmnisRecord(
                 id = 42L,
@@ -250,8 +257,33 @@ class NavigationParityAndPanelsTest {
         }
 
         composeRule.onNodeWithTag("ai_model_settings_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("admin_execution_override_card").assertDoesNotExist()
         composeRule.onNodeWithTag("export_backup_button").performScrollTo().performClick()
         composeRule.onNodeWithText("1 záznamů", substring = true).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsView_showsAdminExecutionOverrideOnlyForAdminOperator() {
+        OmnisAuthService.setRoleForTesting(UserRole.ADMIN_OPERATOR)
+
+        composeRule.setContent {
+            OmnisTheme {
+                SettingsView(
+                    userExperienceMode = UserExperienceMode.EXPERT,
+                    onExperienceModeChange = {},
+                    onSpeak = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("admin_execution_override_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_admin_mode_auto").assertExists()
+        composeRule.onNodeWithTag("settings_admin_mode_manual").assertExists()
+        composeRule.onNodeWithTag("admin_exec_next_key_button").assertExists()
+        composeRule.onNodeWithTag("admin_exec_slot_GEMINI_PRIMARY").assertExists()
+        composeRule.onNodeWithTag("admin_exec_slot_GEMINI_BACKUP_2").assertExists()
+        composeRule.onNodeWithTag("admin_exec_slot_GEMINI_BACKUP_3").assertExists()
+        composeRule.onNodeWithTag("admin_exec_model_gemini-3.1-pro-preview").assertExists()
     }
 
     @Test

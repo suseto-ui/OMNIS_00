@@ -191,4 +191,7 @@ object OmnisAuthService {
         _currentUserRole.value = role
         _isAuthenticated.value = true
     }
+
+    fun effectiveRole(): UserRole =
+        _currentSession.value?.role ?: if (_isAuthenticated.value) _currentUserRole.value else UserRole.STANDARD_USER
 }

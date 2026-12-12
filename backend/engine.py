@@ -1,7 +1,9 @@
 from dataclasses import asdict, is_dataclass
 from typing import Any
 from fastapi import APIRouter, Depends
+from sqlalchemy.ext.asyncio import AsyncSession
 from backend.auth_router import get_current_user
+from backend.database import get_db, is_mock_session, set_pg_rls_context
 from backend.gemini.prompt_engine import PromptEngine
 from backend.latent_causal_engine import LatentCausalEngine, LatentCausalState
 from backend.models import User
@@ -32,16 +34,25 @@ def _serialize_model(obj: Any) -> Any:
 @engine_router.post("/synthesize-5phases")
 async def synthesize_five_phases(
     request: QueryRequest,
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ) -> dict:
     """
     Vykoná a vrátí detailní rozpad všech 5 fází kognitivního cyklu O.M.N.I.S.
     včetně prospektivní forenzní analýzy rizik (T+1 až T+N).
     """
+    await set_pg_rls_context(db, str(current_user.id), current_user.role)
     output = await assemble_omnis_cognitive_cycle(
         raw_query=request.query,
         ontology_domain=request.ontology_domain,
+        db=db,
     )
+    if not is_mock_session(db):
+        try:
+            await db.commit()
+        except Exception:
+            await db.rollback()
+            raise
 
     return {
         "status": "success",
@@ -130,9 +141,11 @@ async def co_synthesize_input(
 @engine_router.post("/analyze-latent-causality", response_model=LatentCausalState)
 async def analyze_latent_causality(
     req: CoSynthesisRequest,
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ) -> LatentCausalState:
     """
-    Vykoná analýzu skrytých kauzálních vazeb, Bettiho čísel, perkolace p_c a vytvoří PoN ledovec.
+    Vykoná asynchronní analýzu skrytých kauzálních vazeb, Bettiho čísel, perkolace p_c a vytvoří PoN ledovec.
     """
-    return LatentCausalEngine.analyze_query_causality(req.query)
+    await set_pg_rls_context(db, str(current_user.id), current_user.role)
+    return await LatentCausalEngine.analyze_query_causality_async(req.query, db=db)

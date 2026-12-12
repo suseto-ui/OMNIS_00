@@ -54,13 +54,16 @@ async def gemini_check(_admin: User = Depends(get_current_admin)) -> dict:
     multi-key failover pool status, quota exhaustion (402/429), and model access.
     """
     try:
-        from backend.gemini_service import key_pool
+        from backend.gemini_service import CANONICAL_GEMINI_MODELS, key_pool
 
         pool_status = key_pool.get_pool_status()
+        sequence_state = key_pool.get_sequence_state()
         active_entry = key_pool.get_active_entry()
     except Exception:
         key_pool = None
+        CANONICAL_GEMINI_MODELS = ("gemini-3.5-flash", "gemini-2.5-flash", "gemini-flash-latest", "gemini-3.1-pro-preview")
         pool_status = []
+        sequence_state = {}
         active_entry = None
 
     if not active_entry:
@@ -77,7 +80,7 @@ async def gemini_check(_admin: User = Depends(get_current_admin)) -> dict:
     api_key = active_entry.raw_key
     masked = active_entry.masked
     active_name = active_entry.name
-    test_models = ["gemini-3.5-flash", "gemini-flash-latest", "gemma-4-26b-a4b-it"]
+    test_models = list(CANONICAL_GEMINI_MODELS)
     last_err: Optional[Exception] = None
     last_http_status: Optional[int] = None
     last_err_body: str = ""
@@ -108,6 +111,7 @@ async def gemini_check(_admin: User = Depends(get_current_admin)) -> dict:
                         "status": "ACTIVE_HEALTHY",
                         "http_code": 200,
                         "message": f"Klíč {active_name} je platný a funkční. Spojení s modelem {model_name} bylo úspěšně ověřeno.",
+                        "sequence_state": key_pool.get_sequence_state() if key_pool else sequence_state,
                         "key_pool": key_pool.get_pool_status() if key_pool else pool_status,
                     }
 

@@ -17,9 +17,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.llm_cascade import get_llm_cascade
-from backend.config import _is_missing_or_placeholder
-from backend.database import is_mock_session
-from backend.gemini_service import key_pool
+from backend.config import _is_missing_or_placeholder, is_production_env
+from backend.database import DatabaseUnavailableError, is_mock_session, set_pg_rls_context
+from backend.gemini_service import CANONICAL_GEMINI_SLOTS, key_pool
 from backend.models import (
     AuditLog,
     ModelRegistryEntry,
@@ -124,11 +124,15 @@ DEFAULT_RUNTIME_CONFIGS: List[Dict[str, Any]] = [
     {
         "key": "cascade_routing",
         "is_public_preauth": False,
-        "description": "Parametry směrování kaskády LLM poskytovatelů a ECO optimalizace.",
+        "description": "Parametry směrování kaskády LLM poskytovatelů, 3-klíčové sekvence a ECO optimalizace.",
         "value_json": {
             "mode": "gemma4_local",
             "gemma_model": "gemma4:e4b",
-            "gemini_model": "gemini-2.5-flash",
+            "gemini_model": "gemini-3.5-flash",
+            "execution_model": "gemini-3.5-flash",
+            "key_rotation_mode": "AUTO",
+            "pinned_key_slot": None,
+            "allow_failover_on_manual": True,
             "timeout_ms": 15000,
             "eco_compression_ratio": 0.65,
             "max_failover_hops": 4,
@@ -150,6 +154,7 @@ DEFAULT_RUNTIME_CONFIGS: List[Dict[str, Any]] = [
             "summarize": "/api/v1/inference/summarize",
             "sync_messages": "/api/v1/sync/messages",
             "admin_vault_keys": "/api/v1/admin/vault/keys",
+            "admin_vault_sequence": "/api/v1/admin/vault/sequence",
             "admin_config_models": "/api/v1/admin/config/models",
             "admin_config_prompts": "/api/v1/admin/config/prompts",
             "admin_config_flags": "/api/v1/admin/config/flags",
@@ -223,7 +228,41 @@ DEFAULT_MODELS: List[Dict[str, Any]] = [
         "is_default_eco": False,
         "is_default_pro": False,
     },
+    {
+        "model_id": "llama-3.3-70b-versatile",
+        "provider": "groq",
+        "display_name": "Llama 3.3 70B Versatile (Groq)",
+        "tier": "eco",
+        "capabilities_json": ["text", "dialectic", "summarize"],
+        "allowed_roles_json": ["STANDARD_USER", "AUDITOR", "ADMIN_OPERATOR"],
+        "priority": 60,
+        "max_tokens": 8192,
+        "is_enabled": True,
+        "is_default_eco": False,
+        "is_default_pro": False,
+    },
+    {
+        "model_id": "openrouter/free",
+        "provider": "openrouter",
+        "display_name": "OpenRouter Free Router",
+        "tier": "eco",
+        "capabilities_json": ["text", "dialectic", "summarize"],
+        "allowed_roles_json": ["STANDARD_USER", "AUDITOR", "ADMIN_OPERATOR"],
+        "priority": 70,
+        "max_tokens": 4096,
+        "is_enabled": True,
+        "is_default_eco": False,
+        "is_default_pro": False,
+    },
 ]
+
+
+def get_canonical_models() -> List[Dict[str, Any]]:
+    return [dict(m) for m in DEFAULT_MODELS]
+
+
+def get_canonical_model_ids() -> set[str]:
+    return {str(m["model_id"]) for m in DEFAULT_MODELS}
 
 DEFAULT_PROMPT_POLICIES: List[Dict[str, Any]] = [
     {
@@ -386,6 +425,19 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _guard_mock_in_prod(operation: str) -> None:
+    if is_production_env():
+        raise DatabaseUnavailableError(f"Mock session zakázána v produkčním prostředí ({operation}).")
+
+
+async def _commit_or_rollback(db: AsyncSession) -> None:
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
+
+
 async def _record_admin_audit(
     db: AsyncSession,
     actor_email: str,
@@ -394,6 +446,7 @@ async def _record_admin_audit(
     details: Dict[str, Any],
 ) -> None:
     if is_mock_session(db):
+        _guard_mock_in_prod("record_admin_audit")
         fs_set_doc(
             "audit_logs",
             str(uuid.uuid4()),
@@ -450,6 +503,7 @@ async def seed_defaults_and_reload_vault(db: AsyncSession) -> None:
     poté za běhu přenačte serverové fondy klíčů a LLM kaskádu.
     """
     if is_mock_session(db):
+        _guard_mock_in_prod("seed_defaults_and_reload_vault")
         for cfg in DEFAULT_RUNTIME_CONFIGS:
             if not fs_get_doc("runtime_config", cfg["key"]):
                 fs_set_doc("runtime_config", cfg["key"], {**cfg, "version": 1, "updated_at": _now_iso()}, merge=False)
@@ -527,12 +581,13 @@ async def seed_defaults_and_reload_vault(db: AsyncSession) -> None:
                 )
             )
 
-    await db.commit()
+    await _commit_or_rollback(db)
     await reload_runtime_key_pools(db)
 
 
 async def _load_all_vault_rows(db: AsyncSession) -> List[Dict[str, Any]]:
     if is_mock_session(db):
+        _guard_mock_in_prod("load_all_vault_rows")
         rows = fs_list_collection("secret_vault")
         rows.sort(key=lambda r: (int(r.get("priority", 100)), str(r.get("slot_name", ""))))
         return rows
@@ -563,6 +618,7 @@ async def _load_all_vault_rows(db: AsyncSession) -> List[Dict[str, Any]]:
 
 async def _load_runtime_config_map(db: AsyncSession) -> Dict[str, Dict[str, Any]]:
     if is_mock_session(db):
+        _guard_mock_in_prod("load_runtime_config_map")
         items = fs_list_collection("runtime_config")
         if not items:
             return {c["key"]: {**c, "version": 1} for c in DEFAULT_RUNTIME_CONFIGS}
@@ -617,22 +673,46 @@ async def reload_runtime_key_pools(db: AsyncSession) -> None:
         elif provider == "sync":
             sync_keys.append(raw_val)
 
-    # Aktualizace key_pool (pokud jsou v trezoru záznamy, použijí se prioritně; pokud je prázdný a nejsou žádné vault záznamy, ponechá se env bootstrap)
-    if gemini_entries or rows:
-        key_pool.reload_from_vault(gemini_entries)
-
     cfg_map = await _load_runtime_config_map(db)
     cascade_cfg = (cfg_map.get("cascade_routing") or {}).get("value_json") or {}
+    key_rotation_mode = str(cascade_cfg.get("key_rotation_mode") or "AUTO").strip().upper()
+    pinned_key_slot = cascade_cfg.get("pinned_key_slot")
+    if pinned_key_slot:
+        pinned_key_slot = str(pinned_key_slot).strip().upper()
+    allow_failover_on_manual = bool(cascade_cfg.get("allow_failover_on_manual", True))
+
+    # Aktualizace key_pool (pokud jsou v trezoru záznamy, použijí se prioritně; pokud je prázdný a nejsou žádné vault záznamy, ponechá se env bootstrap)
+    if gemini_entries or rows:
+        key_pool.reload_from_vault(
+            gemini_entries,
+            key_mode=key_rotation_mode,
+            pinned_slot=pinned_key_slot,
+            allow_failover=allow_failover_on_manual,
+        )
+
+    active_entry = key_pool.get_active_entry()
+    active_slot_name = active_entry.name if active_entry else (gemini_entries[0][0] if gemini_entries else None)
+    effective_gemini_entries = (
+        gemini_entries
+        if (gemini_entries or rows)
+        else [(e.name, e.raw_key) for e in key_pool.entries]
+    )
 
     cascade_router = get_llm_cascade()
     cascade_router.reload_from_vault(
         {
+            "gemini_entries": effective_gemini_entries,
             "gemini_key": first_gemini if (first_gemini or rows) else cascade_router.gemini_key,
             "groq_key": first_groq if (first_groq or rows) else cascade_router.groq_key,
             "openrouter_key": first_openrouter if (first_openrouter or rows) else cascade_router.openrouter_key,
             "mode": cascade_cfg.get("mode") or cascade_router.mode,
             "gemma_model": cascade_cfg.get("gemma_model") or cascade_router.gemma_model,
             "gemini_model": cascade_cfg.get("gemini_model") or cascade_router.gemini_model,
+            "execution_model": cascade_cfg.get("execution_model") or cascade_cfg.get("gemini_model") or cascade_router.execution_model,
+            "key_rotation_mode": key_pool.key_mode,
+            "pinned_key_slot": key_pool.pinned_slot,
+            "active_key_slot": active_slot_name,
+            "allow_failover_on_manual": key_pool.allow_failover_on_manual,
             "reset_breakers": True,
         }
     )
@@ -643,6 +723,7 @@ async def get_active_prompt_policy(policy_key: str, db: Optional[AsyncSession] =
     """Načte aktivní prompt nebo bezpečnostní politiku ze serverového trezoru (s bezpečným výchozím zálohováním)."""
     if db is not None:
         if is_mock_session(db):
+            _guard_mock_in_prod("get_active_prompt_policy")
             doc = fs_get_doc("prompt_policies", policy_key)
             if doc and doc.get("is_active", True):
                 return doc
@@ -683,9 +764,11 @@ async def build_client_gate_payload(db: AsyncSession) -> Dict[str, Any]:
 async def _load_user_preferences(user: User, db: AsyncSession) -> Dict[str, Any]:
     merged = dict(_DEFAULT_USER_PREFERENCES)
     if is_mock_session(db):
+        _guard_mock_in_prod("load_user_preferences")
         profile = fs_get_doc("user_profiles", str(user.id)) or {}
         prefs = profile.get("preferences_json") or {}
     else:
+        await set_pg_rls_context(db, str(user.id), str(user.role or "STANDARD_USER"))
         res = await db.execute(select(UserProfile).where(UserProfile.user_id == str(user.id)))
         profile = res.scalar_one_or_none()
         prefs = (profile.preferences_json or {}) if profile else {}
@@ -704,6 +787,7 @@ async def update_user_preferences(
     current.update(clean_patch)
 
     if is_mock_session(db):
+        _guard_mock_in_prod("update_user_preferences")
         profile = fs_get_doc("user_profiles", str(user.id)) or {
             "id": str(uuid.uuid4()),
             "user_id": str(user.id),
@@ -713,6 +797,7 @@ async def update_user_preferences(
         fs_set_doc("user_profiles", str(user.id), profile, merge=True)
         return current
 
+    await set_pg_rls_context(db, str(user.id), str(user.role or "STANDARD_USER"))
     res = await db.execute(select(UserProfile).where(UserProfile.user_id == str(user.id)))
     profile = res.scalar_one_or_none()
     if not profile:
@@ -720,7 +805,7 @@ async def update_user_preferences(
         db.add(profile)
     else:
         profile.preferences_json = current
-    await db.commit()
+    await _commit_or_rollback(db)
     return current
 
 
@@ -752,9 +837,11 @@ async def build_bootstrap_payload(user: User, db: AsyncSession) -> Dict[str, Any
     cfg_map = await _load_runtime_config_map(db)
 
     if is_mock_session(db):
+        _guard_mock_in_prod("build_bootstrap_payload")
         raw_models = fs_list_collection("model_registry") or list(DEFAULT_MODELS)
         raw_policies = fs_list_collection("prompt_policies") or list(DEFAULT_PROMPT_POLICIES)
     else:
+        await set_pg_rls_context(db, str(user.id), user_role)
         m_res = await db.execute(select(ModelRegistryEntry).order_by(ModelRegistryEntry.priority.asc()))
         raw_models = [
             {
@@ -884,8 +971,72 @@ async def build_bootstrap_payload(user: User, db: AsyncSession) -> Dict[str, Any
     if user_role == "ADMIN_OPERATOR":
         vault_rows = await _load_all_vault_rows(db)
         payload["admin_vault_summary"] = [_sanitize_vault_entry_public(r) for r in vault_rows]
+        payload["admin_execution_config"] = await get_admin_execution_config(db)
 
     return payload
+
+
+async def get_admin_execution_config(db: AsyncSession) -> Dict[str, Any]:
+    """Vrací aktuální exekuční konfiguraci administrátora (model + 3-klíčová sekvence bez plaintext klíčů)."""
+    cfg_map = await _load_runtime_config_map(db)
+    cascade_cfg = (cfg_map.get("cascade_routing") or {}).get("value_json") or {}
+    seq_state = key_pool.get_sequence_state()
+    execution_model = str(
+        cascade_cfg.get("execution_model")
+        or cascade_cfg.get("gemini_model")
+        or get_llm_cascade().execution_model
+        or "gemini-3.5-flash"
+    )
+    return {
+        "execution_model": execution_model,
+        "cascade_mode": str(cascade_cfg.get("mode") or get_llm_cascade().mode or "gemma4_local"),
+        "key_rotation_mode": str(seq_state.get("mode") or cascade_cfg.get("key_rotation_mode") or "AUTO"),
+        "pinned_key_slot": seq_state.get("pinned_slot") or cascade_cfg.get("pinned_key_slot"),
+        "active_key_slot": seq_state.get("active_slot"),
+        "allow_failover_on_manual": bool(
+            seq_state.get("allow_failover_on_manual", cascade_cfg.get("allow_failover_on_manual", True))
+        ),
+        "canonical_slots": list(CANONICAL_GEMINI_SLOTS),
+        "pool_runtime": seq_state.get("slots", []),
+    }
+
+
+async def resolve_execution_preferences(
+    *,
+    user: User,
+    requested_model: Optional[str],
+    requested_key_slot: Optional[str],
+    db: AsyncSession,
+) -> Tuple[Optional[str], Optional[str]]:
+    """
+    Určí výsledný model a slot klíče pro inferenci dle role uživatele a aktivní konfigurace:
+    - Non-admin: `key_slot` je zakázán (HTTP 403), model = explicitní požadavek nebo user preference.
+    - ADMIN_OPERATOR: může použít explicitní model/key_slot z požadavku, jinak serverový admin_execution_config.
+    """
+    from backend.security.rate_limit_guard import authorize_admin_key_slot, validate_model_against_registry
+
+    clean_slot = authorize_admin_key_slot(requested_key_slot, user)
+    validated_model = await validate_model_against_registry(
+        requested_model,
+        str(user.role or "STANDARD_USER"),
+        db,
+    )
+    role_upper = str(user.role or "STANDARD_USER").upper()
+    prefs = await _load_user_preferences(user, db)
+    pref_model = str(prefs.get("preferred_model") or "").strip() or None
+
+    if role_upper != "ADMIN_OPERATOR":
+        return validated_model or pref_model, None
+
+    cfg_map = await _load_runtime_config_map(db)
+    cascade_cfg = (cfg_map.get("cascade_routing") or {}).get("value_json") or {}
+    admin_exec_model = str(cascade_cfg.get("execution_model") or "").strip() or None
+    effective_model = validated_model or admin_exec_model or pref_model
+
+    seq_mode = str(key_pool.key_mode or cascade_cfg.get("key_rotation_mode") or "AUTO").upper()
+    pinned = key_pool.pinned_slot or cascade_cfg.get("pinned_key_slot")
+    effective_slot = clean_slot or (str(pinned).strip().upper() if (seq_mode == "MANUAL" and pinned) else None)
+    return effective_model, effective_slot
 
 
 # ==========================================================
@@ -917,6 +1068,7 @@ async def upsert_vault_key(
     masked = mask_secret(clean_secret)
 
     if is_mock_session(db):
+        _guard_mock_in_prod("upsert_vault_key")
         existing = fs_get_doc("secret_vault", clean_slot) or {}
         entry = {
             "id": existing.get("id") or str(uuid.uuid4()),
@@ -964,8 +1116,9 @@ async def upsert_vault_key(
         )
         db.add(row)
 
+    await set_pg_rls_context(db, str(admin_user.id), str(admin_user.role or "ADMIN_OPERATOR"))
     await _record_admin_audit(db, admin_user.email, "VAULT_UPSERT_KEY", clean_slot, {"provider": clean_provider, "masked": masked})
-    await db.commit()
+    await _commit_or_rollback(db)
     await db.refresh(row)
     await reload_runtime_key_pools(db)
     return _sanitize_vault_entry_public(
@@ -997,6 +1150,7 @@ async def update_vault_key_meta(
 ) -> Optional[Dict[str, Any]]:
     clean_slot = slot_name.strip().upper()
     if is_mock_session(db):
+        _guard_mock_in_prod("update_vault_key_meta")
         existing = fs_get_doc("secret_vault", clean_slot)
         if not existing:
             return None
@@ -1012,6 +1166,7 @@ async def update_vault_key_meta(
         await reload_runtime_key_pools(db)
         return _sanitize_vault_entry_public(existing)
 
+    await set_pg_rls_context(db, str(admin_user.id), str(admin_user.role or "ADMIN_OPERATOR"))
     res = await db.execute(select(SecretVaultEntry).where(SecretVaultEntry.slot_name == clean_slot))
     row = res.scalar_one_or_none()
     if not row:
@@ -1023,7 +1178,7 @@ async def update_vault_key_meta(
         row.priority = int(priority)
     row.rotated_by = admin_user.email
     await _record_admin_audit(db, admin_user.email, "VAULT_UPDATE_META", clean_slot, {"is_active": row.is_active, "priority": row.priority})
-    await db.commit()
+    await _commit_or_rollback(db)
     await db.refresh(row)
     await reload_runtime_key_pools(db)
     return _sanitize_vault_entry_public(
@@ -1048,6 +1203,7 @@ async def update_vault_key_meta(
 async def delete_vault_key(slot_name: str, admin_user: User, db: AsyncSession) -> bool:
     clean_slot = slot_name.strip().upper()
     if is_mock_session(db):
+        _guard_mock_in_prod("delete_vault_key")
         existing = fs_get_doc("secret_vault", clean_slot)
         if not existing:
             return False
@@ -1056,13 +1212,14 @@ async def delete_vault_key(slot_name: str, admin_user: User, db: AsyncSession) -
         await reload_runtime_key_pools(db)
         return True
 
+    await set_pg_rls_context(db, str(admin_user.id), str(admin_user.role or "ADMIN_OPERATOR"))
     res = await db.execute(select(SecretVaultEntry).where(SecretVaultEntry.slot_name == clean_slot))
     row = res.scalar_one_or_none()
     if not row:
         return False
     await db.delete(row)
     await _record_admin_audit(db, admin_user.email, "VAULT_DELETE_KEY", clean_slot, {})
-    await db.commit()
+    await _commit_or_rollback(db)
     await reload_runtime_key_pools(db)
     return True
 
@@ -1071,6 +1228,7 @@ async def test_vault_key_connection(slot_name: str, admin_user: User, db: AsyncS
     """Bezpečně otestuje dešifrovaný klíč ze serverového trezoru proti API poskytovatele (klíč neopustí backend)."""
     clean_slot = slot_name.strip().upper()
     if is_mock_session(db):
+        _guard_mock_in_prod("test_vault_key_connection")
         entry = fs_get_doc("secret_vault", clean_slot)
         if not entry:
             return None
@@ -1142,10 +1300,11 @@ async def test_vault_key_connection(slot_name: str, admin_user: User, db: AsyncS
         fs_set_doc("secret_vault", clean_slot, entry, merge=False)
         sanitized = _sanitize_vault_entry_public(entry)
     else:
+        await set_pg_rls_context(db, str(admin_user.id), str(admin_user.role or "ADMIN_OPERATOR"))
         row.status = test_status
         row.last_tested_at = now_dt
         row.last_error = None if test_status in ("ACTIVE", "VALID") else detail
-        await db.commit()
+        await _commit_or_rollback(db)
         await db.refresh(row)
         sanitized = _sanitize_vault_entry_public(
             {
@@ -1167,12 +1326,13 @@ async def test_vault_key_connection(slot_name: str, admin_user: User, db: AsyncS
 
     await _record_admin_audit(db, admin_user.email, "VAULT_TEST_KEY", clean_slot, {"status": test_status})
     if not is_mock_session(db):
-        await db.commit()
+        await _commit_or_rollback(db)
     return {"entry": sanitized, "test_status": test_status, "detail": detail}
 
 
 async def list_models_admin(db: AsyncSession) -> List[Dict[str, Any]]:
     if is_mock_session(db):
+        _guard_mock_in_prod("list_models_admin")
         items = fs_list_collection("model_registry") or list(DEFAULT_MODELS)
         items.sort(key=lambda m: int(m.get("priority", 100)))
         return items
@@ -1198,6 +1358,7 @@ async def list_models_admin(db: AsyncSession) -> List[Dict[str, Any]]:
 async def upsert_model_entry(model_data: Dict[str, Any], admin_user: User, db: AsyncSession) -> Dict[str, Any]:
     model_id = str(model_data["model_id"]).strip()
     if is_mock_session(db):
+        _guard_mock_in_prod("upsert_model_entry")
         existing = fs_get_doc("model_registry", model_id) or {}
         merged = {**existing, **model_data, "model_id": model_id, "updated_at": _now_iso()}
         fs_set_doc("model_registry", model_id, merged, merge=False)
@@ -1234,8 +1395,9 @@ async def upsert_model_entry(model_data: Dict[str, Any], admin_user: User, db: A
         for attr in ("is_enabled", "is_default_eco", "is_default_pro"):
             if attr in model_data:
                 setattr(row, attr, bool(model_data[attr]))
+    await set_pg_rls_context(db, str(admin_user.id), str(admin_user.role or "ADMIN_OPERATOR"))
     await _record_admin_audit(db, admin_user.email, "CONFIG_UPSERT_MODEL", model_id, {"is_enabled": row.is_enabled})
-    await db.commit()
+    await _commit_or_rollback(db)
     return {
         "model_id": row.model_id,
         "provider": row.provider,
@@ -1253,6 +1415,7 @@ async def upsert_model_entry(model_data: Dict[str, Any], admin_user: User, db: A
 
 async def list_prompt_policies_admin(db: AsyncSession) -> List[Dict[str, Any]]:
     if is_mock_session(db):
+        _guard_mock_in_prod("list_prompt_policies_admin")
         items = fs_list_collection("prompt_policies") or list(DEFAULT_PROMPT_POLICIES)
         items.sort(key=lambda p: (str(p.get("category", "")), str(p.get("policy_key", ""))))
         return items
@@ -1281,6 +1444,7 @@ async def upsert_prompt_policy(
 ) -> Dict[str, Any]:
     clean_key = policy_key.strip()
     if is_mock_session(db):
+        _guard_mock_in_prod("upsert_prompt_policy")
         existing = fs_get_doc("prompt_policies", clean_key) or {
             "policy_key": clean_key,
             "category": patch.get("category", "system_prompt"),
@@ -1326,8 +1490,9 @@ async def upsert_prompt_policy(
         row.version = int(row.version or 0) + 1
         row.updated_by = admin_user.email
 
+    await set_pg_rls_context(db, str(admin_user.id), str(admin_user.role or "ADMIN_OPERATOR"))
     await _record_admin_audit(db, admin_user.email, "CONFIG_UPSERT_PROMPT", clean_key, {"version": row.version})
-    await db.commit()
+    await _commit_or_rollback(db)
     return {
         "policy_key": row.policy_key,
         "category": row.category,
@@ -1353,6 +1518,7 @@ async def update_runtime_config_section(
     db: AsyncSession,
 ) -> Dict[str, Any]:
     if is_mock_session(db):
+        _guard_mock_in_prod("update_runtime_config_section")
         existing = fs_get_doc("runtime_config", section_key) or {
             "key": section_key,
             "value_json": {},
@@ -1389,8 +1555,191 @@ async def update_runtime_config_section(
         row.version = int(row.version or 0) + 1
         row.updated_by = admin_user.email
 
+    await set_pg_rls_context(db, str(admin_user.id), str(admin_user.role or "ADMIN_OPERATOR"))
     await _record_admin_audit(db, admin_user.email, "CONFIG_UPDATE_FLAGS", section_key, {"version": row.version})
-    await db.commit()
+    await _commit_or_rollback(db)
     if section_key == "cascade_routing":
         await reload_runtime_key_pools(db)
     return row.value_json or {}
+
+
+async def _persist_cascade_routing_patch(
+    patch: Dict[str, Any],
+    admin_user: User,
+    db: AsyncSession,
+    audit_action: str,
+    audit_target: str,
+) -> Dict[str, Any]:
+    if is_mock_session(db):
+        _guard_mock_in_prod("persist_cascade_routing_patch")
+        existing = fs_get_doc("runtime_config", "cascade_routing") or {
+            "key": "cascade_routing",
+            "value_json": dict(DEFAULT_RUNTIME_CONFIGS[3]["value_json"]),
+            "description": DEFAULT_RUNTIME_CONFIGS[3]["description"],
+            "is_public_preauth": False,
+            "version": 0,
+        }
+        cur_val = dict(existing.get("value_json") or {})
+        cur_val.update(patch)
+        existing["value_json"] = cur_val
+        existing["version"] = int(existing.get("version", 0)) + 1
+        existing["updated_by"] = admin_user.email
+        existing["updated_at"] = _now_iso()
+        fs_set_doc("runtime_config", "cascade_routing", existing, merge=False)
+        await _record_admin_audit(db, admin_user.email, audit_action, audit_target, patch)
+        return cur_val
+
+    row = await db.get(RuntimeConfigEntry, "cascade_routing")
+    if not row:
+        merged = dict(DEFAULT_RUNTIME_CONFIGS[3]["value_json"])
+        merged.update(patch)
+        row = RuntimeConfigEntry(
+            key="cascade_routing",
+            value_json=merged,
+            description=DEFAULT_RUNTIME_CONFIGS[3]["description"],
+            is_public_preauth=False,
+            updated_by=admin_user.email,
+            version=1,
+        )
+        db.add(row)
+    else:
+        merged = dict(row.value_json or {})
+        merged.update(patch)
+        row.value_json = merged
+        row.version = int(row.version or 0) + 1
+        row.updated_by = admin_user.email
+    await set_pg_rls_context(db, str(admin_user.id), str(admin_user.role or "ADMIN_OPERATOR"))
+    await _record_admin_audit(db, admin_user.email, audit_action, audit_target, patch)
+    await _commit_or_rollback(db)
+    return dict(row.value_json or {})
+
+
+async def update_vault_sequence_control(
+    *,
+    action: str,
+    slot_name: Optional[str],
+    mode: Optional[str],
+    execution_model: Optional[str],
+    allow_failover: Optional[bool],
+    admin_user: User,
+    db: AsyncSession,
+) -> Dict[str, Any]:
+    """
+    Ovládání 3-klíčové sekvence (AUTO / MANUAL / NEXT / SET_SLOT / RESET_STATUSES)
+    a exekučního modelu přímo z Admin Hubu nebo Nastavení administrátora.
+    """
+    from backend.security.rate_limit_guard import validate_model_against_registry
+
+    clean_action = (action or "SET_EXECUTION_CONFIG").strip().upper()
+    clean_slot = slot_name.strip().upper().replace(" ", "_") if slot_name else None
+    clean_mode = mode.strip().upper() if mode else None
+    if clean_mode and clean_mode not in ("AUTO", "MANUAL"):
+        raise ValueError(f"Neplatný režim sekvence klíčů: {mode}")
+
+    validated_exec_model: Optional[str] = None
+    if execution_model and execution_model.strip():
+        validated_exec_model = await validate_model_against_registry(
+            execution_model.strip(),
+            "ADMIN_OPERATOR",
+            db,
+        )
+
+    cascade_patch: Dict[str, Any] = {}
+    if allow_failover is not None:
+        cascade_patch["allow_failover_on_manual"] = bool(allow_failover)
+        key_pool.allow_failover_on_manual = bool(allow_failover)
+
+    if validated_exec_model:
+        cascade_patch["execution_model"] = validated_exec_model
+        if validated_exec_model.startswith("gemini"):
+            cascade_patch["gemini_model"] = validated_exec_model
+        elif validated_exec_model.startswith("gemma4"):
+            cascade_patch["gemma_model"] = validated_exec_model
+
+    if clean_action == "SET_SLOT":
+        if not clean_slot:
+            raise ValueError("Pro akci SET_SLOT je vyžadován název slotu (slot_name).")
+        target_mode = clean_mode or "MANUAL"
+        try:
+            selected = key_pool.select_slot(clean_slot, mode=target_mode, allow_failover=allow_failover)
+        except KeyError as exc:
+            raise KeyError(str(exc)) from exc
+        cascade_patch["key_rotation_mode"] = key_pool.key_mode
+        cascade_patch["pinned_key_slot"] = selected.name if key_pool.key_mode == "MANUAL" else None
+
+    elif clean_action == "NEXT":
+        if clean_mode:
+            key_pool.set_mode(clean_mode, allow_failover=allow_failover)
+        rotated = key_pool.rotate_next_slot(reason="ADMIN_MANUAL_ROTATE")
+        if rotated is None:
+            raise KeyError("V aktivním fondu není žádný Gemini klíč pro rotaci.")
+        cascade_patch["key_rotation_mode"] = key_pool.key_mode
+        cascade_patch["pinned_key_slot"] = key_pool.pinned_slot
+
+    elif clean_action == "SET_MODE":
+        target_mode = clean_mode or ("MANUAL" if clean_slot else "AUTO")
+        try:
+            key_pool.set_mode(target_mode, pinned_slot=clean_slot, allow_failover=allow_failover)
+        except KeyError as exc:
+            raise KeyError(str(exc)) from exc
+        cascade_patch["key_rotation_mode"] = key_pool.key_mode
+        cascade_patch["pinned_key_slot"] = key_pool.pinned_slot
+
+    elif clean_action == "RESET_STATUSES":
+        key_pool.reset_all_statuses()
+        get_llm_cascade().breakers["gemini"].record_success()
+        cascade_patch["key_rotation_mode"] = key_pool.key_mode
+        cascade_patch["pinned_key_slot"] = key_pool.pinned_slot
+
+    elif clean_action == "SET_EXECUTION_CONFIG":
+        if clean_mode:
+            try:
+                key_pool.set_mode(clean_mode, pinned_slot=clean_slot, allow_failover=allow_failover)
+            except KeyError as exc:
+                raise KeyError(str(exc)) from exc
+            cascade_patch["key_rotation_mode"] = key_pool.key_mode
+            cascade_patch["pinned_key_slot"] = key_pool.pinned_slot
+        elif clean_slot:
+            try:
+                selected = key_pool.select_slot(clean_slot, mode="MANUAL", allow_failover=allow_failover)
+            except KeyError as exc:
+                raise KeyError(str(exc)) from exc
+            cascade_patch["key_rotation_mode"] = key_pool.key_mode
+            cascade_patch["pinned_key_slot"] = selected.name
+    else:
+        raise ValueError(f"Nepodporovaná akce sekvence klíčů: {action}")
+
+    updated_cfg = await _persist_cascade_routing_patch(
+        cascade_patch,
+        admin_user,
+        db,
+        audit_action="VAULT_SEQUENCE_UPDATE",
+        audit_target=clean_slot or clean_action,
+    )
+
+    active_entry = key_pool.get_active_entry()
+    cascade_router = get_llm_cascade()
+    cascade_router.reload_from_vault(
+        {
+            "gemini_entries": [(e.name, e.raw_key) for e in key_pool.entries],
+            "gemini_key": active_entry.raw_key if active_entry else cascade_router.gemini_key,
+            "gemma_model": updated_cfg.get("gemma_model") or cascade_router.gemma_model,
+            "gemini_model": updated_cfg.get("gemini_model") or cascade_router.gemini_model,
+            "execution_model": updated_cfg.get("execution_model") or cascade_router.execution_model,
+            "key_rotation_mode": key_pool.key_mode,
+            "pinned_key_slot": key_pool.pinned_slot,
+            "active_key_slot": active_entry.name if active_entry else None,
+            "allow_failover_on_manual": key_pool.allow_failover_on_manual,
+            "reset_breakers": clean_action in ("RESET_STATUSES", "SET_SLOT", "NEXT"),
+        }
+    )
+
+    exec_config = await get_admin_execution_config(db)
+    keys = await list_vault_keys_masked(db)
+    return {
+        "status": "success",
+        "action": clean_action,
+        "admin_execution_config": exec_config,
+        "pool_runtime": exec_config["pool_runtime"],
+        "keys": keys,
+    }

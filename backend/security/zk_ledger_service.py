@@ -152,8 +152,15 @@ class ZkAuditLedgerService:
         entry_uuid = str(uuid.uuid4())
         payload_dict = payload if isinstance(payload, dict) else {}
 
-        # Fallback pro MockSession / bezdatabázový běh
+        # Fallback pro MockSession / bezdatabázový běh (v produkci zakázáno)
         if db is None or not hasattr(db, "bind") or getattr(db, "bind", None) is None:
+            from backend.config import is_production_env
+            from backend.database import DatabaseUnavailableError
+
+            if is_production_env():
+                raise DatabaseUnavailableError(
+                    "ZK Audit Ledger vyžaduje aktivní databázové připojení v produkčním prostředí."
+                )
             commitment = cls.compute_canonical_commitment(
                 prev_hash="GENESIS",
                 query_hash=q_hash,
@@ -204,7 +211,11 @@ class ZkAuditLedgerService:
                 },
             )
             row = res.fetchone()
-            await db.commit()
+            try:
+                await db.commit()
+            except Exception:
+                await db.rollback()
+                raise
             return LedgerAppendRecord(
                 seq_id=int(row[0]),
                 entry_id=str(row[1]),
@@ -245,7 +256,11 @@ class ZkAuditLedgerService:
             payload_json=payload_dict,
         )
         db.add(entry)
-        await db.commit()
+        try:
+            await db.commit()
+        except Exception:
+            await db.rollback()
+            raise
         await db.refresh(entry)
         return LedgerAppendRecord(
             seq_id=int(entry.seq_id),

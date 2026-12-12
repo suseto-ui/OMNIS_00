@@ -57,6 +57,12 @@ fun SettingsView(
     val speechPitch by SpeechSettingsManager.speechPitch.collectAsStateWithLifecycle()
     val voiceGender by SpeechSettingsManager.voiceGender.collectAsStateWithLifecycle()
     val bootstrapConfig by com.example.config.DynamicRuntimeConfigManager.bootstrapConfig.collectAsStateWithLifecycle()
+    val adminExecConfig by com.example.config.DynamicRuntimeConfigManager.adminExecutionConfig.collectAsStateWithLifecycle()
+    val authSession by com.example.auth.OmnisAuthService.currentSession.collectAsStateWithLifecycle()
+    val authRole by com.example.auth.OmnisAuthService.currentUserRole.collectAsStateWithLifecycle()
+    val isAuthenticated by com.example.auth.OmnisAuthService.isAuthenticated.collectAsStateWithLifecycle()
+    val effectiveRole = authSession?.role ?: if (isAuthenticated) authRole else com.example.auth.UserRole.STANDARD_USER
+    val isAdminOperator = effectiveRole == com.example.auth.UserRole.ADMIN_OPERATOR
 
     val showLegalBarPref by ChatDisplayPreferences.showLegalStatusBarAboveInput.collectAsStateWithLifecycle()
     val showReasoningPref by ChatDisplayPreferences.showReasoningTrace.collectAsStateWithLifecycle()
@@ -462,7 +468,13 @@ fun SettingsView(
             }
         }
 
-        // Sekce 3.1: Preferovaný AI Model (Zero-Secret Registry)
+        // Sekce 3.1: Preferovaný AI Model (Sjednocený katalog dle role)
+        val unifiedModels = remember(bootstrapConfig?.models, isAdminOperator, effectiveRole) {
+            com.example.config.DynamicRuntimeConfigManager.getUnifiedModels(
+                isAdmin = isAdminOperator,
+                userRole = effectiveRole.name
+            )
+        }
         Surface(
             color = OmnisPanelDark,
             shape = RoundedCornerShape(12.dp),
@@ -471,16 +483,8 @@ fun SettingsView(
                 .fillMaxWidth()
                 .testTag("ai_model_settings_card")
         ) {
-            val remoteModels = bootstrapConfig?.models.orEmpty()
-            val modelOptions = remember(remoteModels) {
-                if (remoteModels.isNotEmpty()) {
-                    remoteModels.map { it.modelId to "${it.displayName} (${it.provider})" }
-                } else {
-                    listOf(
-                        "gemini-3.5-flash" to if (isEnglish) "Gemini 3.5 Flash (ECO Default)" else "Gemini 3.5 Flash (Výchozí ECO)",
-                        "gemini-2.5-flash" to if (isEnglish) "Gemini 2.5 Flash (PRO Cascade)" else "Gemini 2.5 Flash (PRO Kaskáda)"
-                    )
-                }
+            val modelOptions = remember(unifiedModels) {
+                unifiedModels.map { it.modelId to "${it.displayName} (${it.provider})" }
             }
             var selectedModelId by remember(bootstrapConfig?.preferences?.preferredModel, modelOptions) {
                 mutableStateOf(
@@ -588,6 +592,402 @@ fun SettingsView(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
                     )
+                }
+            }
+        }
+
+        // Sekce 3.2: Admin Exekuční Profil — přesný výběr modelu a trezorového klíče (Pouze ADMIN_OPERATOR)
+        if (isAdminOperator) {
+            val currentExecCfg = adminExecConfig
+            var selectedExecModel by remember(currentExecCfg?.executionModel, unifiedModels) {
+                mutableStateOf(
+                    currentExecCfg?.executionModel?.takeIf { it.isNotBlank() }
+                        ?: unifiedModels.firstOrNull()?.modelId
+                        ?: "gemini-3.5-flash"
+                )
+            }
+            var selectedKeyMode by remember(currentExecCfg?.keyRotationMode) {
+                mutableStateOf(currentExecCfg?.keyRotationMode ?: "AUTO")
+            }
+            var selectedPinnedSlot by remember(currentExecCfg?.pinnedKeySlot, currentExecCfg?.activeKeySlot) {
+                mutableStateOf(currentExecCfg?.pinnedKeySlot)
+            }
+            var adminExecStatus by remember { mutableStateOf<String?>(null) }
+            var isAdminExecBusy by remember { mutableStateOf(false) }
+
+            val canonicalSlots = remember(currentExecCfg, bootstrapConfig?.adminVaultSummary) {
+                val base = currentExecCfg?.canonicalSlots?.ifEmpty {
+                    com.example.config.DynamicRuntimeConfigManager.CANONICAL_GEMINI_SLOTS
+                } ?: com.example.config.DynamicRuntimeConfigManager.CANONICAL_GEMINI_SLOTS
+                val extra = bootstrapConfig?.adminVaultSummary
+                    ?.filter { it.provider.equals("gemini", ignoreCase = true) }
+                    ?.map { it.slotName }
+                    .orEmpty()
+                (base + extra).distinct()
+            }
+            val runtimeBySlot = remember(currentExecCfg) {
+                currentExecCfg?.poolRuntime?.associateBy { it.slotName }.orEmpty()
+            }
+            val vaultBySlot = remember(bootstrapConfig?.adminVaultSummary) {
+                bootstrapConfig?.adminVaultSummary?.associateBy { it.slotName }.orEmpty()
+            }
+
+            Surface(
+                color = OmnisPanelDark,
+                shape = RoundedCornerShape(12.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, OmnisAmber.copy(alpha = 0.7f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("admin_execution_override_card")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AdminPanelSettings,
+                                contentDescription = null,
+                                tint = OmnisAmber,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (isEnglish) {
+                                    "Admin Execution Override"
+                                } else {
+                                    "Admin Exekuční Profil (Model & Klíč)"
+                                },
+                                color = Color.White,
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Surface(
+                            color = OmnisAmber.copy(alpha = 0.18f),
+                            shape = RoundedCornerShape(4.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, OmnisAmber.copy(alpha = 0.6f))
+                        ) {
+                            Text(
+                                text = "ADMIN",
+                                color = OmnisAmber,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = if (isEnglish) {
+                            "Choose the exact AI model and 3-key vault slot for inference runs (Zero-Secret, synced with Admin Hub):"
+                        } else {
+                            "Vyberte přesný model a slot z 3-klíčové sekvence trezoru, pod kterým se dotazy spustí (synchronizováno s Admin Hubem):"
+                        },
+                        color = OmnisTextMuted,
+                        fontSize = 11.5.sp
+                    )
+
+                    HorizontalDivider(color = OmnisBorderDark, thickness = 1.dp)
+
+                    // Režim sekvence klíčů: AUTO vs MANUAL
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                selectedKeyMode = "AUTO"
+                                selectedPinnedSlot = null
+                                coroutineScope.launch {
+                                    isAdminExecBusy = true
+                                    com.example.config.DynamicRuntimeConfigManager.updateAdminVaultSequence(
+                                        action = "SET_MODE",
+                                        mode = "AUTO"
+                                    ).onSuccess { cfg ->
+                                        adminExecStatus = if (isEnglish) {
+                                            "✓ Auto 3-key failover active (${cfg.activeKeySlot ?: "PRIMARY"})"
+                                        } else {
+                                            "✓ Automatická 3-klíčová rotace aktivní (${cfg.activeKeySlot ?: "PRIMARY"})"
+                                        }
+                                    }.onFailure { err ->
+                                        adminExecStatus = "⚠ ${err.message}"
+                                    }
+                                    isAdminExecBusy = false
+                                }
+                            },
+                            enabled = !isAdminExecBusy,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (selectedKeyMode == "AUTO") OmnisEmerald else OmnisBgDark,
+                                contentColor = if (selectedKeyMode == "AUTO") Color.Black else Color.White
+                            ),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_admin_mode_auto")
+                        ) {
+                            Text(
+                                text = if (isEnglish) "AUTO Sequence" else "AUTO Sekvence",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                val target = selectedPinnedSlot ?: currentExecCfg?.activeKeySlot ?: canonicalSlots.first()
+                                selectedKeyMode = "MANUAL"
+                                selectedPinnedSlot = target
+                                coroutineScope.launch {
+                                    isAdminExecBusy = true
+                                    com.example.config.DynamicRuntimeConfigManager.updateAdminVaultSequence(
+                                        action = "SET_MODE",
+                                        mode = "MANUAL",
+                                        slotName = target
+                                    ).onSuccess { cfg ->
+                                        adminExecStatus = if (isEnglish) {
+                                            "✓ Manual key pinned: ${cfg.pinnedKeySlot ?: target}"
+                                        } else {
+                                            "✓ Manuální klíč uzamčen: ${cfg.pinnedKeySlot ?: target}"
+                                        }
+                                    }.onFailure { err ->
+                                        adminExecStatus = "⚠ ${err.message}"
+                                    }
+                                    isAdminExecBusy = false
+                                }
+                            },
+                            enabled = !isAdminExecBusy,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (selectedKeyMode == "MANUAL") OmnisAmber else OmnisBgDark,
+                                contentColor = if (selectedKeyMode == "MANUAL") Color.Black else Color.White
+                            ),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_admin_mode_manual")
+                        ) {
+                            Text(
+                                text = if (isEnglish) "MANUAL Slot" else "MANUÁLNÍ Slot",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    // Výběr slotu klíče (3-klíčová sekvence + AUTO + Další klíč)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isEnglish) "Active Key Slot:" else "Výběr klíče v sekvenci:",
+                            color = OmnisCyan,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                coroutineScope.launch {
+                                    isAdminExecBusy = true
+                                    com.example.config.DynamicRuntimeConfigManager.updateAdminVaultSequence(action = "NEXT")
+                                        .onSuccess { cfg ->
+                                            selectedKeyMode = cfg.keyRotationMode
+                                            selectedPinnedSlot = cfg.pinnedKeySlot
+                                            adminExecStatus = if (isEnglish) {
+                                                "↻ Rotated to key: ${cfg.pinnedKeySlot ?: cfg.activeKeySlot}"
+                                            } else {
+                                                "↻ Přepnuto na další klíč: ${cfg.pinnedKeySlot ?: cfg.activeKeySlot}"
+                                            }
+                                        }
+                                        .onFailure { err ->
+                                            adminExecStatus = "⚠ ${err.message}"
+                                        }
+                                    isAdminExecBusy = false
+                                }
+                            },
+                            enabled = !isAdminExecBusy,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, OmnisCyan.copy(alpha = 0.7f)),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("admin_exec_next_key_button")
+                        ) {
+                            Text(
+                                text = if (isEnglish) "Next Key ↻" else "Další klíč ↻",
+                                color = OmnisCyan,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    canonicalSlots.forEachIndexed { idx, slotName ->
+                        val rt = runtimeBySlot[slotName]
+                        val vaultItem = vaultBySlot[slotName]
+                        val isSlotSelected = selectedKeyMode == "MANUAL" && selectedPinnedSlot == slotName
+                        val isCurrentAuto = selectedKeyMode == "AUTO" && (rt?.isCurrent == true || currentExecCfg?.activeKeySlot == slotName)
+                        val masked = rt?.masked ?: vaultItem?.maskedPreview ?: "[Server Vault]"
+                        val status = rt?.status ?: vaultItem?.status ?: "READY"
+                        Surface(
+                            onClick = {
+                                selectedKeyMode = "MANUAL"
+                                selectedPinnedSlot = slotName
+                                coroutineScope.launch {
+                                    isAdminExecBusy = true
+                                    com.example.config.DynamicRuntimeConfigManager.updateAdminVaultSequence(
+                                        action = "SET_SLOT",
+                                        slotName = slotName,
+                                        mode = "MANUAL"
+                                    ).onSuccess { cfg ->
+                                        adminExecStatus = if (isEnglish) {
+                                            "✓ Execution pinned to key: ${cfg.pinnedKeySlot ?: slotName}"
+                                        } else {
+                                            "✓ Spouštění uzamčeno na klíč: ${cfg.pinnedKeySlot ?: slotName}"
+                                        }
+                                    }.onFailure { err ->
+                                        adminExecStatus = "⚠ ${err.message}"
+                                    }
+                                    isAdminExecBusy = false
+                                }
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isSlotSelected) OmnisAmber.copy(alpha = 0.16f) else if (isCurrentAuto) OmnisEmerald.copy(alpha = 0.12f) else OmnisBgDark,
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                when {
+                                    isSlotSelected -> OmnisAmber
+                                    isCurrentAuto -> OmnisEmerald
+                                    else -> OmnisBorderDark
+                                }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("admin_exec_slot_$slotName")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = isSlotSelected,
+                                    onClick = null,
+                                    colors = RadioButtonDefaults.colors(selectedColor = OmnisAmber)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${idx + 1}. $slotName${if (isSlotSelected) " [MANUAL]" else if (isCurrentAuto) " [AUTO AKTIVNÍ]" else ""}",
+                                        color = if (isSlotSelected) OmnisAmber else Color.White,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "$masked • $status",
+                                        color = OmnisTextMuted,
+                                        fontSize = 10.5.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = OmnisBorderDark, thickness = 1.dp)
+
+                    // Přesný výběr exekučního modelu pro admina
+                    Text(
+                        text = if (isEnglish) "Exact Execution Model:" else "Přesný model pro spuštění (Admin):",
+                        color = OmnisCyan,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    unifiedModels.forEach { spec ->
+                        val isSelected = selectedExecModel == spec.modelId
+                        Surface(
+                            onClick = {
+                                selectedExecModel = spec.modelId
+                                coroutineScope.launch {
+                                    isAdminExecBusy = true
+                                    com.example.config.DynamicRuntimeConfigManager.updateAdminVaultSequence(
+                                        action = "SET_EXECUTION_CONFIG",
+                                        executionModel = spec.modelId
+                                    ).onSuccess { cfg ->
+                                        com.example.config.DynamicRuntimeConfigManager.syncUserPreferences(preferredModel = cfg.executionModel)
+                                        adminExecStatus = if (isEnglish) {
+                                            "✓ Execution model set: ${cfg.executionModel}"
+                                        } else {
+                                            "✓ Exekuční model nastaven: ${cfg.executionModel}"
+                                        }
+                                    }.onFailure { err ->
+                                        adminExecStatus = "⚠ ${err.message}"
+                                    }
+                                    isAdminExecBusy = false
+                                }
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isSelected) OmnisCyan.copy(alpha = 0.16f) else OmnisBgDark,
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                if (isSelected) OmnisCyan else OmnisBorderDark
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("admin_exec_model_${spec.modelId}")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = isSelected,
+                                    onClick = null,
+                                    colors = RadioButtonDefaults.colors(selectedColor = OmnisCyan)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${spec.displayName} (${spec.provider})",
+                                        color = if (isSelected) OmnisCyan else Color.White,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = "${spec.modelId} • tier: ${spec.tier}",
+                                        color = OmnisTextMuted,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    adminExecStatus?.let { msg ->
+                        Text(
+                            text = msg,
+                            color = if (msg.startsWith("⚠")) OmnisAmber else OmnisEmerald,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
             }
         }

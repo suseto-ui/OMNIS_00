@@ -193,6 +193,37 @@ object OmnisCircuitBreaker {
             cooldownExpiresAtMs = expires,
             quota = activeQuota.get()
         )
+        runCatching {
+            com.example.action.ResilienceManager.syncStateFromGateway(currentState)
+        }
+    }
+
+    internal fun forceOpen(reason: String, retryAfterSeconds: Long? = null) {
+        synchronized(stateLock) {
+            val now = nowProvider()
+            val clampedRetrySec = retryAfterSeconds?.coerceIn(MIN_RETRY_AFTER_SEC, MAX_RETRY_AFTER_SEC)
+            val durationMs = if (clampedRetrySec != null) {
+                lastRetryAfterSec.set(clampedRetrySec)
+                clampedRetrySec * 1000L
+            } else {
+                COOLDOWN_PERIOD_MS
+            }
+            activeCooldownMs.set(durationMs)
+            consecutiveFailures.set(max(consecutiveFailures.get(), FAILURE_THRESHOLD))
+            lastErrorReason.set(reason.take(240))
+            halfOpenProbeInFlight.set(false)
+            state.set(CircuitState.OPEN)
+            lastStateChangeTimestamp.set(now)
+            cooldownStartedAtMs.set(now)
+            cooldownExpiresAtMs.set(now + durationMs)
+            startTickerLocked()
+            TelemetryEngine.log(
+                type = "WARNING",
+                component = "CIRCUIT_BREAKER",
+                message = "Circuit Breaker synchronizován -> OPEN ($reason)."
+            )
+            publishTelemetryLocked()
+        }
     }
 
     fun getCurrentState(): CircuitState {

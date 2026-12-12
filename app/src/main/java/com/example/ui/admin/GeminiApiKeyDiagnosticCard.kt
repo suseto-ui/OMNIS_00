@@ -48,25 +48,38 @@ fun GeminiApiKeyDiagnosticCard(
     var showFlagsAndPrompts by remember { mutableStateOf(false) }
 
     val session by OmnisAuthService.currentSession.collectAsStateWithLifecycle()
-    val isAdmin = session?.role == UserRole.ADMIN_OPERATOR
+    val currentUserRole by OmnisAuthService.currentUserRole.collectAsStateWithLifecycle()
+    val isAuthenticated by OmnisAuthService.isAuthenticated.collectAsStateWithLifecycle()
+    val effectiveRole = session?.role ?: if (isAuthenticated) currentUserRole else UserRole.STANDARD_USER
+    val isSignedIn = session != null || isAuthenticated
+    val isAdmin = effectiveRole == UserRole.ADMIN_OPERATOR
     val bootstrapConfig by DynamicRuntimeConfigManager.bootstrapConfig.collectAsStateWithLifecycle()
+    val adminExecConfig by DynamicRuntimeConfigManager.adminExecutionConfig.collectAsStateWithLifecycle()
     val activeModel by OmnisGeminiClient.activeModel.collectAsStateWithLifecycle()
+    val activeKeyName by OmnisGeminiClient.activeKeyName.collectAsStateWithLifecycle()
     val lastOnlineError by OmnisGeminiClient.lastOnlineError.collectAsStateWithLifecycle()
     val report by GeminiDiagnosticService.latestReport.collectAsStateWithLifecycle()
     val logs by GeminiDiagnosticService.pingLogs.collectAsStateWithLifecycle()
 
-    val availableModels = remember(bootstrapConfig) {
-        bootstrapConfig?.models?.map { it.modelId }?.takeIf { it.isNotEmpty() }
-            ?: listOf("gemini-3.5-flash", "gemini-2.5-flash", "gemma4-local")
+    val availableModels = remember(bootstrapConfig, isAdmin, effectiveRole) {
+        DynamicRuntimeConfigManager.getUnifiedModels(isAdmin = isAdmin, userRole = effectiveRole.name)
+            .map { it.modelId }
+            .ifEmpty { listOf("gemini-3.5-flash", "gemini-2.5-flash", "gemini-flash-latest", "gemma4:e4b") }
     }
-    var selectedModel by remember(availableModels) { mutableStateOf(availableModels.first()) }
+    var selectedModel by remember(adminExecConfig?.executionModel, availableModels) {
+        mutableStateOf(
+            adminExecConfig?.executionModel?.takeIf { it in availableModels }
+                ?: availableModels.first()
+        )
+    }
 
     var vaultKeys by remember { mutableStateOf<List<VaultKeySummary>>(emptyList()) }
     var promptsList by remember { mutableStateOf<List<RemotePromptPolicySpec>>(emptyList()) }
     var vaultStatusFeedback by remember { mutableStateOf<String?>(null) }
+    var isSequenceBusy by remember { mutableStateOf(false) }
 
     // Add / Rotate form fields
-    var slotNameInput by remember { mutableStateOf("GEMINI_KEY_1") }
+    var slotNameInput by remember { mutableStateOf("GEMINI_PRIMARY") }
     var providerInput by remember { mutableStateOf("gemini") }
     var rawKeyInput by remember { mutableStateOf("") }
     var priorityInput by remember { mutableStateOf("10") }
@@ -82,7 +95,7 @@ fun GeminiApiKeyDiagnosticCard(
             if (!token.isNullOrBlank()) {
                 isVaultLoading = true
                 DynamicRuntimeConfigManager.hydrateAfterLogin(token)
-                if (OmnisAuthService.currentSession.value?.role == UserRole.ADMIN_OPERATOR) {
+                if (OmnisAuthService.effectiveRole() == UserRole.ADMIN_OPERATOR) {
                     DynamicRuntimeConfigManager.fetchAdminVaultKeys(token)
                         .onSuccess { vaultKeys = it }
                         .onFailure { vaultStatusFeedback = "Chyba trezoru: ${it.message}" }
@@ -115,7 +128,7 @@ fun GeminiApiKeyDiagnosticCard(
     val activeSlotsCount = effectiveVaultList.count { it.isActive }
     val statusColor by animateColorAsState(
         targetValue = when {
-            session == null -> OmnisAmber
+            !isSignedIn -> OmnisAmber
             report?.status == GeminiKeyStatus.VALID_ACTIVE || activeSlotsCount > 0 -> OmnisEmerald
             report?.status == GeminiKeyStatus.NETWORK_ERROR -> OmnisRed
             else -> OmnisCyan
@@ -172,7 +185,7 @@ fun GeminiApiKeyDiagnosticCard(
                     border = BorderStroke(1.dp, statusColor.copy(alpha = 0.5f))
                 ) {
                     Text(
-                        text = if (session == null) "NEPŘIHLÁŠEN"
+                        text = if (!isSignedIn) "NEPŘIHLÁŠEN"
                         else if (isAdmin) "VAULT: $activeSlotsCount AKTIVNÍ"
                         else "PROXY: AKTIVNÍ",
                         color = statusColor,
@@ -202,7 +215,13 @@ fun GeminiApiKeyDiagnosticCard(
                         fontFamily = FontFamily.Monospace
                     )
                     Text(
-                        text = "📦 Vzdálených modelů: ${bootstrapConfig?.models?.size ?: 0} | Kvóta: ${bootstrapConfig?.quotas?.dailyRequests ?: 120} req/den | Role: ${session?.role?.name ?: "ANON"}",
+                        text = "🔑 Klíč / režim: $activeKeyName",
+                        color = OmnisCyan,
+                        fontSize = 9.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Text(
+                        text = "📦 Vzdálených modelů: ${availableModels.size} | Kvóta: ${bootstrapConfig?.quotas?.dailyRequests ?: 120} req/den | Role: ${if (isSignedIn) effectiveRole.name else "ANON"}",
                         color = OmnisTextMuted,
                         fontSize = 9.sp,
                         fontFamily = FontFamily.Monospace
@@ -222,12 +241,368 @@ fun GeminiApiKeyDiagnosticCard(
             if (!isAdmin) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Správa šifrovaného trezoru API klíčů, feature flagů a systémových promptů je dostupná pouze pro roli ADMIN_OPERATOR.",
+                    text = "Správa šifrovaného trezoru API klíčů, 3-klíčové sekvence, feature flagů a systémových promptů je dostupná pouze pro roli ADMIN_OPERATOR.",
                     color = OmnisTextMuted,
                     fontSize = 9.5.sp,
                     fontFamily = FontFamily.Monospace
                 )
             } else {
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // 2.5 OVLÁDÁNÍ 3-KLÍČOVÉ SEKVENCE A EXEKUČNÍHO MODELU (AUTO / MANUAL)
+                val execCfg = adminExecConfig
+                val currentRotMode = execCfg?.keyRotationMode ?: "AUTO"
+                val pinnedSlot = execCfg?.pinnedKeySlot
+                val activeSlot = execCfg?.activeKeySlot
+                val allowFailover = execCfg?.allowFailoverOnManual ?: true
+                val canonicalSlots = remember(execCfg, effectiveVaultList) {
+                    val base = execCfg?.canonicalSlots?.ifEmpty { DynamicRuntimeConfigManager.CANONICAL_GEMINI_SLOTS }
+                        ?: DynamicRuntimeConfigManager.CANONICAL_GEMINI_SLOTS
+                    val extra = effectiveVaultList
+                        .filter { it.provider.equals("gemini", ignoreCase = true) }
+                        .map { it.slotName }
+                    (base + extra).distinct()
+                }
+                val runtimeBySlot = remember(execCfg) {
+                    execCfg?.poolRuntime?.associateBy { it.slotName } ?: emptyMap()
+                }
+                val vaultBySlot = remember(effectiveVaultList) {
+                    effectiveVaultList.associateBy { it.slotName }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = OmnisBgDark,
+                    border = BorderStroke(1.dp, OmnisCyan.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("vault_sequence_controller")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "3-KLÍČOVÁ SEKVENCE & EXEKUCE",
+                                color = OmnisCyan,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = if (currentRotMode == "MANUAL") OmnisAmber.copy(alpha = 0.18f) else OmnisEmerald.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, if (currentRotMode == "MANUAL") OmnisAmber else OmnisEmerald)
+                            ) {
+                                Text(
+                                    text = if (currentRotMode == "MANUAL") "MANUAL: ${pinnedSlot ?: activeSlot ?: "SLOT"}" else "AUTO FAILOVER",
+                                    color = if (currentRotMode == "MANUAL") OmnisAmber else OmnisEmerald,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+
+                        // AUTO / MANUAL Mode Toggle
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    coroutineScope.launch {
+                                        isSequenceBusy = true
+                                        DynamicRuntimeConfigManager.updateAdminVaultSequence(
+                                            action = "SET_MODE",
+                                            mode = "AUTO"
+                                        ).onSuccess { cfg ->
+                                            vaultStatusFeedback = "✅ Sekvence přepnuta na AUTO (${cfg.activeKeySlot ?: "PRIMARY"})."
+                                        }.onFailure { err ->
+                                            vaultStatusFeedback = "⚠ Přepnutí AUTO: ${err.message}"
+                                        }
+                                        isSequenceBusy = false
+                                    }
+                                },
+                                enabled = !isSequenceBusy,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (currentRotMode == "AUTO") OmnisEmerald else OmnisPanelDark,
+                                    contentColor = if (currentRotMode == "AUTO") Color.Black else Color.White
+                                ),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("vault_mode_auto_button")
+                            ) {
+                                Text("AUTO SEKVENCE", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                            }
+
+                            Button(
+                                onClick = {
+                                    val targetSlot = pinnedSlot ?: activeSlot ?: canonicalSlots.firstOrNull() ?: "GEMINI_PRIMARY"
+                                    coroutineScope.launch {
+                                        isSequenceBusy = true
+                                        DynamicRuntimeConfigManager.updateAdminVaultSequence(
+                                            action = "SET_MODE",
+                                            mode = "MANUAL",
+                                            slotName = targetSlot
+                                        ).onSuccess { cfg ->
+                                            vaultStatusFeedback = "✅ Manuální výběr klíče: ${cfg.pinnedKeySlot ?: targetSlot}."
+                                        }.onFailure { err ->
+                                            vaultStatusFeedback = "⚠ Přepnutí MANUAL: ${err.message}"
+                                        }
+                                        isSequenceBusy = false
+                                    }
+                                },
+                                enabled = !isSequenceBusy,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (currentRotMode == "MANUAL") OmnisAmber else OmnisPanelDark,
+                                    contentColor = if (currentRotMode == "MANUAL") Color.Black else Color.White
+                                ),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("vault_mode_manual_button")
+                            ) {
+                                Text("MANUÁLNÍ VÝBĚR", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                            }
+                        }
+
+                        // 3-Slot Selector Cards
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            canonicalSlots.forEachIndexed { idx, slotName ->
+                                val rt = runtimeBySlot[slotName]
+                                val vSummary = vaultBySlot[slotName]
+                                val isPinnedHere = currentRotMode == "MANUAL" && pinnedSlot == slotName
+                                val isCurrentHere = rt?.isCurrent == true || activeSlot == slotName
+                                val statusLabel = rt?.status ?: vSummary?.status ?: "NENASTAVENO"
+                                val maskedLabel = rt?.masked ?: vSummary?.maskedPreview ?: "[Prázdný slot]"
+                                val borderColor = when {
+                                    isPinnedHere -> OmnisAmber
+                                    isCurrentHere -> OmnisEmerald
+                                    statusLabel.contains("LIMIT") || statusLabel.contains("EXHAUST") -> OmnisRed
+                                    else -> OmnisBorderDark
+                                }
+
+                                Surface(
+                                    onClick = {
+                                        coroutineScope.launch {
+                                            isSequenceBusy = true
+                                            DynamicRuntimeConfigManager.updateAdminVaultSequence(
+                                                action = "SET_SLOT",
+                                                slotName = slotName,
+                                                mode = "MANUAL"
+                                            ).onSuccess { cfg ->
+                                                vaultStatusFeedback = "🔑 Aktivní klíč uzamčen na ${cfg.pinnedKeySlot ?: slotName}."
+                                            }.onFailure { err ->
+                                                vaultStatusFeedback = "⚠ Výběr slotu $slotName: ${err.message}"
+                                            }
+                                            isSequenceBusy = false
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (isPinnedHere || isCurrentHere) borderColor.copy(alpha = 0.14f) else OmnisPanelDark,
+                                    border = BorderStroke(1.dp, borderColor),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("vault_slot_select_$slotName")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "${idx + 1}. $slotName${if (isPinnedHere) " [UZAMČENO]" else if (isCurrentHere) " [AKTIVNÍ]" else ""}",
+                                                color = if (isPinnedHere) OmnisAmber else if (isCurrentHere) OmnisEmerald else Color.White,
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = FontFamily.Monospace
+                                            )
+                                            Text(
+                                                text = "$maskedLabel • Stav: $statusLabel${if ((rt?.cooldownRemainingSeconds ?: 0) > 0) " (${rt?.cooldownRemainingSeconds}s)" else ""}",
+                                                color = OmnisTextMuted,
+                                                fontSize = 8.5.sp,
+                                                fontFamily = FontFamily.Monospace
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = if (isPinnedHere) Icons.Default.Lock else Icons.Default.RadioButtonChecked,
+                                            contentDescription = "Vybrat slot $slotName",
+                                            tint = borderColor,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Rotate Next / Reset Statuses / Failover Toggle
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    coroutineScope.launch {
+                                        isSequenceBusy = true
+                                        DynamicRuntimeConfigManager.updateAdminVaultSequence(action = "NEXT")
+                                            .onSuccess { cfg ->
+                                                vaultStatusFeedback = "↻ Rotováno na další klíč: ${cfg.pinnedKeySlot ?: cfg.activeKeySlot ?: "OK"}."
+                                            }
+                                            .onFailure { err ->
+                                                vaultStatusFeedback = "⚠ Rotace klíče: ${err.message}"
+                                            }
+                                        isSequenceBusy = false
+                                    }
+                                },
+                                enabled = !isSequenceBusy,
+                                border = BorderStroke(1.dp, OmnisCyan.copy(alpha = 0.7f)),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("vault_rotate_next_key_button")
+                            ) {
+                                Text("DALŠÍ KLÍČ ↻", color = OmnisCyan, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    coroutineScope.launch {
+                                        isSequenceBusy = true
+                                        DynamicRuntimeConfigManager.updateAdminVaultSequence(action = "RESET_STATUSES")
+                                            .onSuccess {
+                                                vaultStatusFeedback = "✅ Stavy všech 3 klíčů i circuit breaker resetovány."
+                                            }
+                                            .onFailure { err ->
+                                                vaultStatusFeedback = "⚠ Reset stavů: ${err.message}"
+                                            }
+                                        isSequenceBusy = false
+                                    }
+                                },
+                                enabled = !isSequenceBusy,
+                                border = BorderStroke(1.dp, OmnisEmerald.copy(alpha = 0.7f)),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("vault_reset_statuses_button")
+                            ) {
+                                Text("OBNOVIT STAVY", color = OmnisEmerald, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Automatický failover při výpadku ručního klíče",
+                                color = OmnisTextMuted,
+                                fontSize = 9.sp,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Switch(
+                                checked = allowFailover,
+                                onCheckedChange = { newVal ->
+                                    coroutineScope.launch {
+                                        isSequenceBusy = true
+                                        DynamicRuntimeConfigManager.updateAdminVaultSequence(
+                                            action = "SET_EXECUTION_CONFIG",
+                                            allowFailover = newVal
+                                        ).onSuccess {
+                                            vaultStatusFeedback = "Failover při ručním výběru: ${if (newVal) "ZAPNUT" else "VYPNUT"}"
+                                        }.onFailure { err ->
+                                            vaultStatusFeedback = "⚠ Failover: ${err.message}"
+                                        }
+                                        isSequenceBusy = false
+                                    }
+                                },
+                                modifier = Modifier.testTag("vault_allow_failover_switch")
+                            )
+                        }
+
+                        HorizontalDivider(color = OmnisBorderDark)
+
+                        // Exact Execution Model Picker
+                        Text(
+                            text = "EXEKUČNÍ MODEL PRO ADMINA (Sjednocený katalog ${availableModels.size}):",
+                            color = OmnisCyan,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            availableModels.chunked(2).forEach { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    pair.forEach { modelId ->
+                                        val isModelSelected = selectedModel == modelId
+                                        Surface(
+                                            onClick = {
+                                                selectedModel = modelId
+                                                coroutineScope.launch {
+                                                    isSequenceBusy = true
+                                                    DynamicRuntimeConfigManager.updateAdminVaultSequence(
+                                                        action = "SET_EXECUTION_CONFIG",
+                                                        executionModel = modelId
+                                                    ).onSuccess { cfg ->
+                                                        vaultStatusFeedback = "⚡ Exekuční model uložen: ${cfg.executionModel}"
+                                                    }.onFailure { err ->
+                                                        vaultStatusFeedback = "⚠ Model $modelId: ${err.message}"
+                                                    }
+                                                    isSequenceBusy = false
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = if (isModelSelected) OmnisViolet.copy(alpha = 0.25f) else OmnisPanelDark,
+                                            border = BorderStroke(1.dp, if (isModelSelected) OmnisViolet else OmnisBorderDark),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .testTag("vault_exec_model_$modelId")
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
+                                            ) {
+                                                Text(
+                                                    text = modelId,
+                                                    color = if (isModelSelected) Color.White else OmnisTextMuted,
+                                                    fontSize = 8.8.sp,
+                                                    fontWeight = if (isModelSelected) FontWeight.Bold else FontWeight.Normal,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (pair.size == 1) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(10.dp))
 
                 // 3. SEZNAM SLOTŮ V POSTGRESQL TREZORU
@@ -361,10 +736,33 @@ fun GeminiApiKeyDiagnosticCard(
                             .fillMaxWidth()
                             .padding(top = 8.dp)
                     ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            DynamicRuntimeConfigManager.CANONICAL_GEMINI_SLOTS.forEach { presetSlot ->
+                                FilterChip(
+                                    selected = slotNameInput == presetSlot,
+                                    onClick = {
+                                        slotNameInput = presetSlot
+                                        providerInput = "gemini"
+                                    },
+                                    label = {
+                                        Text(
+                                            presetSlot.removePrefix("GEMINI_"),
+                                            fontSize = 8.5.sp,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                )
+                            }
+                        }
+
                         OutlinedTextField(
                             value = slotNameInput,
                             onValueChange = { slotNameInput = it },
-                            label = { Text("Název slotu (např. GEMINI_KEY_1)", fontSize = 9.5.sp) },
+                            label = { Text("Název slotu (GEMINI_PRIMARY / GEMINI_BACKUP_2 / GEMINI_BACKUP_3)", fontSize = 9.5.sp) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -607,7 +1005,12 @@ fun GeminiApiKeyDiagnosticCard(
                     onClick = {
                         coroutineScope.launch {
                             isRunningPing = true
-                            GeminiDiagnosticService.pingPrimaryModel(selectedModel)
+                            val slotForPing = if (isAdmin && adminExecConfig?.keyRotationMode == "MANUAL") {
+                                adminExecConfig?.pinnedKeySlot
+                            } else {
+                                null
+                            }
+                            GeminiDiagnosticService.pingPrimaryModel(selectedModel, slotForPing)
                             GeminiDiagnosticService.diagnoseApiKey()
                             isRunningPing = false
                         }

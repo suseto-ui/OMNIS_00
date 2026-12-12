@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel, ConfigDict, Field
 from backend.admin_router import get_current_admin
 from backend.auth_router import get_current_user
 from backend.models import User
@@ -6,21 +7,27 @@ from backend.token_service import token_telemetry_service
 
 dev_router = APIRouter(prefix="/api/dev", tags=["Development & Diagnostics"])
 
+
+class EstimateTokensRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    query: str = Field(default="", max_length=16000)
+    include_system_prompt: bool = True
+    include_memory_context: bool = True
+
+
 @dev_router.get("/token-telemetry")
 async def get_token_telemetry(current_user: User = Depends(get_current_user)):
     """Vrací kumulativní statistiky spotřeby tokenů pro aktuální instanci."""
     return token_telemetry_service.get_telemetry()
 
+
 @dev_router.post("/estimate-tokens")
-async def estimate_query_tokens(payload: dict, current_user: User = Depends(get_current_user)):
+async def estimate_query_tokens(payload: EstimateTokensRequest, current_user: User = Depends(get_current_user)):
     """Vypočítá předpokládanou spotřebu tokenů pro zadaný dotaz."""
-    query = payload.get("query", "")
-    include_sys = payload.get("include_system_prompt", True)
-    include_mem = payload.get("include_memory_context", True)
     return token_telemetry_service.estimate_query_tokens(
-        query=query,
-        include_system_prompt=include_sys,
-        include_memory_context=include_mem,
+        query=payload.query,
+        include_system_prompt=payload.include_system_prompt,
+        include_memory_context=payload.include_memory_context,
     )
 
 @dev_router.post("/reset-tokens")

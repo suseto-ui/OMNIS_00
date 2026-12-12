@@ -75,13 +75,8 @@ class LatentCausalEngine:
         return p_c, p_c >= 0.38
 
     @classmethod
-    def analyze_query_causality(cls, query: str) -> LatentCausalState:
-        """
-        Kompletní analýza dotazu pro Živý postranní panel s epistemickým rozšířením.
-        """
+    def _prepare_causality_context(cls, query: str) -> Tuple[str, Dict[str, Any], str, int, float, bool, float]:
         from backend.domain_dictionaries import DomainDictionaryEngine, DOMAIN_PROFILES
-        from backend.database import SessionLocal
-        from backend.knowledge_synthesis import KnowledgeSynthesisEngine
 
         domain_profile = DomainDictionaryEngine.detect_domain_profile(query)
         profile_key = "GENERAL_SYSTEMS"
@@ -89,11 +84,10 @@ class LatentCausalEngine:
             if p["name"] == domain_profile["name"]:
                 profile_key = k
                 break
-        
+
         persona = domain_profile.get("persona")
         persona_name = getattr(persona, "name", "Centrální Kognitivní Jádro")
 
-        # 8x8 matice
         tensor_28 = DomainDictionaryEngine.build_csr_tensor_weights(profile_key)
         matrix_8x8 = [[0.1 for _ in range(8)] for _ in range(8)]
         for (d1, d2), w in tensor_28.items():
@@ -104,17 +98,95 @@ class LatentCausalEngine:
 
         beta_1 = cls.compute_betti_number_beta1(matrix_8x8)
         p_c, is_critical = cls.compute_percolation_threshold(matrix_8x8)
-        
-        # Výpočet entropie S
+
         diag_scores = [matrix_8x8[i][i] for i in range(8)]
         valid_s = [max(0.01, s) for s in diag_scores]
         total_s = sum(valid_s)
-        system_entropy = -sum((s/total_s) * math.log(s/total_s) for s in valid_s)
+        system_entropy = -sum((s / total_s) * math.log(s / total_s) for s in valid_s)
+        return profile_key, domain_profile, persona_name, beta_1, p_c, is_critical, system_entropy
 
-        # Načtení naučených uzlů
-        learned_nodes_data = []
+    @classmethod
+    async def analyze_query_causality_async(cls, query: str, db: Optional[Any] = None) -> LatentCausalState:
+        """Asynchronní analýza dotazu s načtením znalostních uzlů z SQLAlchemy AsyncSession."""
+        from backend.config import is_production_env
+        from backend import database as db_module
+        from backend.database import DatabaseUnavailableError, is_mock_session
+        from backend.knowledge_synthesis import KnowledgeSynthesisEngine
+
+        profile_key, domain_profile, persona_name, beta_1, p_c, is_critical, system_entropy = (
+            cls._prepare_causality_context(query)
+        )
+
+        learned_nodes_data: List[Dict[str, Any]] = []
         try:
-            with SessionLocal() as db:
+            nodes = []
+            if db is not None:
+                if is_mock_session(db) and is_production_env():
+                    raise DatabaseUnavailableError(
+                        "Database unavailable in production for LatentCausalEngine."
+                    )
+                if not is_mock_session(db):
+                    nodes = await KnowledgeSynthesisEngine.get_relevant_nodes_async(db, profile_key)
+            elif (
+                db_module.async_session_factory is not None
+                and not isinstance(db_module.async_session_factory, db_module._NullSessionFactory)
+            ):
+                async with db_module.async_session_factory() as session:
+                    nodes = await KnowledgeSynthesisEngine.get_relevant_nodes_async(session, profile_key)
+            elif is_production_env():
+                raise DatabaseUnavailableError(
+                    "Database unavailable in production for LatentCausalEngine."
+                )
+
+            learned_nodes_data = [
+                {
+                    "id": n.id,
+                    "domain": n.domain,
+                    "semantic_core": n.semantic_core,
+                    "confidence_score": n.confidence_score,
+                    "usage_count": n.usage_count,
+                    "created_at": n.created_at,
+                }
+                for n in nodes
+            ]
+        except DatabaseUnavailableError:
+            raise
+        except Exception as exc:
+            logger.warning("Asynchronní načtení naučených uzlů z DB selhalo: %s", exc)
+
+        simulations = cls.run_counterfactual_do_calculus(query, domain_profile)
+        butterfly_chains = domain_profile.get("butterfly_expansion", [])
+        pon_iceberg = cls.generate_proof_of_necessity_iceberg(query, domain_profile["name"], p_c, beta_1)
+
+        return LatentCausalState(
+            detected_domain_name=domain_profile["name"],
+            active_persona=persona_name,
+            betti_number_beta1=beta_1,
+            percolation_index_pc=p_c,
+            is_percolation_critical=is_critical,
+            system_entropy=round(system_entropy, 4),
+            learned_nodes=learned_nodes_data,
+            hidden_causal_links=simulations,
+            butterfly_effect_chains=butterfly_chains,
+            pon_iceberg=pon_iceberg,
+        )
+
+    @classmethod
+    def analyze_query_causality(cls, query: str) -> LatentCausalState:
+        """
+        Synchronní analýza dotazu (pouze pro neprodukční/unit testy; v produkci použít analyze_query_causality_async).
+        """
+        from backend.database import SessionLocal
+        from backend.knowledge_synthesis import KnowledgeSynthesisEngine
+
+        profile_key, domain_profile, persona_name, beta_1, p_c, is_critical, system_entropy = (
+            cls._prepare_causality_context(query)
+        )
+
+        # Načtení naučených uzlů (fail-closed v produkci přes SessionLocal())
+        learned_nodes_data = []
+        with SessionLocal() as db:
+            try:
                 nodes = KnowledgeSynthesisEngine.get_relevant_nodes(db, profile_key)
                 learned_nodes_data = [
                     {
@@ -123,11 +195,12 @@ class LatentCausalEngine:
                         "semantic_core": n.semantic_core,
                         "confidence_score": n.confidence_score,
                         "usage_count": n.usage_count,
-                        "created_at": n.created_at
-                    } for n in nodes
+                        "created_at": n.created_at,
+                    }
+                    for n in nodes
                 ]
-        except Exception as exc:
-            logger.warning("Načtení naučených uzlů z DB selhalo, pokračuji bez historie: %s", exc)
+            except Exception as exc:
+                logger.warning("Načtení naučených uzlů z DB selhalo, pokračuji bez historie: %s", exc)
 
         simulations = cls.run_counterfactual_do_calculus(query, domain_profile)
         butterfly_chains = domain_profile.get("butterfly_expansion", [])

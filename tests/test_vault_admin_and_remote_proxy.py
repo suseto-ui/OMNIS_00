@@ -445,3 +445,95 @@ def test_remote_inference_proxies_success_cascade_and_fallbacks(
         json={"records": ["Bod 1"]},
     ).json()
     assert s_fb["model_used"] == "deterministic_server_summary"
+
+
+def test_admin_vault_sequence_manual_key_and_execution_model_rbac(
+    monkeypatch: pytest.MonkeyPatch,
+    seed_authenticated_user,
+) -> None:
+    _std, std_headers = seed_authenticated_user(username="std_seq", email="std_seq@omnis.local", role="STANDARD_USER")
+    _adm, adm_headers = seed_authenticated_user(username="adm_seq", email="adm_seq@omnis.local", role="ADMIN_OPERATOR")
+    client = TestClient(app)
+
+    saved_entries = list(gemini_module.key_pool.entries)
+    saved_idx = gemini_module.key_pool.active_index
+    saved_mode = gemini_module.key_pool.key_mode
+    saved_pinned = gemini_module.key_pool.pinned_slot
+    try:
+        for idx, slot in enumerate(("GEMINI_PRIMARY", "GEMINI_BACKUP_2", "GEMINI_BACKUP_3"), start=1):
+            res = client.post(
+                "/api/v1/admin/vault/keys",
+                headers=adm_headers,
+                json={
+                    "slot_name": slot,
+                    "provider": "gemini",
+                    "raw_value": f"AIzaSyPytestSeqKey000{idx}AAAAAA11112222",
+                    "priority": idx * 10,
+                    "is_active": True,
+                },
+            )
+            assert res.status_code == 200
+
+        # Non-admin nemůže ovládat sekvenci ani podstrčit key_slot
+        assert client.get("/api/v1/admin/vault/sequence", headers=std_headers).status_code == 403
+        assert client.put(
+            "/api/v1/admin/vault/sequence",
+            headers=std_headers,
+            json={"action": "NEXT"},
+        ).status_code == 403
+        assert client.post(
+            "/api/v1/inference/dialectic",
+            headers=std_headers,
+            json={"thesis": "Test key slot RBAC", "key_slot": "GEMINI_BACKUP_2"},
+        ).status_code == 403
+
+        # Admin nastaví manuální slot GEMINI_BACKUP_2 + model gemini-3.1-pro-preview
+        r_set = client.put(
+            "/api/v1/admin/vault/sequence",
+            headers=adm_headers,
+            json={
+                "action": "SET_SLOT",
+                "slot_name": "GEMINI_BACKUP_2",
+                "mode": "MANUAL",
+                "execution_model": "gemini-3.1-pro-preview",
+            },
+        )
+        assert r_set.status_code == 200
+        exec_cfg = r_set.json()["admin_execution_config"]
+        assert exec_cfg["key_rotation_mode"] == "MANUAL"
+        assert exec_cfg["pinned_key_slot"] == "GEMINI_BACKUP_2"
+        assert exec_cfg["execution_model"] == "gemini-3.1-pro-preview"
+
+        captured: dict = {}
+
+        async def _capture_raw(**kwargs):
+            captured.update(kwargs)
+            return '{"perspectives":[],"synthesis":"OK","resilience_score":0.9,"leverage_point":"LP"}', "gemini-3.1-pro-preview", None
+
+        monkeypatch.setattr(remote_router_module.cognitive_service, "generate_raw_text", _capture_raw)
+        r_dial = client.post(
+            "/api/v1/inference/dialectic",
+            headers=adm_headers,
+            json={"thesis": "Admin spuštění pod vybraným modelem a klíčem"},
+        )
+        assert r_dial.status_code == 200
+        assert captured.get("preferred_slot") == "GEMINI_BACKUP_2"
+        assert captured.get("models", [None])[0] == "gemini-3.1-pro-preview"
+
+        # NEXT rotuje na GEMINI_BACKUP_3
+        r_next = client.put("/api/v1/admin/vault/sequence", headers=adm_headers, json={"action": "NEXT"})
+        assert r_next.status_code == 200
+        assert r_next.json()["admin_execution_config"]["pinned_key_slot"] == "GEMINI_BACKUP_3"
+
+        # Bootstrap obsahuje sjednocený katalog 7 modelů pro admina a admin_execution_config
+        r_boot = client.get("/api/v1/config/bootstrap", headers=adm_headers)
+        assert r_boot.status_code == 200
+        boot_json = r_boot.json()
+        assert len({m["model_id"] for m in boot_json["models"]}) == 7
+        assert boot_json["admin_execution_config"]["pinned_key_slot"] == "GEMINI_BACKUP_3"
+    finally:
+        gemini_module.key_pool.entries = saved_entries
+        gemini_module.key_pool.active_index = saved_idx
+        gemini_module.key_pool.key_mode = saved_mode
+        gemini_module.key_pool.pinned_slot = saved_pinned
+

@@ -93,7 +93,10 @@ object OmnisPromptSanitizer {
         "<UNTRUSTED_CONTEXT domain=\"ZERO_TRUST_PASSIVE_DATA\" tag=\"$tag\">$text</UNTRUSTED_CONTEXT>"
 }
 
-class OmnisCircuitBreaker(val failureThreshold: Int = 3) {
+class OmnisCircuitBreaker(
+    val failureThreshold: Int = 3,
+    private val syncWithGlobalGateway: Boolean = false
+) {
     enum class State { CLOSED, OPEN, HALF_OPEN }
 
     sealed class InputAcceptanceResult {
@@ -101,24 +104,52 @@ class OmnisCircuitBreaker(val failureThreshold: Int = 3) {
         data class Blocked(val reason: String) : InputAcceptanceResult()
     }
 
+    @Volatile
     private var state = State.CLOSED
+
+    @Volatile
     private var failures = 0
 
-    fun getState(): State = state
-    fun canExecute(): Boolean = state != State.OPEN
+    internal fun syncLocalState(newState: State) {
+        state = newState
+        if (newState == State.CLOSED) {
+            failures = 0
+        } else if (newState == State.OPEN) {
+            failures = failureThreshold
+        }
+    }
+
+    fun getState(): State {
+        if (state == State.OPEN) return State.OPEN
+        if (!syncWithGlobalGateway) return state
+        return when (com.example.gateway.OmnisCircuitBreaker.getCurrentState()) {
+            com.example.gateway.CircuitState.OPEN -> State.OPEN
+            com.example.gateway.CircuitState.HALF_OPEN -> State.HALF_OPEN
+            com.example.gateway.CircuitState.CLOSED -> state
+        }
+    }
+
+    fun canExecute(): Boolean = getState() != State.OPEN
+
     fun recordSuccess() {
         state = State.CLOSED
         failures = 0
     }
+
     fun recordFailure() {
         failures++
         if (failures >= failureThreshold) {
             state = State.OPEN
+            if (syncWithGlobalGateway &&
+                com.example.gateway.OmnisCircuitBreaker.getCurrentState() != com.example.gateway.CircuitState.OPEN
+            ) {
+                com.example.gateway.OmnisCircuitBreaker.forceOpen("Defense circuit breaker threshold reached")
+            }
         }
     }
 
     fun evaluateAndAcceptNewInput(query: String, domain: String): InputAcceptanceResult {
-        return if (state == State.OPEN) {
+        return if (getState() == State.OPEN) {
             InputAcceptanceResult.Blocked("Jistič je ve stavu OPEN (přetížení).")
         } else {
             InputAcceptanceResult.Accepted

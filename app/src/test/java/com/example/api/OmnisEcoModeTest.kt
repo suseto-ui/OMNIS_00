@@ -28,6 +28,7 @@ class OmnisEcoModeTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
+        com.example.action.ResilienceManager.setCircuitState(com.example.action.ResilienceManager.CircuitState.CLOSED)
         OmnisGeminiClient.ioDispatcher = testDispatcher
         OmnisGeminiClient.customApiService = object : OmnisApiService {
             override suspend fun processHybridIntent(userInput: String): HybridOmnisResponse {
@@ -44,6 +45,7 @@ class OmnisEcoModeTest {
 
     @After
     fun tearDown() {
+        com.example.action.ResilienceManager.setCircuitState(com.example.action.ResilienceManager.CircuitState.CLOSED)
         com.example.auth.OmnisAuthService.cleanup()
         OmnisGeminiClient.ioDispatcher = Dispatchers.IO
         OmnisGeminiClient.customApiService = null

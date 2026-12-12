@@ -270,7 +270,7 @@ def configure_database(
     if AUDIT_DATABASE_URL:
         try:
             audit_url = _normalize_async_db_url(AUDIT_DATABASE_URL)
-            audit_engine = create_async_engine(audit_url, echo=False, pool_pre_ping=True, pool_recycle=300)
+            audit_engine = create_async_engine(audit_url, **_build_engine_kwargs(audit_url))
             _attach_sqlite_foreign_keys_pragma(audit_engine, audit_url)
             audit_session_factory = async_sessionmaker(
                 bind=audit_engine, class_=AsyncSession, expire_on_commit=False
@@ -339,8 +339,9 @@ async def init_db() -> None:
                     text("SELECT extname FROM pg_extension WHERE extname IN ('vector', 'age', 'pgcrypto')")
                 )
                 installed_exts = {row[0] for row in ext_res.fetchall()}
-                for ext_name in ("vector", "age", "pgcrypto"):
-                    if ext_name not in installed_exts:
+                _allowed_extensions = ("vector", "age", "pgcrypto")
+                for ext_name in _allowed_extensions:
+                    if ext_name not in installed_exts and ext_name in _allowed_extensions:
                         await conn.execute(text(f"CREATE EXTENSION IF NOT EXISTS {ext_name};"))
             await conn.run_sync(_run_alembic_upgrade_sync)
 

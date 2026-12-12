@@ -9,7 +9,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.auth_router import get_current_user
-from backend.database import get_db, is_mock_session
+from backend.config import is_production_env
+from backend.database import DatabaseUnavailableError, get_db, is_mock_session, set_pg_rls_context
 from backend.models import AuditLog, User
 from backend.security.in_memory_store import fs_delete_doc, fs_list_collection, fs_set_doc
 
@@ -62,6 +63,8 @@ async def set_user_role(
         )
 
     if is_mock_session(db):
+        if is_production_env():
+            raise DatabaseUnavailableError("Mock session není v produkčním prostředí povolena.")
         users = fs_list_collection("users")
         matched = next((u for u in users if str(u.get("email", "")).lower() == clean_email), None)
         if not matched:
@@ -89,6 +92,7 @@ async def set_user_role(
         )
         return {"status": "success", "message": f"Role uživatele {matched.get('email')} byla změněna na {new_role}."}
 
+    await set_pg_rls_context(db, str(current_admin.id), current_admin.role)
     result = await db.execute(select(User).where(func.lower(User.email) == clean_email))
     user = result.scalar_one_or_none()
 
@@ -116,7 +120,11 @@ async def set_user_role(
     )
     db.add(audit)
 
-    await db.commit()
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
     logger.info("Role uživatele %s změněna z %s na %s administrátorem %s", user.email, old_role, new_role, current_admin.email)
 
     return {"status": "success", "message": f"Role uživatele {user.email} byla změněna na {new_role}."}
@@ -128,6 +136,8 @@ async def get_pending_users(
     db: AsyncSession = Depends(get_db),
 ):
     if is_mock_session(db):
+        if is_production_env():
+            raise DatabaseUnavailableError("Mock session není v produkčním prostředí povolena.")
         pending = [u for u in fs_list_collection("users") if not bool(u.get("is_approved", False))]
         pending.sort(key=lambda u: str(u.get("created_at") or ""), reverse=True)
         return [
@@ -141,6 +151,7 @@ async def get_pending_users(
             for u in pending
         ]
 
+    await set_pg_rls_context(db, str(current_admin.id), current_admin.role)
     result = await db.execute(
         select(User)
         .where(User.is_approved.is_(False))
@@ -167,6 +178,8 @@ async def approve_user(
 ):
     clean_email = _normalize_target_email(target_email)
     if is_mock_session(db):
+        if is_production_env():
+            raise DatabaseUnavailableError("Mock session není v produkčním prostředí povolena.")
         users = fs_list_collection("users")
         matched = next((u for u in users if str(u.get("email", "")).lower() == clean_email), None)
         if not matched:
@@ -187,6 +200,7 @@ async def approve_user(
         )
         return {"status": "success", "message": f"Uživatel {matched.get('email')} byl schválen a aktivován."}
 
+    await set_pg_rls_context(db, str(current_admin.id), current_admin.role)
     result = await db.execute(select(User).where(func.lower(User.email) == clean_email))
     user = result.scalar_one_or_none()
     if not user:
@@ -202,7 +216,11 @@ async def approve_user(
         details={"approved_by": current_admin.email},
     )
     db.add(audit)
-    await db.commit()
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
     logger.info("Uživatel %s schválen administrátorem %s", user.email, current_admin.email)
     return {"status": "success", "message": f"Uživatel {user.email} byl schválen a aktivován."}
 
@@ -221,6 +239,8 @@ async def reject_user(
         )
 
     if is_mock_session(db):
+        if is_production_env():
+            raise DatabaseUnavailableError("Mock session není v produkčním prostředí povolena.")
         users = fs_list_collection("users")
         matched = next((u for u in users if str(u.get("email", "")).lower() == clean_email), None)
         if not matched:
@@ -239,6 +259,7 @@ async def reject_user(
         fs_delete_doc("users", str(matched["id"]))
         return {"status": "success", "message": f"Žádost uživatele {matched.get('email')} byla zamítnuta."}
 
+    await set_pg_rls_context(db, str(current_admin.id), current_admin.role)
     result = await db.execute(select(User).where(func.lower(User.email) == clean_email))
     user = result.scalar_one_or_none()
     if not user:
@@ -252,6 +273,10 @@ async def reject_user(
     )
     db.add(audit)
     await db.delete(user)
-    await db.commit()
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
     logger.info("Uživatel %s zamítnut a smazán administrátorem %s", user.email, current_admin.email)
     return {"status": "success", "message": f"Žádost uživatele {user.email} byla zamítnuta."}

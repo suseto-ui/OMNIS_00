@@ -286,7 +286,7 @@ private fun ImpactBarRow(label: String, value: Float, color: Color) {
             color = OmnisTextMuted,
             fontSize = 10.sp,
             fontFamily = FontFamily.Monospace,
-            modifier = Modifier.width(160.dp)
+            modifier = Modifier.width(200.dp)
         )
 
         LinearProgressIndicator(

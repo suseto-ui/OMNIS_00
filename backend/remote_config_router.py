@@ -4,6 +4,7 @@ O.M.N.I.S. Remote Config, AI Inference Proxy & Admin Secret Vault Router
 
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 import re
@@ -35,14 +36,17 @@ from backend.vault_config_service import (
     build_client_gate_payload,
     delete_vault_key,
     get_active_prompt_policy,
+    get_admin_execution_config,
     get_all_runtime_flags_admin,
     list_models_admin,
     list_prompt_policies_admin,
     list_vault_keys_masked,
+    resolve_execution_preferences,
     test_vault_key_connection,
     update_runtime_config_section,
     update_user_preferences,
     update_vault_key_meta,
+    update_vault_sequence_control,
     upsert_model_entry,
     upsert_prompt_policy,
     upsert_vault_key,
@@ -74,6 +78,8 @@ class VisionOcrRequest(BaseModel):
     image_base64: str = Field(..., min_length=8, max_length=22_000_000)
     mime_type: Literal["image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif"] = Field(default="image/jpeg")
     mode: Literal["general", "legal_audit"] = Field(default="general")
+    model: Optional[str] = Field(default=None, min_length=2, max_length=128)
+    key_slot: Optional[str] = Field(default=None, min_length=2, max_length=80)
 
 
 class DocumentExtractRequest(BaseModel):
@@ -86,6 +92,8 @@ class DocumentExtractRequest(BaseModel):
         "text/plain",
     ] = Field(default="application/pdf")
     filename: Optional[str] = Field(default=None, max_length=180)
+    model: Optional[str] = Field(default=None, min_length=2, max_length=128)
+    key_slot: Optional[str] = Field(default=None, min_length=2, max_length=80)
 
 
 class DialecticRequest(BaseModel):
@@ -94,6 +102,8 @@ class DialecticRequest(BaseModel):
     thesis: str = Field(..., min_length=2, max_length=12000)
     domain: str = Field(default="SYSTEMS_INTELLIGENCE", min_length=2, max_length=64)
     mode: Optional[Literal["gemma4_local", "groq", "gemini", "openrouter", "all"]] = None
+    model: Optional[str] = Field(default=None, min_length=2, max_length=128)
+    key_slot: Optional[str] = Field(default=None, min_length=2, max_length=80)
 
 
 class ComparisonRecordSpec(BaseModel):
@@ -110,6 +120,8 @@ class CompareRecordsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     records: List[ComparisonRecordSpec] = Field(..., min_length=2, max_length=12)
+    model: Optional[str] = Field(default=None, min_length=2, max_length=128)
+    key_slot: Optional[str] = Field(default=None, min_length=2, max_length=80)
 
 
 class SummarizeThreadRequest(BaseModel):
@@ -117,6 +129,8 @@ class SummarizeThreadRequest(BaseModel):
 
     records: List[str] = Field(..., min_length=1, max_length=200)
     thread_title: Optional[str] = Field(default=None, max_length=200)
+    model: Optional[str] = Field(default=None, min_length=2, max_length=128)
+    key_slot: Optional[str] = Field(default=None, min_length=2, max_length=80)
 
 
 class VaultKeyUpsertRequest(BaseModel):
@@ -130,6 +144,16 @@ class VaultKeyUpsertRequest(BaseModel):
 class VaultKeyMetaPatch(BaseModel):
     is_active: Optional[bool] = None
     priority: Optional[int] = Field(default=None, ge=1, le=9999)
+
+
+class VaultSequenceUpdateRequest(BaseModel):
+    action: Literal["SET_SLOT", "NEXT", "SET_MODE", "SET_EXECUTION_CONFIG", "RESET_STATUSES"] = Field(
+        default="SET_EXECUTION_CONFIG"
+    )
+    slot_name: Optional[str] = Field(default=None, max_length=80)
+    mode: Optional[Literal["AUTO", "MANUAL"]] = None
+    execution_model: Optional[str] = Field(default=None, max_length=128)
+    allow_failover: Optional[bool] = None
 
 
 class ModelRegistryUpsertRequest(BaseModel):
@@ -210,6 +234,33 @@ def _extract_json_block(text: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+def _invoke_cascade_safe(
+    cascade: Any,
+    messages: List[Dict[str, str]],
+    *,
+    override_mode: Optional[str] = None,
+    preferred_model: Optional[str] = None,
+    preferred_key_slot: Optional[str] = None,
+):
+    fn = cascade.generate_completion
+    try:
+        params = inspect.signature(fn).parameters
+        kwargs: Dict[str, Any] = {"override_mode": override_mode}
+        if "preferred_model" in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+            kwargs["preferred_model"] = preferred_model
+        if "preferred_key_slot" in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+            kwargs["preferred_key_slot"] = preferred_key_slot
+        return fn(messages, **kwargs)
+    except Exception:
+        return fn(messages, override_mode=override_mode)
+
+
+def _gemini_model_candidates(effective_model: Optional[str]) -> Optional[List[str]]:
+    if effective_model and effective_model.startswith("gemini"):
+        return [effective_model, "gemini-3.5-flash", "gemini-2.5-flash", "gemini-flash-latest", "gemini-3.1-pro-preview"]
+    return None
+
+
 @remote_config_router.post("/inference/vision-ocr")
 async def proxy_vision_ocr(
     req: VisionOcrRequest,
@@ -218,6 +269,12 @@ async def proxy_vision_ocr(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
+    effective_model, effective_slot = await resolve_execution_preferences(
+        user=current_user,
+        requested_model=req.model,
+        requested_key_slot=req.key_slot,
+        db=db,
+    )
     clean_b64, decoded_bytes, normalized_mime = validate_and_decode_base64_payload(
         req.image_base64,
         req.mime_type,
@@ -244,9 +301,11 @@ async def proxy_vision_ocr(
         cognitive_service.generate_raw_text(
             prompt="Analyzuj přiložený obraz a vrať přesný přepis i zjištěné struktury.",
             system_instruction=sys_prompt,
+            models=_gemini_model_candidates(effective_model),
             temperature=0.1,
             inline_data_b64=clean_b64,
             inline_mime=normalized_mime,
+            preferred_slot=effective_slot,
         ),
         timeout_seconds=get_inference_timeout_seconds(),
         operation_name="vision_ocr",
@@ -280,6 +339,12 @@ async def proxy_document_extract(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
+    effective_model, effective_slot = await resolve_execution_preferences(
+        user=current_user,
+        requested_model=req.model,
+        requested_key_slot=req.key_slot,
+        db=db,
+    )
     clean_b64, decoded_bytes, normalized_mime = validate_and_decode_base64_payload(
         req.data_base64,
         req.mime_type,
@@ -303,9 +368,11 @@ async def proxy_document_extract(
         cognitive_service.generate_raw_text(
             prompt=f"Extrahuj veškerý text a klíčové sekce z přiloženého souboru '{doc_label}'.",
             system_instruction=sys_prompt,
+            models=_gemini_model_candidates(effective_model),
             temperature=0.1,
             inline_data_b64=clean_b64,
             inline_mime=normalized_mime,
+            preferred_slot=effective_slot,
         ),
         timeout_seconds=get_inference_timeout_seconds(),
         operation_name="document_extract",
@@ -339,6 +406,12 @@ async def proxy_dialectic_debate(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
+    effective_model, effective_slot = await resolve_execution_preferences(
+        user=current_user,
+        requested_model=req.model,
+        requested_key_slot=req.key_slot,
+        db=db,
+    )
     sanitized = sanitize_prompt(req.thesis)
     if not sanitized.is_safe:
         raise HTTPException(status_code=400, detail="Teze obsahuje nepovolený manipulační vzorec.")
@@ -363,27 +436,49 @@ async def proxy_dialectic_debate(
     prompt = f"Doména: {req.domain}\nTeze k oponentuře:\n{sanitized.sanitized_text or req.thesis}"
     timeout_s = get_inference_timeout_seconds()
 
-    raw_text, model_used, _err = await run_with_timeout(
-        cognitive_service.generate_raw_text(
-            prompt=prompt,
-            system_instruction=sys_prompt,
-            temperature=0.3,
-        ),
-        timeout_seconds=timeout_s,
-        operation_name="dialectic_raw",
-    )
+    raw_text: Optional[str] = None
+    model_used: Optional[str] = None
+    prefer_cascade_first = bool(effective_model and not effective_model.startswith("gemini")) or (req.mode in ("gemma4_local", "groq", "openrouter"))
+
+    if not prefer_cascade_first:
+        raw_text, model_used, _err = await run_with_timeout(
+            cognitive_service.generate_raw_text(
+                prompt=prompt,
+                system_instruction=sys_prompt,
+                models=_gemini_model_candidates(effective_model),
+                temperature=0.3,
+                preferred_slot=effective_slot,
+            ),
+            timeout_seconds=timeout_s,
+            operation_name="dialectic_raw",
+        )
     if not raw_text:
         cascade_res = await run_with_timeout(
-            get_llm_cascade().generate_completion(
+            _invoke_cascade_safe(
+                get_llm_cascade(),
                 [{"role": "system", "content": sys_prompt}, {"role": "user", "content": prompt}],
                 override_mode=req.mode,
+                preferred_model=effective_model,
+                preferred_key_slot=effective_slot,
             ),
             timeout_seconds=timeout_s,
             operation_name="dialectic_cascade",
         )
         if cascade_res.get("status") == "success":
             raw_text = str(cascade_res.get("content") or "")
-            model_used = str(cascade_res.get("provider") or "cascade")
+            model_used = str(cascade_res.get("model_used") or cascade_res.get("provider") or "cascade")
+    if not raw_text and prefer_cascade_first:
+        raw_text, model_used, _err = await run_with_timeout(
+            cognitive_service.generate_raw_text(
+                prompt=prompt,
+                system_instruction=sys_prompt,
+                models=_gemini_model_candidates(effective_model),
+                temperature=0.3,
+                preferred_slot=effective_slot,
+            ),
+            timeout_seconds=timeout_s,
+            operation_name="dialectic_raw_fallback",
+        )
 
     await rate_limiter.record_usage_and_audit(
         user=current_user,
@@ -446,6 +541,12 @@ async def proxy_compare_records(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
+    effective_model, effective_slot = await resolve_execution_preferences(
+        user=current_user,
+        requested_model=req.model,
+        requested_key_slot=req.key_slot,
+        db=db,
+    )
     master = await get_active_prompt_policy("master_system_prompt", db)
     formatted_items = "\n\n".join(
         f"[{idx + 1}] ({r.domain} | skóre {r.composite_score:.2f}) {r.title}\n{r.content[:1500]}"
@@ -466,24 +567,47 @@ async def proxy_compare_records(
     response.headers["X-RateLimit-Remaining"] = str(ticket.remaining)
 
     timeout_s = get_inference_timeout_seconds()
-    text, model_used, _err = await run_with_timeout(
-        cognitive_service.generate_raw_text(
-            prompt=prompt,
-            system_instruction=str(master.get("content_text") or ""),
-            temperature=0.25,
-        ),
-        timeout_seconds=timeout_s,
-        operation_name="compare_raw",
-    )
+    text: Optional[str] = None
+    model_used: Optional[str] = None
+    prefer_cascade = bool(effective_model and not effective_model.startswith("gemini"))
+    if not prefer_cascade:
+        text, model_used, _err = await run_with_timeout(
+            cognitive_service.generate_raw_text(
+                prompt=prompt,
+                system_instruction=str(master.get("content_text") or ""),
+                models=_gemini_model_candidates(effective_model),
+                temperature=0.25,
+                preferred_slot=effective_slot,
+            ),
+            timeout_seconds=timeout_s,
+            operation_name="compare_raw",
+        )
     if not text:
         cascade_res = await run_with_timeout(
-            get_llm_cascade().generate_completion([{"role": "user", "content": prompt}]),
+            _invoke_cascade_safe(
+                get_llm_cascade(),
+                [{"role": "user", "content": prompt}],
+                preferred_model=effective_model,
+                preferred_key_slot=effective_slot,
+            ),
             timeout_seconds=timeout_s,
             operation_name="compare_cascade",
         )
         if cascade_res.get("status") == "success":
             text = str(cascade_res.get("content") or "")
-            model_used = str(cascade_res.get("provider") or "cascade")
+            model_used = str(cascade_res.get("model_used") or cascade_res.get("provider") or "cascade")
+    if not text and prefer_cascade:
+        text, model_used, _err = await run_with_timeout(
+            cognitive_service.generate_raw_text(
+                prompt=prompt,
+                system_instruction=str(master.get("content_text") or ""),
+                models=_gemini_model_candidates(effective_model),
+                temperature=0.25,
+                preferred_slot=effective_slot,
+            ),
+            timeout_seconds=timeout_s,
+            operation_name="compare_raw_fallback",
+        )
 
     if not text:
         avg_score = sum(r.composite_score for r in req.records) / max(1, len(req.records))
@@ -518,6 +642,12 @@ async def proxy_summarize_thread(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
+    effective_model, effective_slot = await resolve_execution_preferences(
+        user=current_user,
+        requested_model=req.model,
+        requested_key_slot=req.key_slot,
+        db=db,
+    )
     joined = "\n".join(f"- {line[:800]}" for line in req.records[-40:])
     prompt = f"Stručně a exekutivně shrň klíčové závěry a rozhodnutí konverzace ({req.thread_title or 'Vlákno'}):\n{joined}"
 
@@ -532,20 +662,45 @@ async def proxy_summarize_thread(
     response.headers["X-RateLimit-Remaining"] = str(ticket.remaining)
 
     timeout_s = get_inference_timeout_seconds()
-    text, model_used, _err = await run_with_timeout(
-        cognitive_service.generate_raw_text(prompt=prompt, temperature=0.2),
-        timeout_seconds=timeout_s,
-        operation_name="summarize_raw",
-    )
+    text: Optional[str] = None
+    model_used: Optional[str] = None
+    prefer_cascade = bool(effective_model and not effective_model.startswith("gemini"))
+    if not prefer_cascade:
+        text, model_used, _err = await run_with_timeout(
+            cognitive_service.generate_raw_text(
+                prompt=prompt,
+                models=_gemini_model_candidates(effective_model),
+                temperature=0.2,
+                preferred_slot=effective_slot,
+            ),
+            timeout_seconds=timeout_s,
+            operation_name="summarize_raw",
+        )
     if not text:
         cascade_res = await run_with_timeout(
-            get_llm_cascade().generate_completion([{"role": "user", "content": prompt}]),
+            _invoke_cascade_safe(
+                get_llm_cascade(),
+                [{"role": "user", "content": prompt}],
+                preferred_model=effective_model,
+                preferred_key_slot=effective_slot,
+            ),
             timeout_seconds=timeout_s,
             operation_name="summarize_cascade",
         )
         if cascade_res.get("status") == "success":
             text = str(cascade_res.get("content") or "")
-            model_used = str(cascade_res.get("provider") or "cascade")
+            model_used = str(cascade_res.get("model_used") or cascade_res.get("provider") or "cascade")
+    if not text and prefer_cascade:
+        text, model_used, _err = await run_with_timeout(
+            cognitive_service.generate_raw_text(
+                prompt=prompt,
+                models=_gemini_model_candidates(effective_model),
+                temperature=0.2,
+                preferred_slot=effective_slot,
+            ),
+            timeout_seconds=timeout_s,
+            operation_name="summarize_raw_fallback",
+        )
     if not text:
         text = f"Souhrn vlákna ({len(req.records)} záznamů): hlavní body byly archivovány v databázové paměti."
         model_used = "deterministic_server_summary"
@@ -572,7 +727,44 @@ async def admin_list_vault_keys(
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
     keys = await list_vault_keys_masked(db)
-    return {"keys": keys, "total": len(keys), "pool_runtime": cognitive_service.key_pool.get_pool_status()}
+    exec_cfg = await get_admin_execution_config(db)
+    return {
+        "keys": keys,
+        "total": len(keys),
+        "pool_runtime": exec_cfg["pool_runtime"],
+        "admin_execution_config": exec_cfg,
+    }
+
+
+@remote_config_router.get("/admin/vault/sequence")
+async def admin_get_vault_sequence(
+    _admin: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    exec_cfg = await get_admin_execution_config(db)
+    return {"status": "success", **exec_cfg}
+
+
+@remote_config_router.put("/admin/vault/sequence")
+async def admin_update_vault_sequence(
+    req: VaultSequenceUpdateRequest,
+    admin: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    try:
+        return await update_vault_sequence_control(
+            action=req.action,
+            slot_name=req.slot_name,
+            mode=req.mode,
+            execution_model=req.execution_model,
+            allow_failover=req.allow_failover,
+            admin_user=admin,
+            db=db,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @remote_config_router.post("/admin/vault/keys")

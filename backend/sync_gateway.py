@@ -94,7 +94,7 @@ class SyncOutboxItem(BaseModel):
 
 class SyncOutboxBatchRequest(BaseModel):
     items: List[SyncOutboxItem] = Field(default_factory=list)
-    client_version: Optional[str] = "4.5"
+    client_version: Optional[str] = "4.5.0"
 
 
 class SyncOutboxBatchResponse(BaseModel):
@@ -117,7 +117,7 @@ class HealthResponse(BaseModel):
     status: str
     database: str
     service: str = "O.M.N.I.S. Core REST Gateway"
-    version: str = "4.5"
+    version: str = "4.5.0"
     database_url_configured: bool
     connection_pool: Dict[str, Any]
     timestamp: int = Field(default_factory=lambda: int(time.time() * 1000))
@@ -133,6 +133,9 @@ async def _insert_receipt_idempotent(
     """
     key = receipt_values["idempotency_key"]
     if is_mock_session(db):
+        from backend.config import is_production_env
+        if is_production_env():
+            raise db_module.DatabaseUnavailableError("Database unavailable in production for sync outbox.")
         if fs_get_doc("sync_outbox_receipts", key) is not None:
             return False
         fs_set_doc("sync_outbox_receipts", key, receipt_values, merge=False)
@@ -193,11 +196,14 @@ async def health_ping(db: AsyncSession = Depends(get_db)):
         logger.warning(f"Chyba při pingu databáze: {e}")
         error_detail = str(e)
 
+    from backend.config import is_production_env
+
     db_status = "CONNECTED" if is_db_connected else ("DISCONNECTED" if error_detail else "STANDBY (MOCK/LOCAL)")
 
     db_url = db_module.DATABASE_URL
+    healthy_in_env = is_db_connected or (not db_url and not is_production_env())
     return HealthResponse(
-        status="HEALTHY" if is_db_connected or not db_url else "DEGRADED",
+        status="HEALTHY" if healthy_in_env else "DEGRADED",
         database=db_status,
         database_url_configured=bool(db_url),
         connection_pool={
@@ -223,89 +229,100 @@ async def sync_outbox_batch(
     Idempotentní příjem Transactional Outbox položek z Android klienta.
     Opakované doručení se stejným idempotency_key je bezpečně deduplikováno.
     """
+    from backend.database import set_pg_rls_context
+
+    await set_pg_rls_context(db, caller.uid, "ADMIN_OPERATOR" if caller.is_admin else "STANDARD_USER")
     synced = 0
     deduplicated = 0
     accepted_keys: List[str] = []
 
-    for item in payload.items:
-        inserted = await _insert_receipt_idempotent(
-            db,
-            {
-                "idempotency_key": item.idempotency_key,
-                "entity_type": item.entity_type,
-                "entity_id": item.entity_id,
-                "session_id": item.session_id,
-                "caller_uid": caller.uid,
-            },
-        )
-        accepted_keys.append(item.idempotency_key)
-        if not inserted:
-            deduplicated += 1
-            continue
+    try:
+        for item in payload.items:
+            inserted = await _insert_receipt_idempotent(
+                db,
+                {
+                    "idempotency_key": item.idempotency_key,
+                    "entity_type": item.entity_type,
+                    "entity_id": item.entity_id,
+                    "session_id": item.session_id,
+                    "caller_uid": caller.uid,
+                },
+            )
+            accepted_keys.append(item.idempotency_key)
+            if not inserted:
+                deduplicated += 1
+                continue
 
-        try:
-            body = json.loads(item.payload_json or "{}")
-            if not isinstance(body, dict):
+            try:
+                body = json.loads(item.payload_json or "{}")
+                if not isinstance(body, dict):
+                    body = {}
+            except Exception:
                 body = {}
-        except Exception:
-            body = {}
 
-        if item.entity_type.strip().lower() == "omnis_message":
-            is_user_caller = caller.auth_method == "jwt"
-            if is_user_caller:
-                existing_res = await db.execute(
-                    select(OmnisSyncMessage).where(OmnisSyncMessage.id == item.entity_id)
-                )
-                existing_msg = existing_res.scalar_one_or_none()
-                if existing_msg is not None and existing_msg.user_name != caller.uid and not caller.is_admin:
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail="Nelze přepsat synchronizovanou zprávu jiného uživatele.",
+            if item.entity_type.strip().lower() == "omnis_message":
+                is_user_caller = caller.auth_method == "jwt"
+                if is_user_caller:
+                    existing_res = await db.execute(
+                        select(OmnisSyncMessage).where(OmnisSyncMessage.id == item.entity_id)
                     )
-            resolved_user_name = (
-                caller.uid
-                if is_user_caller
-                else str(body.get("userName") if "userName" in body else body.get("user_name", caller.uid))
-            )
-            msg = OmnisSyncMessage(
-                id=item.entity_id,
-                idempotency_key=item.idempotency_key,
-                role=str(body.get("role", "user")),
-                content=str(body.get("content", "")),
-                cognitive_process=str(body.get("cognitiveProcess") if "cognitiveProcess" in body else body.get("cognitive_process", "")),
-                follow_up_questions=str(body.get("followUpQuestions") if "followUpQuestions" in body else body.get("follow_up_questions", "")),
-                val_sys=float(body.get("valSys") if "valSys" in body else body.get("val_sys", 0.5)),
-                val_econ=float(body.get("valEcon") if "valEcon" in body else body.get("val_econ", 0.5)),
-                val_psych=float(body.get("valPsych") if "valPsych" in body else body.get("val_psych", 0.5)),
-                val_eco=float(body.get("valEco") if "valEco" in body else body.get("val_eco", 0.5)),
-                val_law=float(body.get("valLaw") if "valLaw" in body else body.get("val_law", 0.5)),
-                val_sec=float(body.get("valSec") if "valSec" in body else body.get("val_sec", 0.5)),
-                val_phys=float(body.get("valPhys") if "valPhys" in body else body.get("val_phys", 0.5)),
-                val_soc=float(body.get("valSoc") if "valSoc" in body else body.get("val_soc", 0.5)),
-                composite_score=float(body.get("compositeScore") if "compositeScore" in body else body.get("composite_score", 0.5)),
-                domain=str(body.get("domain", "SYSTEMS_INTELLIGENCE")),
-                attached_image_path=body.get("attachedImagePath") if "attachedImagePath" in body else body.get("attached_image_path"),
-                timestamp=int(body.get("timestamp", item.created_at)),
-                defense_tier=str(body.get("defenseTier") if "defenseTier" in body else body.get("defense_tier", "APPROVED")),
-                defense_notes=str(body.get("defenseNotes") if "defenseNotes" in body else body.get("defense_notes", "")),
-                q_omnis_index=float(body.get("qOmnisIndex") if "qOmnisIndex" in body else body.get("q_omnis_index", 0.5)),
-                quality_tier=str(body.get("qualityTier") if "qualityTier" in body else body.get("quality_tier", "VERIFIED")),
-                confidence_score=float(body.get("confidenceScore") if "confidenceScore" in body else body.get("confidence_score", 0.5)),
-                reliability_status=str(body.get("reliabilityStatus") if "reliabilityStatus" in body else body.get("reliability_status", "HIGH")),
-                is_glitch_triggered=bool(body.get("isGlitchTriggered") if "isGlitchTriggered" in body else body.get("is_glitch_triggered", False)),
-                topological_diagnostic=str(body.get("topologicalDiagnostic") if "topologicalDiagnostic" in body else body.get("topological_diagnostic", "")),
-                audit_commitment_hash=body.get("auditCommitmentHash") if "auditCommitmentHash" in body else body.get("audit_commitment_hash"),
-                proof_of_necessity=str(body.get("proofOfNecessity") if "proofOfNecessity" in body else body.get("proof_of_necessity", "")),
-                suggested_clarifications=str(body.get("suggestedClarifications") if "suggestedClarifications" in body else body.get("suggested_clarifications", "")),
-                is_synced_to_postgres=True,
-                thread_id=str(body.get("threadId") if "threadId" in body else body.get("thread_id", item.session_id)),
-                thread_title=str(body.get("threadTitle") if "threadTitle" in body else body.get("thread_title", "Hlavní vlákno")),
-                user_name=resolved_user_name,
-            )
-            await db.merge(msg)
-        synced += 1
+                    existing_msg = existing_res.scalar_one_or_none()
+                    if existing_msg is not None and existing_msg.user_name != caller.uid and not caller.is_admin:
+                        raise HTTPException(
+                            status_code=status.HTTP_403_FORBIDDEN,
+                            detail="Nelze přepsat synchronizovanou zprávu jiného uživatele.",
+                        )
+                resolved_user_name = (
+                    caller.uid
+                    if is_user_caller
+                    else str(body.get("userName") if "userName" in body else body.get("user_name", caller.uid))
+                )
+                msg = OmnisSyncMessage(
+                    id=item.entity_id,
+                    idempotency_key=item.idempotency_key,
+                    role=str(body.get("role", "user")),
+                    content=str(body.get("content", "")),
+                    cognitive_process=str(body.get("cognitiveProcess") if "cognitiveProcess" in body else body.get("cognitive_process", "")),
+                    follow_up_questions=str(body.get("followUpQuestions") if "followUpQuestions" in body else body.get("follow_up_questions", "")),
+                    val_sys=float(body.get("valSys") if "valSys" in body else body.get("val_sys", 0.5)),
+                    val_econ=float(body.get("valEcon") if "valEcon" in body else body.get("val_econ", 0.5)),
+                    val_psych=float(body.get("valPsych") if "valPsych" in body else body.get("val_psych", 0.5)),
+                    val_eco=float(body.get("valEco") if "valEco" in body else body.get("val_eco", 0.5)),
+                    val_law=float(body.get("valLaw") if "valLaw" in body else body.get("val_law", 0.5)),
+                    val_sec=float(body.get("valSec") if "valSec" in body else body.get("val_sec", 0.5)),
+                    val_phys=float(body.get("valPhys") if "valPhys" in body else body.get("val_phys", 0.5)),
+                    val_soc=float(body.get("valSoc") if "valSoc" in body else body.get("val_soc", 0.5)),
+                    composite_score=float(body.get("compositeScore") if "compositeScore" in body else body.get("composite_score", 0.5)),
+                    domain=str(body.get("domain", "SYSTEMS_INTELLIGENCE")),
+                    attached_image_path=body.get("attachedImagePath") if "attachedImagePath" in body else body.get("attached_image_path"),
+                    timestamp=int(body.get("timestamp", item.created_at)),
+                    defense_tier=str(body.get("defenseTier") if "defenseTier" in body else body.get("defense_tier", "APPROVED")),
+                    defense_notes=str(body.get("defenseNotes") if "defenseNotes" in body else body.get("defense_notes", "")),
+                    q_omnis_index=float(body.get("qOmnisIndex") if "qOmnisIndex" in body else body.get("q_omnis_index", 0.5)),
+                    quality_tier=str(body.get("qualityTier") if "qualityTier" in body else body.get("quality_tier", "VERIFIED")),
+                    confidence_score=float(body.get("confidenceScore") if "confidenceScore" in body else body.get("confidence_score", 0.5)),
+                    reliability_status=str(body.get("reliabilityStatus") if "reliabilityStatus" in body else body.get("reliability_status", "HIGH")),
+                    is_glitch_triggered=bool(body.get("isGlitchTriggered") if "isGlitchTriggered" in body else body.get("is_glitch_triggered", False)),
+                    topological_diagnostic=str(body.get("topologicalDiagnostic") if "topologicalDiagnostic" in body else body.get("topological_diagnostic", "")),
+                    audit_commitment_hash=body.get("auditCommitmentHash") if "auditCommitmentHash" in body else body.get("audit_commitment_hash"),
+                    proof_of_necessity=str(body.get("proofOfNecessity") if "proofOfNecessity" in body else body.get("proof_of_necessity", "")),
+                    suggested_clarifications=str(body.get("suggestedClarifications") if "suggestedClarifications" in body else body.get("suggested_clarifications", "")),
+                    is_synced_to_postgres=True,
+                    thread_id=str(body.get("threadId") if "threadId" in body else body.get("thread_id", item.session_id)),
+                    thread_title=str(body.get("threadTitle") if "threadTitle" in body else body.get("thread_title", "Hlavní vlákno")),
+                    user_name=resolved_user_name,
+                )
+                await db.merge(msg)
+            synced += 1
 
-    await db.commit()
+        await db.commit()
+    except HTTPException:
+        await db.rollback()
+        raise
+    except Exception as exc:
+        await db.rollback()
+        logger.error("Transakce sync_outbox_batch selhala: %s", exc)
+        raise HTTPException(status_code=500, detail="Dávková outbox synchronizace selhala.") from exc
 
     return SyncOutboxBatchResponse(
         status="SUCCESS",
@@ -330,12 +347,15 @@ async def sync_messages_batch(
     caller: AuthenticatedCaller = Depends(verify_gateway_auth),
 ):
     """Příjem dávky zpráv z mobilního klienta a jejich bezpečné uložení do PostgreSQL."""
+    from backend.database import set_pg_rls_context
+
+    await set_pg_rls_context(db, caller.uid, "ADMIN_OPERATOR" if caller.is_admin else "STANDARD_USER")
     items = payload.messages or payload.records or []
     synced = 0
 
     is_user_caller = caller.auth_method == "jwt"
-    for item in items:
-        try:
+    try:
+        for item in items:
             if is_user_caller:
                 existing_res = await db.execute(
                     select(OmnisSyncMessage).where(OmnisSyncMessage.id == item.id)
@@ -383,12 +403,15 @@ async def sync_messages_batch(
             )
             await db.merge(msg)
             synced += 1
-        except HTTPException:
-            raise
-        except Exception as e:
-            logger.error(f"Chyba při ukládání zprávy {item.id}: {e}")
 
-    await db.commit()
+        await db.commit()
+    except HTTPException:
+        await db.rollback()
+        raise
+    except Exception as e:
+        await db.rollback()
+        logger.error("Transakce sync_messages_batch selhala: %s", e)
+        raise HTTPException(status_code=500, detail="Dávková synchronizace zpráv selhala.") from e
     return SyncResponse(
         status="SUCCESS",
         synced_count=synced,
@@ -410,12 +433,15 @@ async def sync_memory_batch(
     caller: AuthenticatedCaller = Depends(verify_gateway_auth),
 ):
     """Příjem dávky paměťových fragmentů z mobilního klienta a jejich bezpečné uložení do PostgreSQL."""
+    from backend.database import set_pg_rls_context
+
+    await set_pg_rls_context(db, caller.uid, "ADMIN_OPERATOR" if caller.is_admin else "STANDARD_USER")
     items = payload.fragments or []
     synced = 0
 
     is_user_caller = caller.auth_method == "jwt"
-    for item in items:
-        try:
+    try:
+        for item in items:
             if is_user_caller:
                 existing_res = await db.execute(
                     select(OmnisSyncMemory).where(OmnisSyncMemory.id == item.id)
@@ -448,12 +474,15 @@ async def sync_memory_batch(
             )
             await db.merge(mem)
             synced += 1
-        except HTTPException:
-            raise
-        except Exception as e:
-            logger.error(f"Chyba při ukládání paměťového fragmentu {item.id}: {e}")
 
-    await db.commit()
+        await db.commit()
+    except HTTPException:
+        await db.rollback()
+        raise
+    except Exception as e:
+        await db.rollback()
+        logger.error("Transakce sync_memory_batch selhala: %s", e)
+        raise HTTPException(status_code=500, detail="Synchronizace paměťových fragmentů selhala.") from e
     return SyncResponse(
         status="SUCCESS",
         synced_count=synced,
@@ -475,11 +504,14 @@ async def sync_telemetry_batch(
     caller: AuthenticatedCaller = Depends(verify_gateway_auth),
 ):
     """Příjem telemetrických záznamů a systémových logů z mobilního zařízení."""
+    from backend.database import set_pg_rls_context
+
+    await set_pg_rls_context(db, caller.uid, "ADMIN_OPERATOR" if caller.is_admin else "STANDARD_USER")
     items = payload.logs or []
     synced = 0
 
-    for item in items:
-        try:
+    try:
+        for item in items:
             log_entry = OmnisSyncTelemetry(
                 level=item.level,
                 tag=item.tag,
@@ -489,10 +521,12 @@ async def sync_telemetry_batch(
             )
             db.add(log_entry)
             synced += 1
-        except Exception as e:
-            logger.error(f"Chyba při ukládání telemetrie: {e}")
 
-    await db.commit()
+        await db.commit()
+    except Exception as e:
+        await db.rollback()
+        logger.error("Transakce sync_telemetry_batch selhala: %s", e)
+        raise HTTPException(status_code=500, detail="Synchronizace telemetrie selhala.") from e
     return SyncResponse(
         status="SUCCESS",
         synced_count=synced,

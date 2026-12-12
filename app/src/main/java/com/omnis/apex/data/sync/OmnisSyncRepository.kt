@@ -21,7 +21,8 @@ import java.io.IOException
 
 class OmnisSyncRepository(private val context: Context) {
     private val TAG = "OmnisSyncRepository"
-    private val backendUrl = BuildConfig.OMNIS_BACKEND_URL.trimEnd('/')
+    private val backendUrl: String
+        get() = com.example.config.DynamicRuntimeConfigManager.backendBaseUrl()
 
     private val okHttpClient: OkHttpClient by lazy {
         val logging = HttpLoggingInterceptor().apply {
@@ -81,7 +82,7 @@ class OmnisSyncRepository(private val context: Context) {
             }
             val batchPayload = JSONObject().apply {
                 put("items", itemsArray)
-                put("client_version", "4.5")
+                put("client_version", BuildConfig.VERSION_NAME)
             }
 
             val payloadBytes = batchPayload.toString().toByteArray(Charsets.UTF_8)

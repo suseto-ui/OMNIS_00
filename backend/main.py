@@ -10,17 +10,19 @@ import os
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from typing import AsyncGenerator, List
+from typing import AsyncGenerator, Dict, List
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import delete as sql_delete, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 import backend.database as db_module
+from backend.config import OmnisSettings, get_settings, is_production_env
 from backend.database import DatabaseUnavailableError, get_db, init_db, is_mock_session, set_pg_rls_context
 from backend.security.in_memory_store import fs_delete_doc, fs_get_doc, fs_list_collection, fs_set_doc
 from backend.models import Conversation, Message, User
@@ -48,7 +50,6 @@ from backend import (
 )
 from backend.audit_router import akge_router
 from backend.auth_router import get_current_user, router as auth_router, user_router
-from backend.config import OmnisSettings, get_settings
 from backend.remote_config_router import remote_config_router
 from backend.routers import inference_router, omnis_v3_router
 from backend.security.rate_limit_guard import (
@@ -98,6 +99,8 @@ async def list_threads(
 ):
     """Seznam konverzačních vláken přihlášeného uživatele."""
     if is_mock_session(db):
+        if is_production_env():
+            raise DatabaseUnavailableError("Mock session není v produkčním prostředí povolena.")
         docs = fs_list_collection("omnis_sessions", filters={"user_id": str(current_user.id)})
         docs.sort(key=lambda d: str(d.get("updated_at") or ""), reverse=True)
         return [_fs_thread_to_response(d) for d in docs]
@@ -149,6 +152,8 @@ async def create_thread(
     conv_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc)
     if is_mock_session(db):
+        if is_production_env():
+            raise DatabaseUnavailableError("Mock session není v produkčním prostředí povolena.")
         fs_set_doc(
             "omnis_sessions",
             conv_id,
@@ -173,6 +178,7 @@ async def create_thread(
             updated_at=now,
         )
 
+    await set_pg_rls_context(db, str(current_user.id), current_user.role)
     conv = Conversation(
         id=conv_id,
         user_id=current_user.id,
@@ -182,7 +188,11 @@ async def create_thread(
         updated_at=now,
     )
     db.add(conv)
-    await db.commit()
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
     return ThreadDetailResponse(
         id=conv_id,
         title=req.title,
@@ -201,6 +211,8 @@ async def get_thread(
 ):
     """Detail konkrétního vlákna včetně historie zpráv."""
     if is_mock_session(db):
+        if is_production_env():
+            raise DatabaseUnavailableError("Mock session není v produkčním prostředí povolena.")
         doc = fs_get_doc("omnis_sessions", thread_id)
         if not doc:
             raise HTTPException(status_code=404, detail=f"Vlákno {thread_id} nebylo nalezeno.")
@@ -251,6 +263,8 @@ async def update_thread(
 ):
     """Aktualizace názvu nebo domény vlákna."""
     if is_mock_session(db):
+        if is_production_env():
+            raise DatabaseUnavailableError("Mock session není v produkčním prostředí povolena.")
         doc = fs_get_doc("omnis_sessions", thread_id)
         if not doc:
             raise HTTPException(status_code=404, detail=f"Vlákno {thread_id} nebylo nalezeno.")
@@ -284,7 +298,11 @@ async def update_thread(
     conv.updated_at = datetime.now(timezone.utc)
 
     db.add(conv)
-    await db.commit()
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
 
     return ThreadDetailResponse(
         id=str(conv.id),
@@ -315,6 +333,8 @@ async def delete_thread(
 ):
     """Smazání vlákna a všech přidružených zpráv."""
     if is_mock_session(db):
+        if is_production_env():
+            raise DatabaseUnavailableError("Mock session není v produkčním prostředí povolena.")
         doc = fs_get_doc("omnis_sessions", thread_id)
         if not doc:
             raise HTTPException(status_code=404, detail=f"Vlákno {thread_id} nebylo nalezeno.")
@@ -334,7 +354,11 @@ async def delete_thread(
 
     await db.execute(sql_delete(Message).where(Message.conversation_id == thread_id))
     await db.delete(conv)
-    await db.commit()
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
 
     return {"status": "success", "message": f"Vlákno {thread_id} bylo úspěšně smazáno.", "thread_id": thread_id}
 
@@ -430,6 +454,28 @@ app.add_middleware(
 )
 
 
+_HEALTH_EXEMPT_PATHS = {"/livez", "/readyz", "/health", "/healthz", "/api/health", "/api/health-check"}
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1", "testclient"}
+_NO_STORE_PREFIXES = ("/api/auth/", "/api/admin/", "/api/v1/admin/", "/api/user/")
+
+
+@app.middleware("http")
+async def enforce_https_in_production(request: Request, call_next):
+    """Rejects plain HTTP traffic in production (exempting internal health probes & loopback)."""
+    if is_production_env() and request.url.path not in _HEALTH_EXEMPT_PATHS:
+        client_host = (request.client.host if request.client else "").strip().lower()
+        host_header = (request.headers.get("host") or "").split(":")[0].strip().lower()
+        if client_host not in _LOOPBACK_HOSTS and host_header not in _LOOPBACK_HOSTS:
+            proto_raw = request.headers.get("x-forwarded-proto") or request.url.scheme or ""
+            scheme = proto_raw.split(",")[0].strip().lower()
+            if scheme != "https":
+                return JSONResponse(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    content={"status": "error", "detail": "HTTPS is required in production."},
+                )
+    return await call_next(request)
+
+
 @app.middleware("http")
 async def add_owasp_security_headers(request: Request, call_next):
     """Enforces strict OWASP security headers across all API responses."""
@@ -440,6 +486,12 @@ async def add_owasp_security_headers(request: Request, call_next):
     response.headers["X-XSS-Protection"] = "1; mode=block"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=()"
+    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+    if request.url.path.startswith(_NO_STORE_PREFIXES):
+        response.headers["Cache-Control"] = "no-store, max-age=0"
+        response.headers["Pragma"] = "no-cache"
     return response
 
 
@@ -581,16 +633,38 @@ async def get_topology_metrics(
         return {"status": "error", "detail": "Výpočet topologických metrik selhal."}
 
 
+class CascadeRiskRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    domains_status: Dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("domains_status")
+    @classmethod
+    def _validate_domains_status(cls, raw: Dict[str, str]) -> Dict[str, str]:
+        if len(raw) > 16:
+            raise ValueError("Maximálně 16 domén je povoleno.")
+        allowed_statuses = {"STABLE", "HEALTHY", "OK", "DEGRADED", "STRESSED", "FAILED"}
+        cleaned: Dict[str, str] = {}
+        for k, v in raw.items():
+            key = str(k).strip().upper()
+            val = str(v).strip().upper()
+            if not key or len(key) > 32 or not key.replace("_", "").isalnum():
+                raise ValueError(f"Neplatný identifikátor domény: {k}")
+            if val not in allowed_statuses:
+                raise ValueError(f"Nepovolený stav domény '{k}': {v}")
+            cleaned[key] = val
+        return cleaned
+
+
 @topology_router.post("/cascade-risk")
 async def evaluate_cascade_risk(
-    payload: dict,
+    payload: CascadeRiskRequest,
     _current_user: User = Depends(get_current_user),
 ):
     """Vyhodnotí perkolační kaskádové riziko napříč doménami."""
     try:
         from backend.percolation import eval_cascade_risk
 
-        cascade_status = eval_cascade_risk(payload.get("domains_status", {}))
+        cascade_status = eval_cascade_risk(payload.domains_status)
         return {"status": "success", "cascade_status": cascade_status}
     except Exception as exc:
         logger.warning("Cascade risk evaluation error: %s", exc)
@@ -625,9 +699,16 @@ async def run_unified_llm_cascade(
     db: AsyncSession = Depends(get_db),
 ):
     """[FIX-04] Jednotná LLM brána se striktní Pydantic v2 validací, whitelistováním modelů, rate limitem, kvótou a timeoutem."""
+    import inspect
     from backend.app.llm_cascade import get_llm_cascade
+    from backend.vault_config_service import resolve_execution_preferences
 
-    validated_model = await validate_model_against_registry(req.model, str(current_user.role or "STANDARD_USER"), db)
+    effective_model, effective_slot = await resolve_execution_preferences(
+        user=current_user,
+        requested_model=req.model,
+        requested_key_slot=req.key_slot,
+        db=db,
+    )
     messages = req.to_messages()
     est_in = estimate_messages_tokens(messages)
     ticket = await rate_limiter.check_and_reserve(
@@ -640,8 +721,16 @@ async def run_unified_llm_cascade(
     response.headers["X-RateLimit-Remaining"] = str(ticket.remaining)
 
     cascade = get_llm_cascade()
+    gen_fn = cascade.generate_completion
+    gen_params = inspect.signature(gen_fn).parameters
+    gen_kwargs = {"override_mode": req.mode}
+    if "preferred_model" in gen_params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in gen_params.values()):
+        gen_kwargs["preferred_model"] = effective_model
+    if "preferred_key_slot" in gen_params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in gen_params.values()):
+        gen_kwargs["preferred_key_slot"] = effective_slot
+
     result = await run_with_timeout(
-        cascade.generate_completion(messages, override_mode=req.mode),
+        gen_fn(messages, **gen_kwargs),
         timeout_seconds=get_inference_timeout_seconds(),
         operation_name="llm_cascade",
     )
@@ -650,7 +739,7 @@ async def run_unified_llm_cascade(
         user=current_user,
         db=db,
         endpoint="/api/v1/inference/cascade",
-        model_used=validated_model or str((result or {}).get("provider") or req.mode or "cascade"),
+        model_used=effective_model or str((result or {}).get("model_used") or (result or {}).get("provider") or req.mode or "cascade"),
         prompt_tokens=est_in,
         completion_tokens=estimate_tokens(completion_text),
     )

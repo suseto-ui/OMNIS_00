@@ -78,8 +78,8 @@ class ProviderCircuitBreaker:
     """Deterministický Circuit Breaker pro externí i lokální LLM poskytovatele."""
 
     name: str
-    failure_threshold: int = 3
-    recovery_timeout_seconds: float = 60.0
+    failure_threshold: int = 2
+    recovery_timeout_seconds: float = 15.0
     clock: Callable[[], float] = time.monotonic
 
     state: CircuitState = CircuitState.CLOSED
@@ -229,6 +229,28 @@ def load_gemma4_agent_config(config_path: Optional[Path] = None) -> Dict[str, An
     return defaults
 
 
+def _mask_key_preview(raw_key: str) -> str:
+    cleaned = (raw_key or "").strip()
+    if len(cleaned) > 10:
+        return f"{cleaned[:6]}...{cleaned[-4:]}"
+    return "***" if cleaned else ""
+
+
+def _resolve_provider_for_model(model_id: Optional[str]) -> Optional[str]:
+    cleaned = (model_id or "").strip().lower()
+    if not cleaned:
+        return None
+    if cleaned.startswith("gemma4"):
+        return "gemma4_local"
+    if cleaned.startswith("llama"):
+        return "groq"
+    if cleaned.startswith("openrouter/"):
+        return "openrouter"
+    if cleaned.startswith("gemini"):
+        return "gemini"
+    return None
+
+
 class LLMCascadeRouter:
     def __init__(self, agent_config_path: Optional[Path] = None):
         settings = OmnisSettings()
@@ -236,8 +258,14 @@ class LLMCascadeRouter:
         self.gemma_base_url = os.getenv("GEMMA4_API_BASE_URL", settings.GEMMA4_API_BASE_URL)
         self.gemma_model = os.getenv("GEMMA4_MODEL_NAME", settings.GEMMA4_MODEL_NAME)
         self.groq_key = os.getenv("GROQ_API_KEY", "")
-        self.gemini_key = os.getenv("GEMINI_API_KEY", "")
+        self.gemini_entries: List[Dict[str, str]] = self._discover_env_gemini_entries()
+        self.gemini_key = self.gemini_entries[0]["raw_key"] if self.gemini_entries else os.getenv("GEMINI_API_KEY", "")
         self.gemini_model = os.getenv("GEMINI_MODEL", settings.GEMINI_MODEL)
+        self.execution_model = self.gemini_model
+        self.key_rotation_mode: str = "AUTO"
+        self.pinned_key_slot: Optional[str] = None
+        self.active_key_slot: Optional[str] = self.gemini_entries[0]["slot_name"] if self.gemini_entries else None
+        self.allow_failover_on_manual: bool = True
         self.openrouter_key = os.getenv("OPENROUTER_API_KEY", "")
         self.mode = os.getenv("LLM_PROVIDER_MODE", settings.LLM_PROVIDER_MODE).lower()
         self.breakers: Dict[str, ProviderCircuitBreaker] = {
@@ -248,10 +276,65 @@ class LLMCascadeRouter:
         }
         self._last_http_failures: Dict[str, Dict[str, Any]] = {}
 
+    def _discover_env_gemini_entries(self) -> List[Dict[str, str]]:
+        candidates = [
+            ("GEMINI_PRIMARY", ["GEMINI_API_KEY", "GEMINI_API_KEY1", "GEMINI_API_KEY_1"]),
+            ("GEMINI_BACKUP_2", ["GEMINI_API_KEY2", "GEMINI_API_KEY_2"]),
+            ("GEMINI_BACKUP_3", ["GEMINI_API_KEY3", "GEMINI_API_KEY_3"]),
+        ]
+        entries: List[Dict[str, str]] = []
+        seen = set()
+        for slot_name, env_names in candidates:
+            for env_name in env_names:
+                val = os.getenv(env_name, "").strip()
+                if val and val not in seen:
+                    seen.add(val)
+                    entries.append({
+                        "slot_name": slot_name,
+                        "raw_key": val,
+                        "masked": _mask_key_preview(val),
+                    })
+                    break
+        return entries
+
+    def _normalize_gemini_entries(self, raw_entries: Any) -> List[Dict[str, str]]:
+        normalized: List[Dict[str, str]] = []
+        seen = set()
+        for idx, item in enumerate(raw_entries or []):
+            if isinstance(item, dict):
+                slot_name = str(item.get("slot_name") or item.get("name") or f"GEMINI_SLOT_{idx + 1}").strip().upper()
+                raw_key = str(item.get("raw_key") or "").strip()
+            elif isinstance(item, (list, tuple)) and len(item) >= 2:
+                slot_name = str(item[0] or f"GEMINI_SLOT_{idx + 1}").strip().upper()
+                raw_key = str(item[1] or "").strip()
+            else:
+                continue
+            if not raw_key or raw_key in seen:
+                continue
+            seen.add(raw_key)
+            normalized.append({
+                "slot_name": slot_name,
+                "raw_key": raw_key,
+                "masked": _mask_key_preview(raw_key),
+            })
+        return normalized
+
     def reload_from_vault(self, vault_config: Dict[str, Any]) -> None:
-        """Za běhu aktualizuje API klíče, endpointy a režim směrování z šifrovaného trezoru."""
-        if "gemini_key" in vault_config:
+        """Za běhu aktualizuje API klíče (vč. 3-klíčové sekvence Gemini), endpointy a režim směrování."""
+        if "gemini_entries" in vault_config:
+            self.gemini_entries = self._normalize_gemini_entries(vault_config.get("gemini_entries"))
+            self.gemini_key = self.gemini_entries[0]["raw_key"] if self.gemini_entries else ""
+        elif "gemini_key" in vault_config:
             self.gemini_key = str(vault_config["gemini_key"] or "").strip()
+            if self.gemini_key:
+                self.gemini_entries = [{
+                    "slot_name": str(vault_config.get("active_key_slot") or "GEMINI_PRIMARY"),
+                    "raw_key": self.gemini_key,
+                    "masked": _mask_key_preview(self.gemini_key),
+                }]
+            else:
+                self.gemini_entries = []
+
         if "groq_key" in vault_config:
             self.groq_key = str(vault_config["groq_key"] or "").strip()
         if "openrouter_key" in vault_config:
@@ -262,13 +345,89 @@ class LLMCascadeRouter:
             self.gemma_model = str(vault_config["gemma_model"]).strip()
         if vault_config.get("gemini_model"):
             self.gemini_model = str(vault_config["gemini_model"]).strip()
+        if vault_config.get("execution_model"):
+            self.execution_model = str(vault_config["execution_model"]).strip()
         if vault_config.get("mode"):
             self.mode = str(vault_config["mode"]).strip().lower()
+        if "key_rotation_mode" in vault_config and vault_config["key_rotation_mode"]:
+            mode_up = str(vault_config["key_rotation_mode"]).strip().upper()
+            if mode_up in ("AUTO", "MANUAL"):
+                self.key_rotation_mode = mode_up
+        if "pinned_key_slot" in vault_config:
+            pinned = vault_config.get("pinned_key_slot")
+            self.pinned_key_slot = str(pinned).strip().upper() if pinned else None
+        if "active_key_slot" in vault_config:
+            active_slot = vault_config.get("active_key_slot")
+            self.active_key_slot = str(active_slot).strip().upper() if active_slot else (
+                self.gemini_entries[0]["slot_name"] if self.gemini_entries else None
+            )
+        elif self.gemini_entries and not self.active_key_slot:
+            self.active_key_slot = self.gemini_entries[0]["slot_name"]
+        if "allow_failover_on_manual" in vault_config and vault_config["allow_failover_on_manual"] is not None:
+            self.allow_failover_on_manual = bool(vault_config["allow_failover_on_manual"])
+
         for b in self.breakers.values():
             if vault_config.get("reset_breakers"):
                 b.record_success()
-        logger.info("LLMCascadeRouter reloaded from vault (mode=%s, has_gemini=%s, has_groq=%s, has_openrouter=%s)",
-                    self.mode, bool(self.gemini_key), bool(self.groq_key), bool(self.openrouter_key))
+        logger.info(
+            "LLMCascadeRouter reloaded from vault (mode=%s, key_seq=%s, gemini_slots=%d, has_groq=%s, has_openrouter=%s)",
+            self.mode,
+            self.key_rotation_mode,
+            len(self.gemini_entries),
+            bool(self.groq_key),
+            bool(self.openrouter_key),
+        )
+
+    def _ordered_gemini_candidates(self, preferred_key_slot: Optional[str] = None) -> List[Dict[str, str]]:
+        entries = list(self.gemini_entries)
+        if not entries and self.gemini_key:
+            entries = [{
+                "slot_name": self.active_key_slot or "GEMINI_PRIMARY",
+                "raw_key": self.gemini_key,
+                "masked": _mask_key_preview(self.gemini_key),
+            }]
+        if not entries:
+            return []
+
+        target_slot = (
+            preferred_key_slot.strip().upper()
+            if preferred_key_slot
+            else (
+                self.pinned_key_slot.strip().upper()
+                if (self.key_rotation_mode == "MANUAL" and self.pinned_key_slot)
+                else (self.active_key_slot.strip().upper() if self.active_key_slot else None)
+            )
+        )
+        start_idx = 0
+        if target_slot:
+            for idx, item in enumerate(entries):
+                if item["slot_name"].upper() == target_slot:
+                    start_idx = idx
+                    break
+
+        if self.key_rotation_mode == "MANUAL" and not self.allow_failover_on_manual and (preferred_key_slot or self.pinned_key_slot):
+            return [entries[start_idx]]
+
+        total = len(entries)
+        return [entries[(start_idx + offset) % total] for offset in range(total)]
+
+    def _sync_key_pool_slot(self, slot_name: str, success: bool, error_detail: Optional[str] = None) -> None:
+        try:
+            from backend.gemini_service import key_pool
+
+            idx = key_pool.find_entry_index(slot_name)
+            if idx is None:
+                return
+            entry = key_pool.entries[idx]
+            if success:
+                key_pool.mark_success(entry)
+                self.active_key_slot = entry.name
+            else:
+                next_entry = key_pool.mark_exhausted(entry, error_detail or "Cascade HTTP failure")
+                if next_entry is not None:
+                    self.active_key_slot = next_entry.name
+        except Exception:
+            pass
 
     def _record_http_failure_meta(self, provider: str, status_code: int, retry_after_header: Optional[str]) -> None:
         retry_after = parse_retry_after_seconds(retry_after_header) if status_code == 429 else None
@@ -283,6 +442,12 @@ class LLMCascadeRouter:
         max_cooldown = max((s["cooldown_remaining_seconds"] for s in snapshots.values()), default=0.0)
         return {
             "mode": self.mode,
+            "execution_model": self.execution_model,
+            "key_rotation_mode": self.key_rotation_mode,
+            "pinned_key_slot": self.pinned_key_slot,
+            "active_key_slot": self.active_key_slot,
+            "allow_failover_on_manual": self.allow_failover_on_manual,
+            "gemini_pool_size": len(self.gemini_entries) or (1 if self.gemini_key else 0),
             "degraded_mode": len(tripped) > 0,
             "tripped_providers": tripped,
             "max_cooldown_remaining_seconds": max_cooldown,
@@ -343,11 +508,15 @@ class LLMCascadeRouter:
         reraise=False,
     )
     async def _call_gemini_rest(
-        self, api_key: str, messages: List[Dict[str, str]], timeout: float = 15.0
+        self,
+        api_key: str,
+        messages: List[Dict[str, str]],
+        timeout: float = 15.0,
+        model_override: Optional[str] = None,
     ) -> Optional[str]:
         if not api_key or httpx is None:
             return None
-        model = self.gemini_model or os.getenv("GEMINI_MODEL", OmnisSettings().GEMINI_MODEL)
+        model = model_override or self.gemini_model or os.getenv("GEMINI_MODEL", OmnisSettings().GEMINI_MODEL)
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
 
@@ -371,135 +540,209 @@ class LLMCascadeRouter:
                     if parts:
                         return parts[0].get("text", "")
             self._record_http_failure_meta("gemini", resp.status_code, resp.headers.get("Retry-After"))
-            logger.warning("Gemini REST API returned status %s", resp.status_code)
+            logger.warning("Gemini REST API (%s) returned status %s", model, resp.status_code)
         return None
 
     async def generate_completion(
-        self, messages: List[Dict[str, str]], override_mode: Optional[str] = None
+        self,
+        messages: List[Dict[str, str]],
+        override_mode: Optional[str] = None,
+        preferred_model: Optional[str] = None,
+        preferred_key_slot: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
-        Spustí kaskádové volání LLM poskytovatelů s Circuit Breakerem a automatickým failoverem.
+        Spustí kaskádové volání LLM poskytovatelů s Circuit Breakerem,
+        výběrem přesného modelu a automatickou/manuální 3-klíčovou sekvencí Gemini.
         """
         active_mode = (override_mode or self.mode).lower()
+        target_model = (preferred_model or "").strip() or None
+        preferred_provider = _resolve_provider_for_model(target_model)
+
+        if preferred_key_slot and (override_mode is None or active_mode in ("gemma4_local", "all")):
+            if not preferred_provider:
+                preferred_provider = "gemini"
+
+        default_order = ["gemma4_local", "groq", "gemini", "openrouter"]
+        if active_mode in ("gemma4_local", "all") or not active_mode:
+            tier_order = list(default_order)
+            if preferred_provider in tier_order:
+                tier_order.remove(preferred_provider)
+                tier_order.insert(0, preferred_provider)
+        elif active_mode in default_order:
+            tier_order = [active_mode]
+        else:
+            tier_order = list(default_order)
+
         tiers_tried: List[str] = []
         skipped_open_breakers: List[str] = []
 
-        # Tier 1: Local Ollama / Gemma 4 (řízeno přes tools/gemma4/agent.yaml)
-        if active_mode in ("gemma4_local", "all") or not active_mode:
-            breaker = self.breakers["gemma4_local"]
-            if breaker.allow_request():
-                tiers_tried.append("Tier 1 (Local Ollama / Gemma 4)")
-                try:
-                    local_max_tokens = min(2048, int(self.gemma_config.get("context_window", 8192)) // 4)
-                    res = await self._call_openai_compatible(
-                        self.gemma_base_url,
-                        "",
-                        self.gemma_model,
-                        messages,
-                        timeout=10.0,
-                        temperature=float(self.gemma_config.get("temperature", 0.1)),
-                        max_tokens=local_max_tokens,
-                        provider_key="gemma4_local",
-                    )
-                    if res:
-                        breaker.record_success()
-                        return {
-                            "status": "success",
-                            "provider": "Tier 1: Local Gemma 4",
-                            "agent_config": self.gemma_config,
-                            "content": res,
-                        }
-                    meta = self._last_http_failures.pop("gemma4_local", {})
-                    breaker.record_failure(
-                        "Empty or non-200 response from Local Gemma 4",
-                        status_code=meta.get("status_code"),
-                        retry_after_seconds=meta.get("retry_after_seconds"),
-                    )
-                except Exception as exc:
-                    breaker.record_failure(str(exc))
-                    logger.info("Tier 1 local inference failed: %s", exc)
-            else:
-                skipped_open_breakers.append("gemma4_local")
+        for tier in tier_order:
+            if tier == "gemma4_local":
+                breaker = self.breakers["gemma4_local"]
+                if breaker.allow_request():
+                    tiers_tried.append("Tier 1 (Local Ollama / Gemma 4)")
+                    gemma_model = target_model if preferred_provider == "gemma4_local" else self.gemma_model
+                    try:
+                        local_max_tokens = min(2048, int(self.gemma_config.get("context_window", 8192)) // 4)
+                        res = await self._call_openai_compatible(
+                            self.gemma_base_url,
+                            "",
+                            gemma_model,
+                            messages,
+                            timeout=10.0,
+                            temperature=float(self.gemma_config.get("temperature", 0.1)),
+                            max_tokens=local_max_tokens,
+                            provider_key="gemma4_local",
+                        )
+                        if res:
+                            breaker.record_success()
+                            return {
+                                "status": "success",
+                                "provider": "Tier 1: Local Gemma 4",
+                                "model_used": gemma_model,
+                                "key_slot_used": "LOCAL_EDGE",
+                                "agent_config": self.gemma_config,
+                                "content": res,
+                            }
+                        meta = self._last_http_failures.pop("gemma4_local", {})
+                        breaker.record_failure(
+                            "Empty or non-200 response from Local Gemma 4",
+                            status_code=meta.get("status_code"),
+                            retry_after_seconds=meta.get("retry_after_seconds"),
+                        )
+                    except Exception as exc:
+                        breaker.record_failure(str(exc))
+                        logger.info("Tier 1 local inference failed: %s", exc)
+                else:
+                    skipped_open_breakers.append("gemma4_local")
 
-        # Tier 2: GroqCloud API
-        if self.groq_key and active_mode in ("gemma4_local", "groq", "all"):
-            breaker = self.breakers["groq"]
-            if breaker.allow_request():
-                tiers_tried.append("Tier 2 (GroqCloud)")
-                try:
-                    res = await self._call_openai_compatible(
-                        "https://api.groq.com/openai/v1",
-                        self.groq_key,
-                        "llama-3.3-70b-versatile",
-                        messages,
-                        timeout=12.0,
-                        provider_key="groq",
-                    )
-                    if res:
-                        breaker.record_success()
-                        return {"status": "success", "provider": "Tier 2: GroqCloud", "content": res}
-                    meta = self._last_http_failures.pop("groq", {})
-                    breaker.record_failure(
-                        "Empty or non-200 response from GroqCloud",
-                        status_code=meta.get("status_code"),
-                        retry_after_seconds=meta.get("retry_after_seconds"),
-                    )
-                except Exception as exc:
-                    breaker.record_failure(str(exc))
-                    logger.info("Tier 2 GroqCloud failed: %s", exc)
-            else:
-                skipped_open_breakers.append("groq")
+            elif tier == "groq":
+                if not self.groq_key:
+                    continue
+                breaker = self.breakers["groq"]
+                if breaker.allow_request():
+                    tiers_tried.append("Tier 2 (GroqCloud)")
+                    groq_model = target_model if preferred_provider == "groq" else "llama-3.3-70b-versatile"
+                    try:
+                        res = await self._call_openai_compatible(
+                            "https://api.groq.com/openai/v1",
+                            self.groq_key,
+                            groq_model,
+                            messages,
+                            timeout=12.0,
+                            provider_key="groq",
+                        )
+                        if res:
+                            breaker.record_success()
+                            return {
+                                "status": "success",
+                                "provider": "Tier 2: GroqCloud",
+                                "model_used": groq_model,
+                                "key_slot_used": "GROQ_PRIMARY",
+                                "content": res,
+                            }
+                        meta = self._last_http_failures.pop("groq", {})
+                        breaker.record_failure(
+                            "Empty or non-200 response from GroqCloud",
+                            status_code=meta.get("status_code"),
+                            retry_after_seconds=meta.get("retry_after_seconds"),
+                        )
+                    except Exception as exc:
+                        breaker.record_failure(str(exc))
+                        logger.info("Tier 2 GroqCloud failed: %s", exc)
+                else:
+                    skipped_open_breakers.append("groq")
 
-        # Tier 3: Google Gemini API Free Tier
-        if self.gemini_key and active_mode in ("gemma4_local", "gemini", "all"):
-            breaker = self.breakers["gemini"]
-            if breaker.allow_request():
-                tiers_tried.append("Tier 3 (Google Gemini Free Tier)")
-                try:
-                    res = await self._call_gemini_rest(self.gemini_key, messages, timeout=12.0)
-                    if res:
-                        breaker.record_success()
-                        return {"status": "success", "provider": "Tier 3: Google Gemini", "content": res}
-                    meta = self._last_http_failures.pop("gemini", {})
-                    breaker.record_failure(
-                        "Empty or non-200 response from Gemini REST",
-                        status_code=meta.get("status_code"),
-                        retry_after_seconds=meta.get("retry_after_seconds"),
+            elif tier == "gemini":
+                candidates = self._ordered_gemini_candidates(preferred_key_slot=preferred_key_slot)
+                if not candidates:
+                    continue
+                breaker = self.breakers["gemini"]
+                if breaker.allow_request():
+                    tiers_tried.append("Tier 3 (Google Gemini Free Tier)")
+                    gemini_model = target_model if preferred_provider == "gemini" else (
+                        self.gemini_model or os.getenv("GEMINI_MODEL", OmnisSettings().GEMINI_MODEL)
                     )
-                except Exception as exc:
-                    breaker.record_failure(str(exc))
-                    logger.info("Tier 3 Gemini failed: %s", exc)
-            else:
-                skipped_open_breakers.append("gemini")
+                    last_meta: Dict[str, Any] = {}
+                    last_exc: Optional[str] = None
+                    for cand in candidates:
+                        slot_name = cand["slot_name"]
+                        raw_key = cand["raw_key"]
+                        try:
+                            res = await self._call_gemini_rest(
+                                raw_key,
+                                messages,
+                                timeout=12.0,
+                                model_override=gemini_model,
+                            )
+                            if res:
+                                self.active_key_slot = slot_name
+                                self.gemini_key = raw_key
+                                self._sync_key_pool_slot(slot_name, success=True)
+                                breaker.record_success()
+                                return {
+                                    "status": "success",
+                                    "provider": "Tier 3: Google Gemini",
+                                    "model_used": gemini_model,
+                                    "key_slot_used": slot_name,
+                                    "key_masked": cand.get("masked", _mask_key_preview(raw_key)),
+                                    "content": res,
+                                }
+                            meta = self._last_http_failures.pop("gemini", {})
+                            last_meta = meta
+                            status_code = meta.get("status_code")
+                            err_desc = f"HTTP {status_code or 'empty'} on slot {slot_name}"
+                            self._sync_key_pool_slot(slot_name, success=False, error_detail=err_desc)
+                            logger.warning("Gemini slot %s failed (%s); trying next slot in 3-key sequence.", slot_name, err_desc)
+                        except Exception as exc:
+                            last_exc = str(exc)
+                            self._sync_key_pool_slot(slot_name, success=False, error_detail=last_exc)
+                            logger.info("Tier 3 Gemini slot %s exception: %s", slot_name, exc)
 
-        # Tier 4: OpenRouter Free Router
-        if self.openrouter_key and active_mode in ("gemma4_local", "openrouter", "all"):
-            breaker = self.breakers["openrouter"]
-            if breaker.allow_request():
-                tiers_tried.append("Tier 4 (OpenRouter Free)")
-                try:
-                    res = await self._call_openai_compatible(
-                        "https://openrouter.ai/api/v1",
-                        self.openrouter_key,
-                        "openrouter/free",
-                        messages,
-                        timeout=15.0,
-                        provider_key="openrouter",
-                    )
-                    if res:
-                        breaker.record_success()
-                        return {"status": "success", "provider": "Tier 4: OpenRouter Free", "content": res}
-                    meta = self._last_http_failures.pop("openrouter", {})
                     breaker.record_failure(
-                        "Empty or non-200 response from OpenRouter",
-                        status_code=meta.get("status_code"),
-                        retry_after_seconds=meta.get("retry_after_seconds"),
+                        last_exc or f"All {len(candidates)} Gemini key slots failed",
+                        status_code=last_meta.get("status_code"),
+                        retry_after_seconds=last_meta.get("retry_after_seconds"),
                     )
-                except Exception as exc:
-                    breaker.record_failure(str(exc))
-                    logger.info("Tier 4 OpenRouter failed: %s", exc)
-            else:
-                skipped_open_breakers.append("openrouter")
+                else:
+                    skipped_open_breakers.append("gemini")
+
+            elif tier == "openrouter":
+                if not self.openrouter_key:
+                    continue
+                breaker = self.breakers["openrouter"]
+                if breaker.allow_request():
+                    tiers_tried.append("Tier 4 (OpenRouter Free)")
+                    or_model = target_model if preferred_provider == "openrouter" else "openrouter/free"
+                    try:
+                        res = await self._call_openai_compatible(
+                            "https://openrouter.ai/api/v1",
+                            self.openrouter_key,
+                            or_model,
+                            messages,
+                            timeout=15.0,
+                            provider_key="openrouter",
+                        )
+                        if res:
+                            breaker.record_success()
+                            return {
+                                "status": "success",
+                                "provider": "Tier 4: OpenRouter Free",
+                                "model_used": or_model,
+                                "key_slot_used": "OPENROUTER_PRIMARY",
+                                "content": res,
+                            }
+                        meta = self._last_http_failures.pop("openrouter", {})
+                        breaker.record_failure(
+                            "Empty or non-200 response from OpenRouter",
+                            status_code=meta.get("status_code"),
+                            retry_after_seconds=meta.get("retry_after_seconds"),
+                        )
+                    except Exception as exc:
+                        breaker.record_failure(str(exc))
+                        logger.info("Tier 4 OpenRouter failed: %s", exc)
+                else:
+                    skipped_open_breakers.append("openrouter")
 
         breaker_status = self.get_breaker_status()
         return {

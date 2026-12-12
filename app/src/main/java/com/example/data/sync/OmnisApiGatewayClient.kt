@@ -28,7 +28,7 @@ object OmnisApiGatewayClient {
 
     private const val TAG = "OmnisApiGatewayClient"
     val GATEWAY_BASE_URL: String
-        get() = com.example.BuildConfig.OMNIS_BACKEND_URL.trimEnd('/')
+        get() = DynamicRuntimeConfigManager.backendBaseUrl()
     private const val BATCH_SIZE = 100
 
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
@@ -113,7 +113,7 @@ object OmnisApiGatewayClient {
         try {
             val shapeReqBuilder = Request.Builder()
                 .url("$GATEWAY_BASE_URL/v1/shape?table=messages&offset=-1")
-                .header("User-Agent", "OMNIS-by-Suseto-Android/4.5")
+                .header("User-Agent", "OMNIS-by-Suseto-Android/${com.example.BuildConfig.VERSION_NAME}")
                 .get()
             resolveBearerToken()?.let { shapeReqBuilder.header("Authorization", "Bearer $it") }
 
@@ -197,13 +197,13 @@ object OmnisApiGatewayClient {
 
                 val rootPayload = JSONObject().apply {
                     put("items", itemsArray)
-                    put("client_version", "4.5")
+                    put("client_version", com.example.BuildConfig.VERSION_NAME)
                 }
 
                 val body = rootPayload.toString().toRequestBody("application/json".toMediaType())
                 val reqBuilder = Request.Builder()
                     .url("$GATEWAY_BASE_URL/api/v1/sync/batch")
-                    .header("User-Agent", "OMNIS-by-Suseto-Android/4.5")
+                    .header("User-Agent", "OMNIS-by-Suseto-Android/${com.example.BuildConfig.VERSION_NAME}")
                     .header("Authorization", "Bearer $bearer")
                     .post(body)
 
@@ -316,13 +316,13 @@ object OmnisApiGatewayClient {
 
                 val payload = JSONObject().apply {
                     put("messages", jsonArray)
-                    put("client_version", "4.5")
+                    put("client_version", com.example.BuildConfig.VERSION_NAME)
                 }
 
                 val body = payload.toString().toRequestBody("application/json".toMediaType())
                 val reqBuilder = Request.Builder()
                     .url(syncMessagesUrl)
-                    .header("User-Agent", "OMNIS-by-Suseto-Android/4.5")
+                    .header("User-Agent", "OMNIS-by-Suseto-Android/${com.example.BuildConfig.VERSION_NAME}")
                     .header("Authorization", "Bearer $token")
                     .post(body)
 
