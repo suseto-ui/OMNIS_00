@@ -124,17 +124,21 @@ fun GoalTrackerView(
             }
 
             IconButton(
-                onClick = { 
+                onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    showCreateDialog = true 
-                },
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(OmnisCyan.copy(alpha = 0.15f))
-                    .border(1.dp, OmnisCyan.copy(alpha = 0.4f), CircleShape)
-                    .size(36.dp)
+                    showCreateDialog = true
+                }
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Nový cíl", tint = OmnisCyan, modifier = Modifier.size(20.dp))
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(OmnisCyan.copy(alpha = 0.15f))
+                        .border(1.dp, OmnisCyan.copy(alpha = 0.4f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Nový cíl", tint = OmnisCyan, modifier = Modifier.size(20.dp))
+                }
             }
         }
 
@@ -161,8 +165,8 @@ fun GoalTrackerView(
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = OmnisTextMuted, modifier = Modifier.size(15.dp)) },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(20.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = "Vymazat", tint = OmnisTextMuted, modifier = Modifier.size(13.dp))
+                    IconButton(onClick = { searchQuery = "" }) {
+                        Icon(Icons.Default.Close, contentDescription = "Vymazat", tint = OmnisTextMuted, modifier = Modifier.size(16.dp))
                     }
                 }
             },
@@ -204,6 +208,7 @@ fun GoalTrackerView(
                     color = if (isSelected) chipColor.copy(alpha = 0.2f) else OmnisPanelDark,
                     border = BorderStroke(1.dp, if (isSelected) chipColor else OmnisBorderDark),
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(6.dp))
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -404,10 +409,9 @@ fun GoalCard(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onDelete()
-                    },
-                    modifier = Modifier.size(30.dp)
+                    }
                 ) {
-                    Icon(Icons.Default.Delete, contentDescription = "Smazat cíl", tint = Color.Red.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Delete, contentDescription = "Smazat cíl", tint = Color.Red.copy(alpha = 0.6f), modifier = Modifier.size(18.dp))
                 }
             }
 
@@ -482,7 +486,9 @@ fun GoalCard(
                                 shape = RoundedCornerShape(6.dp),
                                 border = BorderStroke(0.5.dp, OmnisViolet),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                modifier = Modifier.height(28.dp)
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .height(28.dp)
                             ) {
                                 Icon(Icons.Default.Psychology, contentDescription = null, tint = OmnisViolet, modifier = Modifier.size(12.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -524,7 +530,9 @@ fun GoalCard(
                                 shape = RoundedCornerShape(6.dp),
                                 border = BorderStroke(0.5.dp, OmnisEmerald),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                modifier = Modifier.height(28.dp)
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .height(28.dp)
                             ) {
                                 Icon(Icons.Default.BookmarkAdd, contentDescription = null, tint = OmnisEmerald, modifier = Modifier.size(12.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -555,7 +563,9 @@ fun GoalCard(
                             shape = RoundedCornerShape(6.dp),
                             border = BorderStroke(0.5.dp, OmnisCyan),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            modifier = Modifier.height(28.dp)
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .height(28.dp)
                         ) {
                             Icon(Icons.Default.Share, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(12.dp))
                             Spacer(modifier = Modifier.width(4.dp))
@@ -580,7 +590,9 @@ fun GoalCard(
                             shape = RoundedCornerShape(6.dp),
                             border = BorderStroke(0.5.dp, OmnisBorderDark),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            modifier = Modifier.height(28.dp)
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .height(28.dp)
                         ) {
                             Icon(Icons.Default.ContentCopy, contentDescription = null, tint = OmnisTextMuted, modifier = Modifier.size(12.dp))
                             Spacer(modifier = Modifier.width(4.dp))
@@ -608,6 +620,7 @@ fun InteractiveTaskRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 3.dp)
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(6.dp))
             .clickable {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)

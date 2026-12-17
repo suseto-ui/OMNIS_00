@@ -40,6 +40,7 @@ class OmnisBatchSyncWorkerTest {
             .build()
         dao = db.omnisDao()
         OmnisBatchSyncWorker.daoOverride = dao
+        OmnisBatchSyncWorker.outboxDaoOverride = db.outboxDao()
         OmnisBatchSyncWorker.batchUploaderOverride = null
         SyncLogManager.resetForTesting()
     }
@@ -47,6 +48,7 @@ class OmnisBatchSyncWorkerTest {
     @After
     fun tearDown() {
         OmnisBatchSyncWorker.daoOverride = null
+        OmnisBatchSyncWorker.outboxDaoOverride = null
         OmnisBatchSyncWorker.batchUploaderOverride = null
         SyncLogManager.resetForTesting()
         db.close()
@@ -249,3 +251,4 @@ class OmnisBatchSyncWorkerTest {
         assertTrue(savedTime > 0L)
     }
 }
+

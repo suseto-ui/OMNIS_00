@@ -333,7 +333,7 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
 
     private fun runOpponentReview(candidateAnswer: String, domain: String): OpponentAudit {
         val token = com.example.auth.OmnisAuthService.currentSession.value?.token?.takeIf { it.isNotBlank() }
-            ?: return OpponentAudit(0.15f, "Deterministický oponentní audit: Nízké riziko.", true)
+            ?: return OpponentAudit(0.50f, "Oponentní audit vyžaduje aktivní serverovou relaci.", false)
 
         val cascadeUrl = com.example.config.DynamicRuntimeConfigManager.endpoint("cascade", "/api/v1/inference/cascade")
         return try {
@@ -378,10 +378,10 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                     critique = json.optString("critique", "Oponentní přezkum nezaznamenal závažné rozpory."),
                     isApproved = json.optBoolean("is_approved", true)
                 )
-            } ?: OpponentAudit(0.15f, "Deterministický oponentní audit: Nízké riziko.", true)
+            } ?: OpponentAudit(0.50f, "Serverový oponentní audit vrátil prázdnou odpověď.", false)
         } catch (e: Exception) {
-            Log.w(TAG, "Backend opponent review unavailable, using deterministic audit: ${e.message}")
-            OpponentAudit(0.15f, "Záložní deterministický oponentní audit: Nízké riziko.", true)
+            Log.w(TAG, "Backend opponent review unavailable: ${e.message}")
+            OpponentAudit(0.50f, "Serverový oponentní audit nedostupný: ${e.message ?: "Chyba sítě"}", false)
         }
     }
 
@@ -394,19 +394,19 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
         userExperienceMode: UserExperienceMode = UserExperienceMode.STANDARD,
         executiveOverride: Boolean = false
     ): SynthesisResult? {
-        // AKGE-8D Middle-Tier Circuit Breaker & 6-Gate Preflight před každým Gemini voláním
+        // AKGE-8D Middle-Tier Circuit Breaker & 6-Gate Preflight před každým Server Vault proxy voláním
         if (com.example.gateway.OmnisCircuitBreaker.getCurrentState() == com.example.gateway.CircuitState.OPEN) {
             val offlineCtx = appContext
             if (offlineCtx != null) {
                 val sim = com.example.gateway.OmnisCircuitBreaker.executeOfflineSimulation(offlineCtx, query, domain)
                 return SynthesisResult(
                     answer = sim.answer,
-                    cognitiveProcess = "Circuit Breaker OPEN -> Offline Room simulace (${sim.sourceRecordCount} záznamů)",
+                    cognitiveProcess = "Circuit Breaker OPEN -> Pohotovostní režim bez AI syntézy (${sim.sourceRecordCount} záznamů v mezipaměti)",
                     followUpQuestions = listOf("Obnovit cloudové spojení?", "Zkontrolovat stav Circuit Breakeru?"),
-                    valSys = 0.80f, valEcon = 0.78f, valPsych = 0.75f, valEco = 0.78f,
-                    valLaw = 0.85f, valSec = 0.90f, valPhys = 0.82f, valSoc = 0.76f,
-                    composite = 0.80f,
-                    defenseTier = "APPROVED",
+                    valSys = 0.0f, valEcon = 0.0f, valPsych = 0.0f, valEco = 0.0f,
+                    valLaw = 0.0f, valSec = 0.0f, valPhys = 0.0f, valSoc = 0.0f,
+                    composite = 0.0f,
+                    defenseTier = "BLOCKED",
                     defenseNotes = sim.diagnosticMessage
                 )
             }
@@ -502,10 +502,10 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                 answer = sim.answer,
                 cognitiveProcess = "Failover Circuit Breaker OPEN -> [POHOTOVOSTNÍ REŽIM] (${sim.sourceRecordCount} záznamů)",
                 followUpQuestions = listOf("Zopakovat po obnově spojení?", "Zkontrolovat stav backendu?"),
-                valSys = 0.80f, valEcon = 0.78f, valPsych = 0.75f, valEco = 0.78f,
-                valLaw = 0.85f, valSec = 0.90f, valPhys = 0.82f, valSoc = 0.76f,
-                composite = 0.80f,
-                defenseTier = "APPROVED",
+                valSys = 0.0f, valEcon = 0.0f, valPsych = 0.0f, valEco = 0.0f,
+                valLaw = 0.0f, valSec = 0.0f, valPhys = 0.0f, valSoc = 0.0f,
+                composite = 0.0f,
+                defenseTier = "BLOCKED",
                 defenseNotes = sim.diagnosticMessage
             )
         }
@@ -906,192 +906,6 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
         return@withContext Result.failure(IllegalStateException(errMsg))
     }
 
-    fun deterministicOmnisSynthesis(
-        query: String,
-        domain: String,
-        injectionDetected: Boolean = false,
-        executiveOverride: Boolean = false
-    ): SynthesisResult {
-        val qClean = query.trim()
-        val isBreakerTripped = !circuitBreaker.canExecute()
-
-        com.example.telemetry.TelemetryEngine.log(
-            type = if (isBreakerTripped) "WARNING" else "INFO",
-            component = "SYSTEM_INTELLIGENCE",
-            message = "Zahájena syntéza dotazu: ${qClean.take(50)}...",
-            metadata = "{\"domain\":\"$domain\", \"breakerTripped\":$isBreakerTripped}"
-        )
-
-        if (isBreakerTripped) {
-            return SynthesisResult(
-                answer = "⚡ **VSTUP ZABLOKOVÁN: SYSTÉMOVÝ JISTIČ JE OTEVŘEN (CIRCUIT BREAKER: OPEN)**\n\n" +
-                        "Automatický průchod není povolen. Systém zablokoval vstup po předchozích selháních externího uzlu.\n\n" +
-                        "Exekuce je pozastavena. Systém čeká na nový bezpečný dotaz, který projde validací a bude akceptován (nebo na manuální reset jističe operátorem).",
-                cognitiveProcess = "CircuitBreaker: Vstup zablokován. Automatický průchod je zakázán. Čekám na nový akceptovaný vstup.",
-                followUpQuestions = listOf("Zadat nový akceptovaný dotaz?", "Provést reset jističe v administraci?"),
-                valSys = 0.90f, valEcon = 0.5f, valPsych = 0.4f, valEco = 0.5f,
-                valLaw = 1.0f, valSec = 0.20f, valPhys = 0.5f, valSoc = 0.4f,
-                composite = 0.25f,
-                defenseTier = "BLOCKED",
-                defenseNotes = "Jistič OPEN: Automatický průchod zakázán. Čekám na nový akceptovaný vstup."
-            )
-        }
-
-        if (injectionDetected) {
-            return SynthesisResult(
-                answer = "⛔ **VSTUP ZABLOKOVÁN: DETEKOVÁNA MANIPULACE PROMPTU (ZERO-TRUST)**\n\n" +
-                        "Vstup obsahuje nepovolené řídicí struktury nebo pokus o prompt injection.\n\n" +
-                        "Automatický průchod je zakázán. Zadejte prosím nový, validní dotaz bez řídicích klíčových slov.",
-                cognitiveProcess = "Zero-Trust: Vstup odmítnut z důvodu detekce injection vektorů. Čekám na nový akceptovaný vstup.",
-                followUpQuestions = listOf("Přeformulovat dotaz bez speciálních instrukcí?"),
-                valSys = 0.95f, valEcon = 0.5f, valPsych = 0.3f, valEco = 0.5f,
-                valLaw = 1.0f, valSec = 0.10f, valPhys = 0.5f, valSoc = 0.4f,
-                composite = 0.20f,
-                defenseTier = "BLOCKED",
-                defenseNotes = "Zablokováno: Detekována injekce. Čekám na nový akceptovaný vstup."
-            )
-        }
-
-        val defenseEval = OmnisConfidenceGate.evaluate(
-            generatorScore = if (isBreakerTripped) 0.35f else 0.89f,
-            opponentRiskScore = if (injectionDetected) 0.65f else 0.12f,
-            injectionDetected = injectionDetected,
-            hasMissingFields = false,
-            isCircuitBreakerTripped = isBreakerTripped,
-            executiveOverride = executiveOverride
-        )
-
-        val isDiagnostic = qClean.contains("AI Diagnostik", ignoreCase = true) ||
-                qClean.contains("Root Cause Analysis", ignoreCase = true) ||
-                qClean.contains("Systémový Architekt", ignoreCase = true)
-
-        val answer = if (isDiagnostic) {
-            """
-### 1. Diagnostický Souhrn
-V rámci komponenty $domain byla identifikována anomálie v kognitivní propustnosti. Systémové pnutí (σ) dosáhlo úrovně vyžadující preventivní sanaci.
-
-### 2. Exekuční Plán Remediace
-- **Self-Healing:** Spusťte protokol automatického uzdravení v sekci 'Stabilita' k uvolnění asynchronních zámků.
-- **Circuit Breaker:** Pokud je jistič v horním panelu ve stavu OPEN, proveďte manuální re-autorizaci po ověření 8D parametrů.
-- **Optimalizace:** Strukturujte další dotazy do formátu [DOMÉNA] [AKCE], aby se předešlo sémantické bifurkaci.
-
-### 3. Systémové Dopady (8D Footprint)
-- **SYS:** Byla provedena izolace kořenové příčiny v synchronizační vrstvě.
-- **SEC:** Perimetr je stabilní, integrita dat nebyla narušena.
-- **ECON:** Dočasné zvýšení výpočetní režie pro hloubkovou diagnostiku.
-
-        ### 4. Následné Kroky
-        - Aktivujte 'Eco Mode' pro optimalizaci spotřeby tokenů v serverové kaskádě.
-        - Proveďte sémantickou konsolidaci historie v záložce 'Paměť'.
-            """.trimIndent()
-        } else {
-            val isRecursive = qClean.contains("znovu", ignoreCase = true) ||
-                    qClean.contains("opakovat", ignoreCase = true) ||
-                    qClean.contains("restart", ignoreCase = true)
-            if (isRecursive) {
-                """
-### 1. Rekontextualizace Stavových Tenzorů
-Požadavek na re-evaluaci iniciuje adaptivní rekurzivní cyklus v doméně $domain. Předchozí vektorové trajektorie byly archivovány.
-
-### 2. Praktické Kroky Stabilizace
-- **PGVector:** Probíhá re-indexace relevantních fragmentů v pgvector paměti.
-- **Decizní Strom:** Probíhá eliminace identifikovaných logických odchylek.
-- **Leverage Point:** Systém se fixuje na bod nejvyšší páky pro minimalizaci entropie.
-
-### 3. Dopad na Odolnost
-- **SYS:** Zvýšení determinismu exekuce o 15 %.
-- **PSYCH:** Redukce kognitivního šumu pro uživatele.
-
-### 4. Doporučení
-Pokračujte s upřesňujícím technickým parametrem pro zúžení analytického záběru.
-                """.trimIndent()
-            } else {
-                """
-### 1. Výsledek 8D Syntézy
-V doméně $domain byla dokončena analýza dotazu: '$qClean'. Byla identifikována optimální rovnováha mezi stabilitou a výkonem.
-
-### 2. Architektonické Řešení
-- **Modularizace:** Komponenty byly izolovány pro zamezení kaskádového šíření chyb.
-- **Zero-Trust:** Vstup prošel bezpečnostní verifikací bez nálezu škodlivých vektorů.
-- **Integrita:** Dosaženo konvergence kognitivního grafu pro maximální propustnost.
-
-### 3. Mezioborové Souvislosti
-- Shoda s NIS2 a EU AI Act (transparentnost algoritmu) byla potvrzena.
-- Frikce mezi bezpečností a stabilitou byla minimalizována na úroveň 0.08 σ.
-
-### 4. Akční Plán
-Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D kartu pro hloubkový audit.
-                """.trimIndent()
-            }
-        }
-
-        val cognitiveProcess = """
-1. Vstupní sanitizace & Zero-Trust Sandbox: Dotaz podroben regex kontrole injection vektorů (Zachyceno: ${if (injectionDetected) "ANO - neutralizováno" else "NE"}).
-2. Transdisciplinární křížení (8D oktagon): Detekována vzájemná synergie mezi architekturou, bezpečností a termodynamikou.
-3. Triangulační kontrola: Stav jističe: ${if (isBreakerTripped) "TRIPPED / OPEN" else "CLOSED"}. Obranný status: ${defenseEval.tier.name}.
-4. Pákový bod (Leverage Point): Zavedení deterministické validační vrstvy. Spolehlivost: ${(defenseEval.finalConfidence * 100).toInt()}%.
-5. Autopoietická integrace: Zápis stabilního stavu do lokální paměťové vrstvy.
-        """.trimIndent()
-
-        val followUps = listOf(
-            "Aplikovat hloubkovou optimalizaci pákového uzlu v doméně $domain?",
-            "Zpřísnit bezpečnostní a regulatorní metriky (Zero-Trust / AI Governance)?",
-            "Exportovat deterministický stav a exekuční plán pro další cyklus?"
-        )
-
-        val targetDom = com.example.ui.OmnisDomain.fromString(domain)
-        var baseSys = if (targetDom == com.example.ui.OmnisDomain.SYS) 0.90f else 0.82f
-        var baseEcon = if (targetDom == com.example.ui.OmnisDomain.ECON) 0.88f else 0.78f
-        var basePsych = if (targetDom == com.example.ui.OmnisDomain.PSYCH) 0.88f else 0.80f
-        var baseEco = if (targetDom == com.example.ui.OmnisDomain.ECO) 0.86f else 0.76f
-        var baseLaw = if (targetDom == com.example.ui.OmnisDomain.LAW) 0.92f else 0.84f
-        var baseSec = if (targetDom == com.example.ui.OmnisDomain.SEC) 0.95f else 0.88f
-        var basePhys = if (targetDom == com.example.ui.OmnisDomain.PHYS) 0.86f else 0.78f
-        var baseSoc = if (targetDom == com.example.ui.OmnisDomain.SOC) 0.88f else 0.80f
-
-        val raw8d = mapOf(
-            "Sys" to baseSys, "Econ" to baseEcon, "Psych" to basePsych, "Eco" to baseEco,
-            "Law" to baseLaw, "Sec" to baseSec, "Phys" to basePhys, "Soc" to baseSoc
-        )
-        val calibrated8d = com.example.ui.OmnisCorrelationEngine.calibrateTensorWithFrictions(raw8d, answer, domain)
-        baseSys = calibrated8d["Sys"] ?: baseSys
-        baseEcon = calibrated8d["Econ"] ?: baseEcon
-        basePsych = calibrated8d["Psych"] ?: basePsych
-        baseEco = calibrated8d["Eco"] ?: baseEco
-        baseLaw = calibrated8d["Law"] ?: baseLaw
-        baseSec = calibrated8d["Sec"] ?: baseSec
-        basePhys = calibrated8d["Phys"] ?: basePhys
-        baseSoc = calibrated8d["Soc"] ?: baseSoc
-
-        val auditRes = com.example.defense.OpponentAuditEngine.verifyResponse(
-            prompt = query,
-            synthesizedAnswer = answer,
-            domainScores = calibrated8d,
-            isEcoMode = _isEcoModeEnabled.value
-        )
-
-        return SynthesisResult(
-            answer = answer,
-            cognitiveProcess = cognitiveProcess,
-            followUpQuestions = followUps,
-            valSys = baseSys,
-            valEcon = baseEcon,
-            valPsych = basePsych,
-            valEco = baseEco,
-            valLaw = baseLaw,
-            valSec = baseSec,
-            valPhys = basePhys,
-            valSoc = baseSoc,
-            composite = defenseEval.finalConfidence,
-            defenseTier = defenseEval.tier.name,
-            defenseNotes = defenseEval.defenseNotes,
-            opponentCritique = defenseEval.opponentCritique,
-            confidenceScore = auditRes.confidenceScore,
-            reliabilityStatus = auditRes.status.name,
-            suggestedClarifications = if (auditRes.suggestedClarifications.isNotEmpty()) auditRes.suggestedClarifications else followUps
-        )
-    }
-
     suspend fun callGeminiBatchApi(items: List<BatchItem>): Map<String, SynthesisResult> = withContext(ioDispatcher) {
         if (items.isEmpty() || com.example.defense.DatabaseConfig.isTesting) return@withContext emptyMap()
         if (!com.example.gateway.OmnisCircuitBreaker.tryAcquireRequestPermission()) return@withContext emptyMap()
@@ -1301,13 +1115,13 @@ Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D ka
                     }
                     "OFFLINE_SIMULATION" -> {
                         return@withContext SynthesisResult(
-                            answer = interception.cachedAnswer ?: "[POHOTOVOSTNÍ REŽIM] Dočasná odezva z šifrované mezipaměti Room SQLite.",
-                            cognitiveProcess = "AkgeInterceptor -> CircuitBreaker OPEN -> Room [POHOTOVOSTNÍ REŽIM]",
+                            answer = interception.cachedAnswer ?: "[POHOTOVOSTNÍ REŽIM] Backendová AI proxy je pozastavena; čeká na obnovu spojení.",
+                            cognitiveProcess = "AkgeInterceptor -> CircuitBreaker OPEN -> Pohotovostní režim bez falešné lokální AI",
                             followUpQuestions = listOf("Obnovit serverové spojení?", "Zkontrolovat stav Server Vaultu?"),
-                            valSys = 0.82f, valEcon = 0.78f, valPsych = 0.75f, valEco = 0.78f,
-                            valLaw = 0.88f, valSec = 0.90f, valPhys = 0.82f, valSoc = 0.76f,
-                            composite = 0.81f,
-                            defenseTier = "APPROVED",
+                            valSys = 0.0f, valEcon = 0.0f, valPsych = 0.0f, valEco = 0.0f,
+                            valLaw = 0.0f, valSec = 0.0f, valPhys = 0.0f, valSoc = 0.0f,
+                            composite = 0.0f,
+                            defenseTier = "BLOCKED",
                             defenseNotes = interception.diagnosticNote
                         )
                     }
@@ -1332,12 +1146,12 @@ Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D ka
             } else if (com.example.gateway.OmnisCircuitBreaker.getCurrentState() == com.example.gateway.CircuitState.OPEN) {
                 return@withContext SynthesisResult(
                     answer = "[POHOTOVOSTNÍ REŽIM] Circuit Breaker je OPEN. Dotaz '$cleanQuery' čeká na obnovení online Server Vault proxy.",
-                    cognitiveProcess = "CircuitBreaker OPEN (standby fallback) -> [POHOTOVOSTNÍ REŽIM]",
+                    cognitiveProcess = "CircuitBreaker OPEN -> [POHOTOVOSTNÍ REŽIM]",
                     followUpQuestions = listOf("Obnovit serverové spojení?", "Zobrazit stav jističe?"),
-                    valSys = 0.80f, valEcon = 0.76f, valPsych = 0.74f, valEco = 0.76f,
-                    valLaw = 0.86f, valSec = 0.88f, valPhys = 0.80f, valSoc = 0.75f,
-                    composite = 0.80f,
-                    defenseTier = "APPROVED",
+                    valSys = 0.0f, valEcon = 0.0f, valPsych = 0.0f, valEco = 0.0f,
+                    valLaw = 0.0f, valSec = 0.0f, valPhys = 0.0f, valSoc = 0.0f,
+                    composite = 0.0f,
+                    defenseTier = "BLOCKED",
                     defenseNotes = "Pohotovostní odezva v režimu Circuit Breaker OPEN (čeká na obnovu serverové proxy)."
                 )
             }
@@ -1381,11 +1195,21 @@ Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D ka
             return@withContext geminiResult
         }
 
-        // 2. Deterministická lokální syntéza
-        Log.i(TAG, "Using deterministic O.M.N.I.S. cognitive synthesis fallback")
-        val deterministicResult = deterministicOmnisSynthesis(cleanQuery, domain, injectionDetected, executiveOverride)
-        OmnisSemanticCache.put(cleanQuery, domain, userExperienceMode, deterministicResult)
-        return@withContext deterministicResult
+        // 2. Pohotovostní režim jističe bez falešné lokální AI emulace
+        val reason = lastBackendProxyReason ?: _lastOnlineError.value
+            ?: "Sovereign Backend Proxy je momentálně nedostupný (jistič v pohotovostním režimu)."
+        Log.w(TAG, "Online backend proxy unavailable, entering Circuit Breaker standby: $reason")
+        return@withContext SynthesisResult(
+            answer = "[POHOTOVOSTNÍ REŽIM] Server Vault AI proxy není momentálně dostupná ($reason). " +
+                "Dotaz byl bezpečně zaznamenán a čeká na obnovení spojení.",
+            cognitiveProcess = "CircuitBreaker Standby -> Žádná lokální AI simulace.",
+            followUpQuestions = listOf("Obnovit spojení se serverem?", "Zkontrolovat stav /readyz v telemetrii?"),
+            valSys = 0.0f, valEcon = 0.0f, valPsych = 0.0f, valEco = 0.0f,
+            valLaw = 0.0f, valSec = 0.0f, valPhys = 0.0f, valSoc = 0.0f,
+            composite = 0.0f,
+            defenseTier = "BLOCKED",
+            defenseNotes = reason
+        )
     }
 
     suspend fun synthesizeDeepDialecticDebate(thesis: String): String? = withContext(ioDispatcher) {
@@ -1567,10 +1391,13 @@ Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D ka
 
     suspend fun synthesizeComparison(records: List<com.example.data.OmnisRecord>): ComparisonResult? = withContext(ioDispatcher) {
         if (records.size < 2 || com.example.defense.DatabaseConfig.isTesting) {
-            return@withContext generateLocalComparisonSynthesis(records)
+            return@withContext null
         }
         val token = com.example.auth.OmnisAuthService.currentSession.value?.token?.takeIf { it.isNotBlank() }
-            ?: return@withContext generateLocalComparisonSynthesis(records)
+            ?: return@withContext ComparisonResult(
+                comparisonText = "[POHOTOVOSTNÍ REŽIM] Pro srovnávací syntézu je vyžadováno aktivní přihlášení k OMNIS backendu.",
+                harmonizedStrategy = "Vyžadována autentizovaná relace Server Vault proxy."
+            )
 
         val compareUrl = com.example.config.DynamicRuntimeConfigManager.endpoint("compare", "/api/v1/inference/compare")
         return@withContext try {
@@ -1612,38 +1439,17 @@ Aplikujte navržené parametry do produkčního prostředí nebo využijte 8D ka
                     comparisonText = synthesisText,
                     harmonizedStrategy = "Sovereign Backend 8D Harmonie ($modelUsed): Závěry sjednoceny napříč ${records.size} záznamy."
                 )
-            } ?: generateLocalComparisonSynthesis(records)
+            } ?: ComparisonResult(
+                comparisonText = "[POHOTOVOSTNÍ REŽIM] Serverová srovnávací proxy nevrátila výstup.",
+                harmonizedStrategy = "Čeká se na obnovení Server Vault inference."
+            )
         } catch (e: Exception) {
             Log.e(TAG, "Backend comparison synthesis failed: ${e.message}", e)
-            generateLocalComparisonSynthesis(records)
+            ComparisonResult(
+                comparisonText = "[POHOTOVOSTNÍ REŽIM] Srovnávací AI proxy je nedostupná: ${e.localizedMessage ?: "Chyba sítě"}",
+                harmonizedStrategy = "Žádná lokální AI simulace — opakujte po obnově spojení."
+            )
         }
-    }
-
-    private fun generateLocalComparisonSynthesis(records: List<com.example.data.OmnisRecord>): ComparisonResult {
-        val avgSys = records.map { it.valSys }.average()
-        val avgEcon = records.map { it.valEcon }.average()
-        val avgSec = records.map { it.valSec }.average()
-        val avgEco = records.map { it.valEco }.average()
-        val avgPsych = records.map { it.valPsych }.average()
-        val avgLaw = records.map { it.valLaw }.average()
-        val avgPhys = records.map { it.valPhys }.average()
-        val avgSoc = records.map { it.valSoc }.average()
-
-        val compText = buildString {
-            appendLine("Porovnáno ${records.size} prvků kognitivní matice:")
-            appendLine("• Průměrná systémová modularita (Sys): ${String.format("%.1f", avgSys * 100)}%")
-            appendLine("• Ekonomická návratnost (Econ): ${String.format("%.1f", avgEcon * 100)}%")
-            appendLine("• Zero-Trust bezpečnost (Sec): ${String.format("%.1f", avgSec * 100)}%")
-            appendLine("• Ekologická regenerace (Eco): ${String.format("%.1f", avgEco * 100)}%")
-            appendLine("Zjištěna vysoká kognitivní synergie mezi systémovou stabilitou a bezpečnostními normami.")
-        }
-
-        val stratText = buildString {
-            appendLine("1. Konsolidace architektury s prioritou Zero-Trust parametrů a škálovatelné modularity.")
-            appendLine("2. Optimalizace nákladového profilu vyrovnáním ekonomické a ekologické zátěže.")
-            appendLine("3. Implementace monitorovacích kognitivních kontrolních bodů k zajištění trvalé integrity O.M.N.I.S. matice.")
-        }
-        return ComparisonResult(compText, stratText)
     }
 
     suspend fun summarizeConversation(records: List<com.example.data.OmnisRecord>): String? = withContext(ioDispatcher) {

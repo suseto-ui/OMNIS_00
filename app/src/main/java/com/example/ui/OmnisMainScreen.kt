@@ -1,7 +1,10 @@
 package com.example.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ai.transparency.AiDisclosureManager
 import com.example.auth.UserRole
@@ -12,8 +15,7 @@ import com.example.ui.user.UserNavigationLayout
 /**
  * Hlavní vstupní obrazovka systému O.M.N.I.S.
  * Zajišťuje zobrazení dialogu transparentnosti AI, přihlašovací obrazovky
- * a směrování do specializovaného uživatelského (UserNavigationLayout)
- * nebo administrátorského (AdminNavigationLayout) rozhraní.
+ * a směrování do uživatelského nebo administrátorského rozhraní.
  */
 @Composable
 fun OmnisMainScreen(
@@ -45,17 +47,20 @@ fun OmnisMainScreen(
         return
     }
 
-    if (currentRole == UserRole.ADMIN_OPERATOR) {
-        AdminNavigationLayout(
-            viewModel = viewModel,
-            onSpeak = onSpeak,
-            onExportPdf = onExportPdf
-        )
-    } else {
-        UserNavigationLayout(
-            viewModel = viewModel,
-            onSpeak = onSpeak,
-            onExportPdf = onExportPdf
-        )
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (currentRole == UserRole.ADMIN_OPERATOR) {
+            AdminNavigationLayout(
+                viewModel = viewModel,
+                onSpeak = onSpeak,
+                onExportPdf = onExportPdf
+            )
+        } else {
+            UserNavigationLayout(
+                viewModel = viewModel,
+                onSpeak = onSpeak,
+                onExportPdf = onExportPdf
+            )
+        }
     }
 }
+

@@ -181,6 +181,9 @@ class OmnisBatchSyncWorker(
             }
 
             if (totalSynced > 0) {
+                if (batchUploaderOverride == null) {
+                    OmnisApiGatewayClient.pullElectricSyncDeltas(db)
+                }
                 TelemetryEngine.log(
                     type = "INFO",
                     component = "BATCH_SYNC_WORKER",
@@ -188,12 +191,13 @@ class OmnisBatchSyncWorker(
                 )
             } else if (batchUploaderOverride == null) {
                 val checkStartMs = System.currentTimeMillis()
-                val (shapeOk, shapeBytes, shapeMsg) = OmnisApiGatewayClient.verifyElectricShapeConsistency()
+                val (pulledCount, shapeBytes, shapeMsg) = OmnisApiGatewayClient.pullElectricSyncDeltas(db)
+                val shapeOk = pulledCount >= 0
                 val checkDurationMs = System.currentTimeMillis() - checkStartMs
                 SyncLogManager.logSync(
-                    taskType = "ElectricSQL Consistency Check",
+                    taskType = "ElectricSQL Consistency & Delta Check",
                     success = shapeOk,
-                    syncedCount = 0,
+                    syncedCount = pulledCount.coerceAtLeast(0),
                     payloadSizeBytes = shapeBytes,
                     durationMs = checkDurationMs,
                     message = shapeMsg

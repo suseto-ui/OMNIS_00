@@ -463,6 +463,11 @@ fun AdminTabRouter(
                 com.example.ui.audit.ProductionAuditView(
                     onPruneOldData = {
                         viewModel.pruneOldDatabaseRecords(daysOld = 14)
+                    },
+                    onQuickQuery = { query ->
+                        viewModel.onQueryChange(query)
+                        viewModel.setTab(OmnisTab.CHAT)
+                        viewModel.sendQuery(query)
                     }
                 )
             }

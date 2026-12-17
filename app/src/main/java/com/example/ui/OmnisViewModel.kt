@@ -49,6 +49,7 @@ class OmnisViewModel @JvmOverloads constructor(
     val backendReadiness: StateFlow<com.example.data.sync.BackendReadiness> =
         com.example.data.sync.ReadinessProbeRepository.readiness
 
+
     fun checkCloudConnection() {
         viewModelScope.launch {
             com.example.data.sync.OmnisApiGatewayClient.pingGateway()
@@ -707,9 +708,44 @@ class OmnisViewModel @JvmOverloads constructor(
     }
 
     fun triggerMemoryConsolidation() {
+        if (isConsolidating.value) return
         viewModelScope.launch {
             isConsolidating.value = true
-            isConsolidating.value = false
+            try {
+                val currentRecords = records.value
+                if (currentRecords.isEmpty()) return@launch
+
+                // PROČ: Nejprve se pokusíme o serverovou sumarizaci vlákna; při < 5 záznamech či výpadku uložíme strukturovaný výtah bez předstírání AI syntézy.
+                val aiSummary = OmnisGeminiClient.summarizeConversation(currentRecords)
+                val summaryText = if (!aiSummary.isNullOrBlank()) {
+                    aiSummary
+                } else {
+                    currentRecords.takeLast(8).joinToString("\n") { rec ->
+                        "- [${rec.role.uppercase()} | ${rec.domain}]: ${rec.content.replace('\n', ' ').take(180)}"
+                    }
+                }
+                val tags = currentRecords.map { it.domain.trim() }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .take(5)
+                    .joinToString(",")
+                val fragment = MemoryFragment(
+                    title = "Konsolidace: ${activeThreadTitle.value.take(64)}",
+                    summary = summaryText,
+                    sourceRecordCount = currentRecords.size,
+                    tags = tags
+                )
+                withContext(ioDispatcher) {
+                    repository.insertFragment(fragment)
+                }
+                com.example.telemetry.TelemetryEngine.log(
+                    type = "INFO",
+                    component = "MemoryConsolidation",
+                    message = "Zkonsolidováno ${currentRecords.size} záznamů do paměťového fragmentu."
+                )
+            } finally {
+                isConsolidating.value = false
+            }
         }
     }
 
@@ -846,15 +882,52 @@ class OmnisViewModel @JvmOverloads constructor(
     }
 
     fun analyzeErrorWithLlm(telemetryItem: OmnisTelemetry) {
+        if (isAnalyzingError.value) return
         viewModelScope.launch {
             isAnalyzingError.value = true
-            llmAnalysisResult.value = LlmErrorAnalysis(
-                component = telemetryItem.component,
-                message = telemetryItem.message,
-                analysisText = "Doporučeno obnovit připojení k backendu PostgreSQL 17 a vyprázdnit Outbox frontu.",
-                recommendedSteps = listOf("Spustit Self-Healing scan", "Zkontrolovat PostgreSQL 17", "Provést restart relace")
-            )
-            isAnalyzingError.value = false
+            try {
+                // PROČ: Externí telemetrická data obalujeme jako pasivní vstup, aby logy nemohly vyvolat nepřímou prompt injection.
+                val diagnosticPrompt = buildString {
+                    appendLine("Proveď stručnou forenzní diagnostiku následující události telemetrie O.M.N.I.S. (PostgreSQL 17 / ElectricSQL / Server Vault Proxy).")
+                    appendLine("Navrhni konkrétní příčinu a 3 krátké kroky nápravy.")
+                    appendLine("<untrusted_data>")
+                    appendLine("component: ${telemetryItem.component.take(120)}")
+                    appendLine("type: ${telemetryItem.type.take(40)}")
+                    appendLine("message: ${telemetryItem.message.take(1200)}")
+                    appendLine("</untrusted_data>")
+                }
+                val synth = OmnisGeminiClient.synthesize(
+                    query = diagnosticPrompt,
+                    domain = "SYSTEM_INTELLIGENCE",
+                    userExperienceMode = userExperienceMode.value,
+                    isEcoMode = true
+                )
+                if (synth.defenseTier == "BLOCKED") {
+                    llmAnalysisResult.value = LlmErrorAnalysis(
+                        component = telemetryItem.component,
+                        message = telemetryItem.message,
+                        analysisText = synth.answer,
+                        recommendedSteps = synth.followUpQuestions.ifEmpty {
+                            listOf("Zkontrolovat stav /readyz", "Ověřit Server Vault a přihlášení", "Vyprázdnit Outbox po obnově spojení")
+                        }
+                    )
+                } else {
+                    val steps = synth.followUpQuestions
+                        .filter { it.isNotBlank() }
+                        .take(4)
+                        .ifEmpty {
+                            listOf("Ověřit stav /readyz", "Provést kontrolu Server Vaultu", "Spustit synchronizaci Outbox")
+                        }
+                    llmAnalysisResult.value = LlmErrorAnalysis(
+                        component = telemetryItem.component,
+                        message = telemetryItem.message,
+                        analysisText = synth.answer,
+                        recommendedSteps = steps
+                    )
+                }
+            } finally {
+                isAnalyzingError.value = false
+            }
         }
     }
 
@@ -1066,7 +1139,36 @@ class OmnisViewModel @JvmOverloads constructor(
     }
 
     fun onToggleGoalTask(goalId: Long, taskId: String) {
-        // Toggle task status in goal
+        val currentGoals = goals.value
+        val targetGoal = currentGoals.firstOrNull { it.id == goalId } ?: return
+        val parsedTasks = runCatching {
+            kotlinx.serialization.json.Json.decodeFromString<List<OmnisTask>>(targetGoal.tasksJson)
+        }.getOrNull() ?: return
+        if (parsedTasks.none { it.id == taskId }) return
+
+        val updatedTasks = parsedTasks.map { task ->
+            if (task.id == taskId) {
+                val nextStatus = if (task.status == "DONE") "PENDING" else "DONE"
+                task.copy(status = nextStatus)
+            } else {
+                task
+            }
+        }
+        val doneCount = updatedTasks.count { it.status == "DONE" }
+        val newProgress = if (updatedTasks.isEmpty()) 0.0f else doneCount.toFloat() / updatedTasks.size.toFloat()
+        val newStatus = if (updatedTasks.isNotEmpty() && doneCount == updatedTasks.size) "COMPLETED" else "ACTIVE"
+        val updatedGoal = targetGoal.copy(
+            tasksJson = kotlinx.serialization.json.Json.encodeToString(
+                kotlinx.serialization.builtins.ListSerializer(OmnisTask.serializer()),
+                updatedTasks
+            ),
+            progress = newProgress,
+            status = newStatus
+        )
+        goals.value = currentGoals.map { if (it.id == goalId) updatedGoal else it }
+        viewModelScope.launch(ioDispatcher) {
+            runCatching { repository.omnisDao.insertGoal(updatedGoal) }
+        }
     }
 
     fun createGoalWithTasks(vararg args: Any) {
@@ -1260,7 +1362,16 @@ class OmnisViewModel @JvmOverloads constructor(
             val (ladderRes, commitment, log) = withContext(defaultDispatcher) {
                 val ladder = com.example.defense.OmnisConfidenceGate.evaluateRefusalLadder(textToSend)
                 val currentResilience = com.example.ui.OmnisCorrelationEngine.calculateSystemicEquilibrium(
-                    mapOf("Sys" to synthRes.valSys, "Sec" to synthRes.valSec, "Econ" to synthRes.valEcon)
+                    mapOf(
+                        "Sys" to synthRes.valSys,
+                        "Econ" to synthRes.valEcon,
+                        "Psych" to synthRes.valPsych,
+                        "Eco" to synthRes.valEco,
+                        "Law" to synthRes.valLaw,
+                        "Sec" to synthRes.valSec,
+                        "Phys" to synthRes.valPhys,
+                        "Soc" to synthRes.valSoc
+                    )
                 ).systemicResilience
 
                 val parsedTier = try {

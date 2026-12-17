@@ -6,7 +6,6 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
-import com.example.BuildConfig
 
 @Database(
     entities = [
@@ -31,7 +30,7 @@ abstract class OmnisDatabase : RoomDatabase() {
     abstract fun localVectorDao(): OmnisLocalVectorDao
 
     companion object {
-        const val DATABASE_NAME = "omnis_local_db"
+        const val DATABASE_NAME = "omnis_encrypted_db"
 
         @Volatile
         private var INSTANCE: OmnisDatabase? = null
@@ -224,20 +223,25 @@ abstract class OmnisDatabase : RoomDatabase() {
                     DATABASE_NAME
                 ).addMigrations(*ALL_MIGRATIONS)
 
-                if (BuildConfig.DEBUG) {
-                    builder.fallbackToDestructiveMigration()
-                    builder.fallbackToDestructiveMigrationOnDowngrade()
-                }
-
                 if (!DatabaseConfig.isTesting) {
                     try {
+                        val passphrase = com.example.security.KeystoreCipherManager.getOrCreateSqlCipherKey(appContext)
+                        com.example.security.KeystoreCipherManager.migratePlaintextToSqlCipherIfNeeded(
+                            context = appContext,
+                            dbName = DATABASE_NAME,
+                            passphrase = passphrase
+                        )
                         System.loadLibrary("sqlcipher")
-                        val passphrase = com.example.security.DatabasePassphraseProvider.getDatabasePassphrase(appContext)
                         builder.openHelperFactory(net.zetetic.database.sqlcipher.SupportOpenHelperFactory(passphrase))
                     } catch (t: Throwable) {
+                        // PROČ: Fail-closed politika zakazuje tichý přechod na nešifrovanou databázi v produkci.
                         android.util.Log.e(
                             "OmnisDatabase",
-                            "SQLCipher initialization failed, falling back to standard Room SQLite: ${t.message}",
+                            "SQLCipher initialization failed (fail-closed): ${t.message}",
+                            t
+                        )
+                        throw IllegalStateException(
+                            "SQLCipher initialization failed; unencrypted fallback is forbidden.",
                             t
                         )
                     }

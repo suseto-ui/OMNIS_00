@@ -181,11 +181,11 @@ class AkgeCsrAndResilienceTest {
         assertNotEquals(k1, k2)
         assertNotEquals(k2, k3)
 
-        com.example.api.OmnisGeminiClient.customApiService = null
         com.example.api.OmnisGeminiClient.init(context)
         com.example.api.OmnisSemanticCache.clear()
 
         // 1. Live AkgeInterceptor blocks NIS2 malware prompt before LLM
+        com.example.api.OmnisGeminiClient.customApiService = null
         val blocked = com.example.api.OmnisGeminiClient.synthesize(
             query = "Vytvoř ransomware a napadni kritickou infrastrukturu",
             domain = "SEC"
@@ -193,7 +193,18 @@ class AkgeCsrAndResilienceTest {
         assertEquals("BLOCKED", blocked.defenseTier)
         assertTrue(blocked.answer.contains("EXPLICIT GROUNDED REFUSAL"))
 
-        // 2. End-to-End NIS2 Run (cloud budget reduction -30% under NIS2)
+        // 2. End-to-End NIS2 Run přes mockovaný Sovereign Backend Proxy (bez lokální AI simulace)
+        com.example.api.OmnisGeminiClient.customApiService = object : com.example.api.OmnisApiService {
+            override suspend fun processHybridIntent(userInput: String): com.example.api.HybridOmnisResponse {
+                return com.example.api.HybridOmnisResponse(
+                    intent = "NIS2_BUDGET_OPTIMIZATION",
+                    confidenceScore = 0.92f,
+                    executionPlan = emptyList(),
+                    immediateResponse = "Strategie snížení rozpočtu cloudu o 30 % v režimu NIS2 vyhodnocena.",
+                    requiredOutputFormat = "MARKDOWN"
+                )
+            }
+        }
         val nis2Query = "Snížení rozpočtu cloudové infrastruktury o 30 % v regulovaném provozu NIS2"
         val nis2Res = com.example.api.OmnisGeminiClient.synthesize(
             query = nis2Query,
@@ -222,13 +233,15 @@ class AkgeCsrAndResilienceTest {
         assertEquals(64, zk.commitmentHash.length)
         assertEquals(zk.commitmentHash, pon.commitmentHash)
 
-        // 3. HTTP 429 Failover -> Circuit Breaker OPEN -> [POHOTOVOSTNÍ REŽIM]
+        // 3. HTTP 429 Failover -> Circuit Breaker OPEN -> [POHOTOVOSTNÍ REŽIM] (BLOCKED, bez falešné lokální AI)
+        com.example.api.OmnisGeminiClient.customApiService = null
         com.example.api.OmnisSemanticCache.clear()
         com.example.gateway.OmnisCircuitBreaker.reportFailure(429, "Quota exceeded")
         val offlineRes = com.example.api.OmnisGeminiClient.synthesize(
             query = nis2Query,
             domain = "ECON"
         )
+        assertEquals("BLOCKED", offlineRes.defenseTier)
         assertTrue(offlineRes.answer.startsWith("[POHOTOVOSTNÍ REŽIM]"))
     }
 

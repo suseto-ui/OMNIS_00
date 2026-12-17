@@ -169,9 +169,9 @@ async def ingest_document_text(
 
 @epistemic_router.post("/upload")
 async def upload_document_file(
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     domain: str = Form("SYSTEMS_INTELLIGENCE", max_length=64),
-    background_tasks: BackgroundTasks = BackgroundTasks(),
     _current_user: User = Depends(get_current_user),
 ) -> dict:
     """Příjem technických textových souborů (.md, .txt, .json, .py, .kt, .csv) pro indexaci do sémantické paměti."""
@@ -234,7 +234,7 @@ async def get_epistemic_stats(
             "status": "operational",
             "total_memories": 0,
             "memory_types": {"semantic": 0, "document_chunk": 0},
-            "vector_dimension": 768,
+            "vector_dimension": 64,
             "hnsw_vector_dimension": 64,
             "indexing_engine": "pgvector (HNSW + GIN tsvector)",
             "timestamp": datetime.now(timezone.utc).isoformat(),

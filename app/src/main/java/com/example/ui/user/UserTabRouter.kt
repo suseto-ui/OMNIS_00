@@ -323,8 +323,10 @@ fun UserTabRouter(
                 UserProgressDashboard()
             }
             else -> {
-                // Výchozí bezpečný návrat do chatu pokud uživatel zkusil administrátorskou nebo neautorizovanou záložku
-                viewModel.setTab(OmnisTab.CHAT)
+                // PROČ: Mutace navigačního stavu přímo během kompozice porušuje lifecycle Compose; přesměrování musí běžet v LaunchedEffect.
+                LaunchedEffect(currentTab) {
+                    viewModel.setTab(OmnisTab.CHAT)
+                }
             }
         }
     }

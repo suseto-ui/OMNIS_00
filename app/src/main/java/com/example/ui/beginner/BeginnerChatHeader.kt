@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.localization.AppLanguage
 import com.example.ui.localization.AppLocaleManager
 import com.example.ui.theme.*
@@ -38,7 +39,7 @@ fun BeginnerChatHeader(
     onSwitchToExpert: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val currentLang by AppLocaleManager.currentLanguage.collectAsState()
+    val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
     var isExpanded by remember { mutableStateOf(false) }
 
     val prompts = if (currentLang == AppLanguage.EN) {
@@ -105,7 +106,9 @@ fun BeginnerChatHeader(
                                 shape = RoundedCornerShape(10.dp),
                                 color = OmnisBgDark,
                                 border = androidx.compose.foundation.BorderStroke(0.5.dp, OmnisBorderDark),
-                                modifier = Modifier.clickable { onQuickPromptSelected(queryText) }
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clickable { onQuickPromptSelected(queryText) }
                             ) {
                                 Text(
                                     text = label,
@@ -124,26 +127,24 @@ fun BeginnerChatHeader(
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     IconButton(
-                        onClick = onOpenGuide,
-                        modifier = Modifier.size(24.dp)
+                        onClick = onOpenGuide
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.HelpOutline,
                             contentDescription = "Průvodce",
                             tint = OmnisCyan,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
 
                     IconButton(
-                        onClick = { isExpanded = !isExpanded },
-                        modifier = Modifier.size(24.dp)
+                        onClick = { isExpanded = !isExpanded }
                     ) {
                         Icon(
                             imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                             contentDescription = if (isExpanded) "Sbalit" else "Rozbalit",
                             tint = OmnisTextMuted,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -178,6 +179,7 @@ fun BeginnerChatHeader(
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .clickable { onSwitchToExpert() }
                                 .padding(2.dp)
                         )

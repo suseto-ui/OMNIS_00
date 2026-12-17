@@ -305,7 +305,8 @@ object GatekeeperG1G6 {
         }
 
         val embDim = normalizedEmbedding?.size ?: 0
-        recordPass(GateId.G6, norm, "entropy=${"%.4f".format(entropy)},embDim=$embDim", "Integrita vektoru a entropie ověřena.", trail, prevHash)
+        val formattedEntropy = String.format(java.util.Locale.US, "%.4f", entropy)
+        recordPass(GateId.G6, norm, "entropy=$formattedEntropy,embDim=$embDim", "Integrita vektoru a entropie ověřena.", trail, prevHash)
         return normalizedEmbedding to entropy
     }
 

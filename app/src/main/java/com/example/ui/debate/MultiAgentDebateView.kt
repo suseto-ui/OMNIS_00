@@ -27,8 +27,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.dialectics.DialecticEngine
 import com.example.ui.OmnisViewModel
 import com.example.ui.theme.*
+import kotlinx.coroutines.launch
 
 data class ExpertAgentOpinion(
     val agentName: String,
@@ -47,56 +49,58 @@ fun MultiAgentDebateView(
     val proficiencyLevel by viewModel.proficiencyLevel.collectAsStateWithLifecycle()
     val isExpertMode = proficiencyLevel == com.example.auth.ProficiencyLevel.EXPERT
 
+    val coroutineScope = rememberCoroutineScope()
     var topicInput by remember { mutableStateOf("Analýza dopadu migrace kritické infrastruktury do hybridního cloudu s ohledem na NIS2.") }
     var isDebating by remember { mutableStateOf(false) }
     var consensusReached by remember { mutableStateOf(false) }
     var opinions by remember { mutableStateOf<List<ExpertAgentOpinion>>(emptyList()) }
     var finalConsensus by remember { mutableStateOf("") }
+    var debateError by remember { mutableStateOf<String?>(null) }
 
     fun startDebate() {
-        if (topicInput.isBlank()) return
+        val trimmed = topicInput.trim()
+        if (trimmed.isEmpty() || isDebating) return
         isDebating = true
         consensusReached = false
+        debateError = null
 
-        // Simulace reálné multi-agentní syntézy 4 expertů
-        opinions = listOf(
-            ExpertAgentOpinion(
-                agentName = "Dr. Arthur Pendelton",
-                roleTitle = "Systems Architect",
-                domain = "SYS",
-                color = OmnisCyan,
-                statement = "Migrace vyžaduje modularizaci na mikroslužby s garantovaným failoverem pod 50ms. Rychlost replikace mezi lokálním Room úložištěm a PostgreSQL pgvector musí být bezvýpadková.",
-                confidence = 0.96f
-            ),
-            ExpertAgentOpinion(
-                agentName = "Elena Vance",
-                roleTitle = "Risk Economist",
-                domain = "ECON",
-                color = OmnisAmber,
-                statement = "Kapitálové náklady (CapEx) na přechod klesnou o 32% v horizontu 12 měsíců, ovšem operativní náklady (OpEx) na API kvóty vyžadují tokenovou kompresi minimálně o 40%.",
-                confidence = 0.91f
-            ),
-            ExpertAgentOpinion(
-                agentName = "Marcus Thorne",
-                roleTitle = "Legal & Compliance Officer",
-                domain = "LAW",
-                color = OmnisViolet,
-                statement = "Z pohledu normy NIS2 čl. 21 odst. 2 a EU AI Act musí být zachována auditovatelnost a kryptografická HMAC-SHA256 stopa u každého exekučního rozhodnutí.",
-                confidence = 0.98f
-            ),
-            ExpertAgentOpinion(
-                agentName = "Sarah Chen",
-                roleTitle = "Cybersecurity Specialist",
-                domain = "SEC",
-                color = OmnisEmerald,
-                statement = "Doporučuji nasadit Zero-Trust perimetr s AES-256 šifrováním v klidu a aktivním Circuit Breakerem pro případ pokusu o adversarial injection.",
-                confidence = 0.94f
-            )
-        )
-
-        finalConsensus = "Konsensus 4 agentů: Hybridní migrace je schválena pod podmínkou nasazení Zero-Trust perimetru, HMAC-SHA256 auditní stopy a 42% tokenové komprese (Q_omnis index: 95%)."
-        isDebating = false
-        consensusReached = true
+        coroutineScope.launch {
+            try {
+                val synthesis = DialecticEngine.conductDialecticDebate(trimmed)
+                val domainsAndColors = listOf(
+                    "SYS" to OmnisCyan,
+                    "ECON" to OmnisAmber,
+                    "LAW" to OmnisViolet,
+                    "SEC" to OmnisEmerald
+                )
+                opinions = synthesis.perspectives.mapIndexed { idx, p ->
+                    val (dom, col) = domainsAndColors[idx % domainsAndColors.size]
+                    ExpertAgentOpinion(
+                        agentName = p.agentName,
+                        roleTitle = p.roleTitle,
+                        domain = dom,
+                        color = col,
+                        statement = p.viewpoint,
+                        confidence = p.epistemicConfidence
+                    )
+                }
+                if (synthesis.perspectives.isEmpty()) {
+                    debateError = synthesis.synthesizedResolution
+                    finalConsensus = ""
+                    consensusReached = false
+                } else {
+                    finalConsensus = synthesis.synthesizedResolution
+                    consensusReached = finalConsensus.isNotBlank()
+                }
+            } catch (e: Exception) {
+                opinions = emptyList()
+                finalConsensus = ""
+                consensusReached = false
+                debateError = "Debata nebyla dokončena: ${e.message ?: "serverová proxy je nedostupná"}"
+            } finally {
+                isDebating = false
+            }
+        }
     }
 
     LazyColumn(
@@ -185,14 +189,44 @@ fun MultiAgentDebateView(
 
                     Button(
                         onClick = { startDebate() },
+                        enabled = !isDebating && topicInput.isNotBlank(),
                         colors = ButtonDefaults.buttonColors(containerColor = OmnisViolet),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.fillMaxWidth().testTag("start_debate_button")
                     ) {
-                        Icon(imageVector = Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("ZAHÁJIT 4-AGENTNÍ DEBATU", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        if (isDebating) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = Color.White,
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("PROBÍHÁ SERVEROVÁ SYNTÉZA...", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        } else {
+                            Icon(imageVector = Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("ZAHÁJIT 4-AGENTNÍ DEBATU", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        }
                     }
+                }
+            }
+        }
+
+        debateError?.let { err ->
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = OmnisCardDark),
+                    border = BorderStroke(1.dp, OmnisRed.copy(alpha = 0.6f)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = err,
+                        color = OmnisRed,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.padding(14.dp)
+                    )
                 }
             }
         }

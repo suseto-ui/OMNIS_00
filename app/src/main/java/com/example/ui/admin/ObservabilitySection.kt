@@ -20,13 +20,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.api.GeminiModelPricing
 import com.example.monitoring.PerformanceMonitor
 import com.example.ui.theme.*
 
 @Composable
 fun AdminObservabilityCard() {
-    val trigger by PerformanceMonitor.metricsUpdateTrigger.collectAsState()
+    val trigger by PerformanceMonitor.metricsUpdateTrigger.collectAsStateWithLifecycle()
 
     // Odvozené metriky (reagují na trigger)
     val totalRequests = remember(trigger) { PerformanceMonitor.getTotalRequests() }
@@ -39,9 +40,9 @@ fun AdminObservabilityCard() {
     val totalCostUsd = remember(trigger) { PerformanceMonitor.getTotalCostUsd() }
     val ecoSavingsUsd = remember(trigger) { PerformanceMonitor.getTotalEcoSavingsUsd() }
     val domainCostMap = remember(trigger) { PerformanceMonitor.getDomainCostMap() }
-    val lastCostUsd by PerformanceMonitor.lastPromptCostUsd.collectAsState()
-    val lastTokens by PerformanceMonitor.lastPromptTokens.collectAsState()
-    val lastModel by PerformanceMonitor.lastModelUsed.collectAsState()
+    val lastCostUsd by PerformanceMonitor.lastPromptCostUsd.collectAsStateWithLifecycle()
+    val lastTokens by PerformanceMonitor.lastPromptTokens.collectAsStateWithLifecycle()
+    val lastModel by PerformanceMonitor.lastModelUsed.collectAsStateWithLifecycle()
 
     Surface(
         shape = RoundedCornerShape(12.dp),

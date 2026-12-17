@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.localization.AppLanguage
 import com.example.ui.localization.AppLocaleManager
 import com.example.ui.theme.*
@@ -85,7 +86,7 @@ fun BeginnerGuideDialog(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val currentLang by AppLocaleManager.currentLanguage.collectAsState()
+    val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
     var currentStepIndex by remember { mutableIntStateOf(0) }
     val step = guideSteps[currentStepIndex]
 

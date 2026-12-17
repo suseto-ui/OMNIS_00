@@ -52,7 +52,7 @@ class HybridOmnisProcessRequest(BaseModel):
 
     user_input: Optional[str] = Field(default=None, min_length=1, max_length=16000)
     domain: Optional[str] = Field(default=None, min_length=2, max_length=64)
-    mode: Optional[Literal["gemma4_local", "groq", "gemini", "openrouter", "all"]] = None
+    mode: Optional[Literal["groq", "gemini", "openrouter", "all"]] = None
     model: Optional[str] = Field(default=None, min_length=2, max_length=128)
     key_slot: Optional[str] = Field(default=None, min_length=2, max_length=80)
 
@@ -257,7 +257,7 @@ async def process_hybrid_omnis_intent(
         "Sovereign Backend je online, ale nemá dostupného žádného LLM poskytovatele "
         f"(vyzkoušené vrstvy: {', '.join(tiers_tried) or 'žádný klíč na serveru'}; "
         f"otevřené jističe: {', '.join(open_breakers) or 'žádné'}). "
-        "Nastavte GEMMA4_API_BASE_URL, GROQ_API_KEY, GEMINI_API_KEY nebo OPENROUTER_API_KEY v .env na serveru."
+        "Nastavte GROQ_API_KEY, GEMINI_API_KEY nebo OPENROUTER_API_KEY v serverovém trezoru nebo .env."
     )
     raise HTTPException(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

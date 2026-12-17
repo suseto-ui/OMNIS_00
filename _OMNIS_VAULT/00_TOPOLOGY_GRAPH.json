@@ -71,7 +71,7 @@
       "subsystem": "Matrix",
       "vault_path": "_OMNIS_VAULT/04_AUDIT_AND_REMEDIATION/impact_verifications.md",
       "status": "VERIFIED",
-      "integrity_hash": "ab99cc760516eb554b6da4a5c73f92f5134e980992305e18ce2b49e5795cac2f"
+      "integrity_hash": "21a68b0e734f52cdc712bc43a8f6754e3980f25a83b955ba6fa4933930df06ce"
     },
     {
       "node_id": "STEP-001",

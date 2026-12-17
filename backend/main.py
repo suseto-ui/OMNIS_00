@@ -464,8 +464,7 @@ async def enforce_https_in_production(request: Request, call_next):
     """Rejects plain HTTP traffic in production (exempting internal health probes & loopback)."""
     if is_production_env() and request.url.path not in _HEALTH_EXEMPT_PATHS:
         client_host = (request.client.host if request.client else "").strip().lower()
-        host_header = (request.headers.get("host") or "").split(":")[0].strip().lower()
-        if client_host not in _LOOPBACK_HOSTS and host_header not in _LOOPBACK_HOSTS:
+        if client_host not in _LOOPBACK_HOSTS:
             proto_raw = request.headers.get("x-forwarded-proto") or request.url.scheme or ""
             scheme = proto_raw.split(",")[0].strip().lower()
             if scheme != "https":
@@ -750,7 +749,7 @@ async def run_unified_llm_cascade(
 async def get_llm_cascade_status(
     _current_user: User = Depends(get_current_user),
 ):
-    """Vrací aktuální stav Circuit Breakerů a načtenou konfiguraci Gemma 4 agenta."""
+    """Vrací aktuální stav Circuit Breakerů serverové LLM kaskády."""
     from backend.app.llm_cascade import get_llm_cascade
 
     return get_llm_cascade().get_breaker_status()

@@ -46,8 +46,26 @@ class HttpResponseTelemetryParserTest {
         val negative = HttpResponseTelemetryParser.parse(httpCode = 429, retryAfterHeader = "-5")
         assertEquals(15L, negative.retryAfterSeconds)
 
-        val httpDate = HttpResponseTelemetryParser.parse(httpCode = 429, retryAfterHeader = "Wed, 21 Oct 2026 07:28:00 GMT")
-        assertEquals(15L, httpDate.retryAfterSeconds)
+        val targetMs = java.time.ZonedDateTime.parse(
+            "Wed, 21 Oct 2026 07:28:00 GMT",
+            java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME
+        ).toInstant().toEpochMilli()
+        val futureHttpDate = HttpResponseTelemetryParser.parse(
+            httpCode = 429,
+            retryAfterHeader = "Wed, 21 Oct 2026 07:28:00 GMT",
+            nowMs = targetMs - 42_000L
+        )
+        assertEquals(42L, futureHttpDate.retryAfterSeconds)
+
+        val pastHttpDate = HttpResponseTelemetryParser.parse(
+            httpCode = 429,
+            retryAfterHeader = "Wed, 21 Oct 2026 07:28:00 GMT",
+            nowMs = targetMs + 10_000L
+        )
+        assertEquals(5L, pastHttpDate.retryAfterSeconds)
+
+        val malformed = HttpResponseTelemetryParser.parse(httpCode = 429, retryAfterHeader = "not-a-valid-retry-after")
+        assertEquals(15L, malformed.retryAfterSeconds)
 
         val overflow = HttpResponseTelemetryParser.parse(httpCode = 429, retryAfterHeader = "99999999999999999999999")
         assertEquals(15L, overflow.retryAfterSeconds)

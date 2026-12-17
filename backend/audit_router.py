@@ -102,7 +102,15 @@ async def log_proof_of_necessity(
             await audit_db.rollback()
         except Exception:
             pass
-        logger.warning("zk_audit_ledger append skipped/fallback: %s", ledger_exc)
+        from backend.config import is_production_env
+
+        if is_production_env():
+            logger.error("CRITICAL: zk_audit_ledger append failed in production: %s", ledger_exc)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Selhal zápis do append-only auditního ledgeru (fail-closed).",
+            ) from ledger_exc
+        logger.warning("zk_audit_ledger append skipped/fallback (non-prod): %s", ledger_exc)
 
     doc_data = req.model_dump()
     doc_data["userId"] = str(current_user.id)
@@ -296,7 +304,15 @@ async def evaluate_akge_8d(
             await db.rollback()
         except Exception:
             pass
-        logger.warning("AKGE ledger append skipped: %s", ledger_exc)
+        from backend.config import is_production_env
+
+        if is_production_env():
+            logger.error("CRITICAL: AKGE ledger append failed in production: %s", ledger_exc)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Selhal zápis do append-only auditního ledgeru (fail-closed).",
+            ) from ledger_exc
+        logger.warning("AKGE ledger append skipped (non-prod): %s", ledger_exc)
 
     if corrupt_check["has_corrupt_input"]:
         rag_hits = []

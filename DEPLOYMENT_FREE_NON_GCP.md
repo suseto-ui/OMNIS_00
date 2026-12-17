@@ -11,7 +11,7 @@ Tento manuál obsahuje kompletní postup pro prvotní i idempotentní aktualizov
 | **Cloud Server & DB** | Spravovaná cloudová DB | **Oracle Cloud Always Free ARM Ampere A1** (2 OCPU, 12 GB RAM, 100–200 GB disk) + **PostgreSQL 17 (`pgvector` + `Apache AGE` + `pgcrypto`)** | **100% připraveno** (`docker-compose.yml` služba `db`, sjednocený `backend/main.py`) · [oracle.com/europe/cloud/free](https://www.oracle.com/europe/cloud/free/) |
 | **Realtime Sync** | Proprietární NoSQL sync | **ElectricSQL 1.8.1** (self-hosted nad PostgreSQL WAL) + **Room v19 SQLCipher AES-256 Cache/Outbox** | **100% připraveno** (`omnis_electric` + `omnis_sync_outbox`) · [electric-sql.com](https://electric-sql.com/) |
 | **Doména & HTTPS** | Spravovaný Load Balancer | **DuckDNS** (zdarma subdoména) + **Caddy 2** (automatický Let's Encrypt TLS) | **100% připraveno** (`Caddyfile` s výchozím `omnisbysuseto.duckdns.org` přepsatelným přes `DOMAIN_NAME`) · [duckdns.org](https://www.duckdns.org/) |
-| **Server Vault & LLM Kaskáda** | Lokální klíče v klientovi / placené API | **Zero-Secret APK + PostgreSQL `secret_vault`** (`VAULT_MASTER_KEY` AES-GCM) -> **Ollama (`gemma4:e4b`) -> Groq -> Gemini -> OpenRouter** | **100% připraveno** (`backend/vault_config_service.py`, `backend/app/llm_cascade.py`) |
+| **Server Vault & LLM Kaskáda** | Lokální klíče v klientovi / placené API | **Zero-Secret APK + PostgreSQL `secret_vault`** (`VAULT_MASTER_KEY` AES-GCM) -> **Groq -> Gemini -> OpenRouter** | **100% připraveno** (`backend/vault_config_service.py`, `backend/app/llm_cascade.py`) |
 | **Android Client Auth & Proxy** | Lokální SDK klíče | **Pre-Auth Gate (`GET /api/v1/client-gate`) -> JWT / Google Sign-In (`POST /api/auth/login`, `/register`, `/google`) -> `GET /api/v1/config/bootstrap`** | **100% připraveno** (`app/build.gradle.kts`, `OmnisAuthService.kt`, `DynamicRuntimeConfigManager.kt`) |
 | **CI/CD & Analýza** | Cloud Build + placená analýza | **GitHub Actions** (`production-ci-cd.yml`, `deploy.yml`) + **SonarQube Cloud Free** | **100% připraveno** · [sonarcloud.io](https://sonarcloud.io/) |
 
@@ -85,10 +85,9 @@ Android zakazuje nešifrovaný HTTP provoz. Doména DuckDNS umožní kontejneru 
 
 Klíče se **nikdy nevkládají do mobilního APK**. Uloží se do `.env` na serveru (při prvním startu se automaticky naimportují do šifrované PostgreSQL tabulky `secret_vault`) nebo je lze kdykoli přidat či rotovat živě přímo v aplikaci v **Admin Hub -> Server Vault** (`POST /api/v1/admin/vault/keys`):
 
-1. **GroqCloud (Tier 2 — ultra-rychlá inference zdarma):** [https://console.groq.com/keys](https://console.groq.com/keys) -> `GROQ_API_KEY`.
-2. **Gemini API (Tier 1/3 — podpora více klíčů pro automatickou rotaci):** [https://aistudio.google.com/apikey](https://aistudio.google.com/apikey) -> `GEMINI_API_KEY`, volitelně `GEMINI_API_KEY_2`, `GEMINI_API_KEY_3` (nebo čárkou oddělený seznam `GEMINI_API_KEYS`).
-3. **OpenRouter (Tier 4 — záložní router `:free` modelů):** [https://openrouter.ai/settings/keys](https://openrouter.ai/settings/keys) -> `OPENROUTER_API_KEY`.
-4. **Ollama (Tier 1 — volitelně lokálně na serveru):** [https://ollama.com/](https://ollama.com/) (`ollama pull gemma4:e4b`). Pokud Ollama na serveru nepoběží, nastavte `LLM_PROVIDER_MODE=all` a kaskáda plynule přepne na Gemini / Groq / OpenRouter.
+1. **GroqCloud (Tier 1 — ultra-rychlá inference zdarma):** [https://console.groq.com/keys](https://console.groq.com/keys) -> `GROQ_API_KEY`.
+2. **Gemini API (Tier 2 — podpora více klíčů pro automatickou rotaci):** [https://aistudio.google.com/apikey](https://aistudio.google.com/apikey) -> `GEMINI_API_KEY`, volitelně `GEMINI_API_KEY_2`, `GEMINI_API_KEY_3` (nebo čárkou oddělený seznam `GEMINI_API_KEYS`).
+3. **OpenRouter (Tier 3 — záložní router `:free` modelů):** [https://openrouter.ai/settings/keys](https://openrouter.ai/settings/keys) -> `OPENROUTER_API_KEY`.
 
 ---
 
@@ -189,8 +188,6 @@ GOOGLE_CLIENT_ID=
 
 # Zero-Cost Multi-Provider LLM Cascade (automaticky seedováno do Server Vaultu)
 LLM_PROVIDER_MODE=all
-GEMMA4_API_BASE_URL=http://host.docker.internal:11434/v1
-GEMMA4_MODEL_NAME=gemma4:e4b
 GROQ_API_KEY=<VAS_GROQ_API_KEY>
 GEMINI_API_KEY=<VAS_GEMINI_API_KEY>
 GEMINI_API_KEY_2=
@@ -257,7 +254,7 @@ Při jakékoli budoucí aktualizaci kódu či databázového schématu na běž�
 - **Z Windows PowerShellu:** `pwsh -File scripts/deploy_oci_ps.ps1` (volitelně s `-SkipBackup`, `-BuildAndroid`, `-RollbackOnFail`)
 - **Přímo na OCI / z Linuxu:** `./scripts/deploy_oracle_cloud.sh`
 
-Oba skripty před aktualizací automaticky pořídí zálohu PostgreSQL 17 (`pg_dump`), zachovají existující `VAULT_MASTER_KEY` a klíče v `secret_vault` (doplní pouze chybějící proměnné z `.env.example`), aktualizují nejprve databázi (`db`) a schéma (včetně verzovaných migrací **Alembic** a zajištění tabulek `secret_vault`, `runtime_config`, `model_registry`, `prompt_policies`), ověří datovou paritu před/po aktualizaci a zkontrolují živé sondy a endpointy (`/livez`, `/readyz`, `/healthz`, `/api/v1/health`, `/sync/health/ping`, `/api/v1/client-gate`, `/api/v1/inference/analyze`) přes `scripts/verify_cutover.sh`. Backendový kontejner běží v jedno-workerové topologii Gunicorn (`--workers 1 --threads 4`), která zachovává konzistentní process-local in-memory `InferenceRateLimiter` bez nutnosti nasazovat Redis; Android klient navíc sonduje `GET /readyz` a v reálném čase zobrazuje odpočet `HTTP 429 Retry-After` (včetně přesného UTC půlnočního resetu pro denní kvóty) a `X-RateLimit-*` hlavičky.
+Oba skripty před aktualizací automaticky pořídí zálohu PostgreSQL 17 (`pg_dump`), zachovají existující `VAULT_MASTER_KEY` a klíče v `secret_vault` (doplní pouze chybějící proměnné z `.env.example`), aktualizují nejprve databázi (`db`) a schéma (včetně verzovaných migrací **Alembic** `0001_initial_schema` -> `0002_schema_variable_parity` a zajištění tabulek `secret_vault`, `runtime_config`, `model_registry`, `prompt_policies`), ověří datovou paritu před/po aktualizaci a zkontrolují živé sondy a endpointy (`/livez`, `/readyz`, `/healthz`, `/api/v1/health`, `/sync/health/ping`, `/api/v1/client-gate`, `/api/v1/inference/analyze`) přes `scripts/verify_cutover.sh`. Backendový kontejner běží v jedno-workerové topologii Gunicorn (`--workers 1 --threads 4`), která zachovává konzistentní process-local in-memory `InferenceRateLimiter` bez nutnosti nasazovat Redis; Android klient navíc sonduje `GET /readyz` a v reálném čase zobrazuje odpočet `HTTP 429 Retry-After` (včetně přesného UTC půlnočního resetu pro denní kvóty) a `X-RateLimit-*` hlavičky. Před otevřením pilotního nebo produkčního provozu vždy proveďte kompletní kontrolu podle **`TEST_OPERATION_PROTOCOL.md`** (včetně Go/No-Go kritérií).
 
 ---
 

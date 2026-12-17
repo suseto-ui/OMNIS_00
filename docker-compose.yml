@@ -96,9 +96,7 @@ services:
       USE_OSS_POSTGRES_SYNC: ${USE_OSS_POSTGRES_SYNC:-true}
       REQUIRE_APP_CHECK: ${REQUIRE_APP_CHECK:-false}
       AGE_GRAPH_NAME: ${AGE_GRAPH_NAME:-omnis_causal_graph}
-      LLM_PROVIDER_MODE: ${LLM_PROVIDER_MODE:-gemma4_local}
-      GEMMA4_API_BASE_URL: ${GEMMA4_API_BASE_URL:-http://host.docker.internal:11434/v1}
-      GEMMA4_MODEL_NAME: ${GEMMA4_MODEL_NAME:-gemma4:e4b}
+      LLM_PROVIDER_MODE: ${LLM_PROVIDER_MODE:-all}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash}
       GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-gemini-embedding-001}
       GROQ_API_KEY: ${GROQ_API_KEY:-}

@@ -1,7 +1,7 @@
 """
 O.M.N.I.S. APEX v4.5.0-GA — Fáze 3 & 4 Unit & Hardening Testy
 Ověřuje:
-1. Sjednocenou bránu LLM inference (`LLMCascadeRouter`, `tools/gemma4/agent.yaml`, `ProviderCircuitBreaker` CLOSED->OPEN->HALF_OPEN->CLOSED).
+1. Sjednocenou bránu LLM inference (`LLMCascadeRouter`, `ProviderCircuitBreaker` CLOSED->OPEN->HALF_OPEN->CLOSED).
 2. Hranové ošetření 8D tenzorového jádra (`NaN`/`Inf` sanitizace, L2-normalizace 64D vektorů, Shannonova entropie v bráně G6).
 3. Striktní izolaci rolí `STANDARD_USER` vs. `ADMIN_OPERATOR` a kryptografickou verifikaci ZK Audit Ledgeru.
 """
@@ -19,7 +19,6 @@ from backend.app.llm_cascade import (
     CircuitState,
     LLMCascadeRouter,
     ProviderCircuitBreaker,
-    load_gemma4_agent_config,
     parse_retry_after_seconds,
 )
 from backend.csr_graph import (
@@ -47,15 +46,10 @@ HAS_FASTAPI = importlib.util.find_spec("fastapi") is not None
 
 
 class TestPhase3LlmCascadeAndTensorEdgeCases(unittest.TestCase):
-    def test_gemma4_agent_yaml_loaded_and_circuit_breaker_transitions(self):
-        cfg = load_gemma4_agent_config()
-        self.assertEqual(cfg["agent_name"], "gemma4-patch-specialist")
-        self.assertEqual(cfg["context_window"], 8192)
-        self.assertAlmostEqual(cfg["temperature"], 0.1, places=4)
-
+    def test_provider_circuit_breaker_transitions(self):
         now_clock = [100.0]
         breaker = ProviderCircuitBreaker(
-            name="gemma4_local",
+            name="groq",
             failure_threshold=3,
             recovery_timeout_seconds=60.0,
             clock=lambda: now_clock[0],
@@ -102,6 +96,14 @@ class TestPhase3LlmCascadeAndTensorEdgeCases(unittest.TestCase):
 
     def test_llm_cascade_falls_back_deterministically_when_all_breakers_open(self):
         router = LLMCascadeRouter()
+        router.reload_from_vault(
+            {
+                "groq_key": "test-groq-key",
+                "gemini_key": "test-gemini-key",
+                "openrouter_key": "test-or-key",
+                "mode": "all",
+            }
+        )
         for breaker in router.breakers.values():
             breaker.state = CircuitState.OPEN
             breaker.opened_at = 999999999.0
@@ -110,7 +112,7 @@ class TestPhase3LlmCascadeAndTensorEdgeCases(unittest.TestCase):
         res = asyncio.run(router.generate_completion([{"role": "user", "content": "Verify resilience"}]))
         self.assertEqual(res["status"], "fallback")
         self.assertTrue(res["degraded_mode"])
-        self.assertIn("gemma4_local", res["open_circuit_breakers"])
+        self.assertIn("groq", res["open_circuit_breakers"])
 
     def test_nan_inf_sanitization_and_64d_l2_normalization(self):
         self.assertEqual(_sanitize_unit_float(float("nan"), default=0.5), 0.5)

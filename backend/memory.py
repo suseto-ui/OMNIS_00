@@ -51,7 +51,7 @@ async def background_record_vector_memory(
     memory_type: str = "semantic",
     metadata_json: Optional[dict] = None,
 ) -> None:
-    """Background task to asynchronously generate embedding and save 768D + 64D vector imprint."""
+    """Background task to asynchronously compute embedding and persist L2-normalized 64D vector imprint."""
     try:
         embedding = await cognitive_service.generate_embedding(content)
         embedding_64 = project_embedding_to_64d(embedding)

@@ -2,6 +2,8 @@ package com.example.gateway
 
 import okhttp3.Response
 import org.json.JSONObject
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 
 data class HttpResponseTelemetry(
     val httpCode: Int,
@@ -39,7 +41,8 @@ object HttpResponseTelemetryParser {
     ): HttpResponseTelemetry {
         val parsedRetryAfter = parseRetryAfterSeconds(
             httpCode = httpCode,
-            retryAfterHeader = retryAfterHeader
+            retryAfterHeader = retryAfterHeader,
+            nowMs = nowMs
         )
         val parsedLimit = parseNonNegativeInt(limitHeader)
         val rawRemaining = parseNonNegativeInt(remainingHeader)
@@ -75,14 +78,27 @@ object HttpResponseTelemetryParser {
         )
     }
 
-    internal fun parseRetryAfterSeconds(httpCode: Int, retryAfterHeader: String?): Long? {
+    internal fun parseRetryAfterSeconds(
+        httpCode: Int,
+        retryAfterHeader: String?,
+        nowMs: Long = System.currentTimeMillis()
+    ): Long? {
         val trimmed = retryAfterHeader?.trim()
-        val parsed = if (!trimmed.isNullOrEmpty() && DECIMAL_DIGITS_REGEX.matches(trimmed)) {
+        val parsed = if (trimmed.isNullOrEmpty()) {
+            null
+        } else if (DECIMAL_DIGITS_REGEX.matches(trimmed)) {
             trimmed.toLongOrNull()
                 ?.takeIf { it in 0L..86_400L }
                 ?.coerceIn(MIN_RETRY_AFTER_SEC, MAX_RETRY_AFTER_SEC)
         } else {
-            null
+            // PROČ: RFC 9110 povoluje v hlavičce Retry-After jak delta sekundy, tak HTTP-date (IMF-fixdate).
+            runCatching {
+                val targetEpochMs = ZonedDateTime.parse(trimmed, DateTimeFormatter.RFC_1123_DATE_TIME)
+                    .toInstant()
+                    .toEpochMilli()
+                val deltaSec = if (targetEpochMs <= nowMs) 0L else (targetEpochMs - nowMs + 999L) / 1000L
+                deltaSec.coerceIn(MIN_RETRY_AFTER_SEC, MAX_RETRY_AFTER_SEC)
+            }.getOrNull()
         }
         return parsed ?: if (httpCode == 429) DEFAULT_429_RETRY_AFTER_SEC else null
     }

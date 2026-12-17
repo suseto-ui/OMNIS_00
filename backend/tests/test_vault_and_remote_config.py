@@ -341,13 +341,12 @@ class TestThreeKeySequenceAndModelUnification(unittest.TestCase):
             "gemini-2.5-flash",
             "gemini-flash-latest",
             "gemini-3.1-pro-preview",
-            "gemma4:e4b",
             "llama-3.3-70b-versatile",
             "openrouter/free",
         ):
             self.assertIn(canonical_model, guard_src)
             self.assertIn(canonical_model, vault_src)
-        for phantom in ("gemma-4-26b-a4b-it", "gemma-4-31b-it", "gemma4-local"):
+        for phantom in ("gemma-4-26b-a4b-it", "gemma-4-31b-it", "gemma4-local", "gemma4:e4b", "gemma4_local"):
             self.assertNotIn(phantom, vault_src)
 
 

@@ -290,14 +290,14 @@ class OmnisQueryOutputVerificationTest {
     }
 
     @Test
-    fun `verify default runtime produces real structured cognitive result and no error message`() = runTest(testDispatcher) {
-        // Ensure customApiService is null (default production runtime)
+    fun `verify default runtime enters standby circuit breaker mode without fake local synthesis when offline`() = runTest(testDispatcher) {
+        // Ensure customApiService is null (default production Zero-Secret online-only runtime)
         OmnisGeminiClient.customApiService = null
 
         val viewModel = OmnisViewModel(application, repository)
         advanceUntilIdle()
 
-        // Act: User enters "znovu"
+        // Act: User submits query while offline / unauthenticated
         val query = "znovu"
         viewModel.onQueryChange(query)
         viewModel.sendQuery()
@@ -306,18 +306,19 @@ class OmnisQueryOutputVerificationTest {
         }
         advanceUntilIdle()
 
-        // Assert: Result must be a real synthesis, not an error
+        // Assert: Must enter [POHOTOVOSTNÍ REŽIM] (Zero-Simulation, never fake local AI)
         assertFalse(viewModel.isLoading.value)
-        assertTrue("System dimension must be non-zero", viewModel.simSys.value > 0.5f)
-        assertTrue("Security dimension must be non-zero", viewModel.simSec.value > 0.5f)
+        assertEquals(0.0f, viewModel.simSys.value, 0.001f)
+        assertEquals(0.0f, viewModel.simSec.value, 0.001f)
 
         val records = fakeDao.getAllRecords().first { it.size >= 2 }
-        val asstRecord = records.find { it.role == "assistant" && it.content.contains("rekurzivní") || it.content.contains("O.M.N.I.S.") }
-        assertNotNull("Assistant synthesized record must be present", asstRecord)
-        assertFalse("Output must not contain error message", asstRecord!!.content.contains("Kritické selhání"))
-        assertTrue("Cognitive thoughts must be populated", asstRecord.cognitiveProcess.isNotBlank())
-        assertTrue("Follow up questions must be populated", asstRecord.followUpQuestions.isNotBlank())
-        assertTrue("Composite score must be positive", asstRecord.compositeScore > 0.5f)
+        val asstRecord = records.find { it.role == "assistant" }
+        assertNotNull("Standby assistant record must be present", asstRecord)
+        assertTrue(
+            "Output must enter [POHOTOVOSTNÍ REŽIM] when backend proxy is unreachable",
+            asstRecord!!.content.contains("[POHOTOVOSTNÍ REŽIM]")
+        )
+        assertEquals(0.0f, asstRecord.compositeScore, 0.001f)
     }
 }
 

@@ -126,8 +126,7 @@ DEFAULT_RUNTIME_CONFIGS: List[Dict[str, Any]] = [
         "is_public_preauth": False,
         "description": "Parametry směrování kaskády LLM poskytovatelů, 3-klíčové sekvence a ECO optimalizace.",
         "value_json": {
-            "mode": "gemma4_local",
-            "gemma_model": "gemma4:e4b",
+            "mode": "all",
             "gemini_model": "gemini-3.5-flash",
             "execution_model": "gemini-3.5-flash",
             "key_rotation_mode": "AUTO",
@@ -135,7 +134,7 @@ DEFAULT_RUNTIME_CONFIGS: List[Dict[str, Any]] = [
             "allow_failover_on_manual": True,
             "timeout_ms": 15000,
             "eco_compression_ratio": 0.65,
-            "max_failover_hops": 4,
+            "max_failover_hops": 3,
         },
     },
     {
@@ -214,19 +213,6 @@ DEFAULT_MODELS: List[Dict[str, Any]] = [
         "is_enabled": True,
         "is_default_eco": False,
         "is_default_pro": True,
-    },
-    {
-        "model_id": "gemma4:e4b",
-        "provider": "gemma4_local",
-        "display_name": "Gemma 4 Edge (Server Local)",
-        "tier": "edge",
-        "capabilities_json": ["text", "dialectic", "summarize"],
-        "allowed_roles_json": ["STANDARD_USER", "AUDITOR", "ADMIN_OPERATOR"],
-        "priority": 50,
-        "max_tokens": 4096,
-        "is_enabled": True,
-        "is_default_eco": False,
-        "is_default_pro": False,
     },
     {
         "model_id": "llama-3.3-70b-versatile",
@@ -706,7 +692,6 @@ async def reload_runtime_key_pools(db: AsyncSession) -> None:
             "groq_key": first_groq if (first_groq or rows) else cascade_router.groq_key,
             "openrouter_key": first_openrouter if (first_openrouter or rows) else cascade_router.openrouter_key,
             "mode": cascade_cfg.get("mode") or cascade_router.mode,
-            "gemma_model": cascade_cfg.get("gemma_model") or cascade_router.gemma_model,
             "gemini_model": cascade_cfg.get("gemini_model") or cascade_router.gemini_model,
             "execution_model": cascade_cfg.get("execution_model") or cascade_cfg.get("gemini_model") or cascade_router.execution_model,
             "key_rotation_mode": key_pool.key_mode,
@@ -956,7 +941,7 @@ async def build_bootstrap_payload(user: User, db: AsyncSession) -> Dict[str, Any
         "feature_flags": feature_flags,
         "quotas": role_quota,
         "cascade_routing": {
-            "mode": cascade_routing.get("mode", "gemma4_local"),
+            "mode": cascade_routing.get("mode", "all"),
             "timeout_ms": int(cascade_routing.get("timeout_ms", 15000)),
             "eco_compression_ratio": float(cascade_routing.get("eco_compression_ratio", 0.65)),
         },
@@ -989,7 +974,7 @@ async def get_admin_execution_config(db: AsyncSession) -> Dict[str, Any]:
     )
     return {
         "execution_model": execution_model,
-        "cascade_mode": str(cascade_cfg.get("mode") or get_llm_cascade().mode or "gemma4_local"),
+        "cascade_mode": str(cascade_cfg.get("mode") or get_llm_cascade().mode or "all"),
         "key_rotation_mode": str(seq_state.get("mode") or cascade_cfg.get("key_rotation_mode") or "AUTO"),
         "pinned_key_slot": seq_state.get("pinned_slot") or cascade_cfg.get("pinned_key_slot"),
         "active_key_slot": seq_state.get("active_slot"),
@@ -1653,8 +1638,6 @@ async def update_vault_sequence_control(
         cascade_patch["execution_model"] = validated_exec_model
         if validated_exec_model.startswith("gemini"):
             cascade_patch["gemini_model"] = validated_exec_model
-        elif validated_exec_model.startswith("gemma4"):
-            cascade_patch["gemma_model"] = validated_exec_model
 
     if clean_action == "SET_SLOT":
         if not clean_slot:
@@ -1723,7 +1706,6 @@ async def update_vault_sequence_control(
         {
             "gemini_entries": [(e.name, e.raw_key) for e in key_pool.entries],
             "gemini_key": active_entry.raw_key if active_entry else cascade_router.gemini_key,
-            "gemma_model": updated_cfg.get("gemma_model") or cascade_router.gemma_model,
             "gemini_model": updated_cfg.get("gemini_model") or cascade_router.gemini_model,
             "execution_model": updated_cfg.get("execution_model") or cascade_router.execution_model,
             "key_rotation_mode": key_pool.key_mode,

@@ -12,6 +12,7 @@ import binascii
 import ipaddress
 import logging
 import os
+import threading
 import time
 import uuid
 from collections import defaultdict, deque
@@ -56,7 +57,6 @@ DEFAULT_MODEL_WHITELIST: Set[str] = {
     "gemini-2.5-flash",
     "gemini-flash-latest",
     "gemini-3.1-pro-preview",
-    "gemma4:e4b",
     "llama-3.3-70b-versatile",
     "openrouter/free",
 }
@@ -161,7 +161,7 @@ class CascadeInferenceRequest(BaseModel):
         max_length=MAX_CASCADE_MESSAGES,
     )
     prompt: Optional[str] = Field(default=None, min_length=1, max_length=MAX_MESSAGE_CHARS)
-    mode: Optional[Literal["gemma4_local", "groq", "gemini", "openrouter", "all"]] = None
+    mode: Optional[Literal["groq", "gemini", "openrouter", "all"]] = None
     model: Optional[str] = Field(default=None, min_length=2, max_length=128)
     key_slot: Optional[str] = Field(default=None, min_length=2, max_length=80)
     max_tokens: Optional[int] = Field(default=None, ge=64, le=16384)
@@ -397,15 +397,19 @@ class InferenceRateLimiter:
     """Thread/async-safe sliding-window rate limiter + denní kvóty tokenů a nákladů per user_id."""
 
     def __init__(self) -> None:
-        self._lock = asyncio.Lock()
+        # PROČ: Gunicorn běží v režimu `--workers 1 --threads 4`, takže zamykání přes asyncio.Lock
+        # nezabrání souběhu napříč vlákny ani různými event loopy; synchronní kritická sekce
+        # bez `await` musí být chráněna přes threading.RLock.
+        self._lock = threading.RLock()
         self._user_windows: Dict[str, Deque[float]] = defaultdict(deque)
         self._ip_windows: Dict[str, Deque[float]] = defaultdict(deque)
         self._daily_usage: Dict[str, _DailyUserUsage] = {}
 
     def reset(self) -> None:
-        self._user_windows.clear()
-        self._ip_windows.clear()
-        self._daily_usage.clear()
+        with self._lock:
+            self._user_windows.clear()
+            self._ip_windows.clear()
+            self._daily_usage.clear()
 
     def _current_limits(self, user_role: str) -> Tuple[int, int, int, int, float]:
         settings = OmnisSettings()
@@ -452,7 +456,7 @@ class InferenceRateLimiter:
         midnight_retry = self._seconds_until_utc_midnight(now_utc)
         user_rpm, ip_rpm, daily_tokens, daily_requests, daily_cost = self._current_limits(str(user.role or "STANDARD_USER"))
 
-        async with self._lock:
+        with self._lock:
             u_win = self._user_windows[f"{scope}:{user_id}"]
             ip_win = self._ip_windows[f"{scope}:{client_ip}"]
             self._prune_window(u_win, now)
@@ -539,7 +543,7 @@ class InferenceRateLimiter:
         added_tokens = max(0, prompt_tokens) + max(0, completion_tokens)
         added_cost = estimate_cost_usd(prompt_tokens, completion_tokens)
 
-        async with self._lock:
+        with self._lock:
             usage = self._get_or_rotate_daily(user_id, today)
             usage.requests += 1
             usage.tokens += added_tokens

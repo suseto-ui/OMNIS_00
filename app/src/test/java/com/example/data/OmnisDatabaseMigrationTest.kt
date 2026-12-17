@@ -170,4 +170,43 @@ class OmnisDatabaseMigrationTest {
         }
         roomDb.close()
     }
+
+    @Test
+    fun migrate12To19_endToEndPreservesAllData() {
+        helper.createDatabase("omnis_migration_12_19_db", 12).apply {
+            execSQL(
+                """
+                INSERT INTO omnis_messages (
+                    id, role, content, cognitiveProcess, followUpQuestions,
+                    valSys, valEcon, valPsych, valEco, valLaw, valSec, valPhys, valSoc,
+                    compositeScore, domain, attachedImagePath, timestamp, defenseTier, defenseNotes,
+                    isSyncedToPostgres, threadId, threadTitle, userName, isGlitchTriggered,
+                    topologicalDiagnostic, zkSnarkCommitmentHash, proofOfNecessity,
+                    confidenceScore, reliabilityStatus, suggestedClarifications
+                ) VALUES (
+                    99, 'user', 'E2E migration check', 'PHASE_1', '',
+                    0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8,
+                    0.8, 'SYS', NULL, 1700000999000, 'APPROVED', '',
+                    0, 'thread_e2e', 'E2E', 'susetofu', 0,
+                    NULL, 'commit_99', 'PoN_99',
+                    0.95, 'HIGH', ''
+                )
+                """.trimIndent()
+            )
+            close()
+        }
+
+        val migrated = helper.runMigrationsAndValidate(
+            "omnis_migration_12_19_db",
+            19,
+            true,
+            *OmnisDatabase.ALL_MIGRATIONS
+        )
+        migrated.query("SELECT content FROM omnis_messages WHERE id = 99").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("E2E migration check", c.getString(0))
+        }
+        migrated.close()
+    }
 }
+

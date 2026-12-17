@@ -4,6 +4,7 @@ Deterministická meta-analýza dlouhodobých a sekundárních dopadů napříč 
 """
 
 from __future__ import annotations
+import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
@@ -82,6 +83,15 @@ class ConsequenceRiskAnalyzer:
         if parsed_vectors and isinstance(parsed_vectors, list):
             for pv in parsed_vectors:
                 if isinstance(pv, dict):
+                    raw_entropy = pv.get("entropy_impact", 0.04)
+                    safe_entropy_impact = 0.04
+                    if not isinstance(raw_entropy, bool):
+                        try:
+                            numeric_entropy = float(raw_entropy)
+                            if math.isfinite(numeric_entropy):
+                                safe_entropy_impact = min(1.0, max(0.0, numeric_entropy))
+                        except (TypeError, ValueError):
+                            pass
                     vectors.append(
                         RiskVectorItem(
                             domain=pv.get("domain", "Obecná systémová dynamika"),
@@ -90,7 +100,7 @@ class ConsequenceRiskAnalyzer:
                             probability=str(pv.get("probability", "LOW")).upper(),
                             mitigation=pv.get("mitigation", "Aplikace invariantu integrity"),
                             cascade_timeline=pv.get("cascade_timeline", "T+30_days"),
-                            entropy_impact=float(pv.get("entropy_impact", 0.04)),
+                            entropy_impact=safe_entropy_impact,
                         )
                     )
 
@@ -108,8 +118,14 @@ class ConsequenceRiskAnalyzer:
             prob_m = prob_multipliers.get(v.probability, 1.0)
             raw_risk += sev_m * prob_m
 
-        if "risk_index" in self.parsed and isinstance(self.parsed["risk_index"], (int, float)):
-            risk_index = float(self.parsed["risk_index"])
+        raw_ri = self.parsed.get("risk_index")
+        if (
+            raw_ri is not None
+            and not isinstance(raw_ri, bool)
+            and isinstance(raw_ri, (int, float))
+            and math.isfinite(float(raw_ri))
+        ):
+            risk_index = round(min(1.0, max(0.001, float(raw_ri))), 3)
         else:
             risk_index = round(min(1.0, max(0.001, raw_risk)), 3)
 

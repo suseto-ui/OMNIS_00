@@ -63,7 +63,7 @@ fun ChatView(
     val currentRole by viewModel.currentRole.collectAsStateWithLifecycle()
     val userExperienceMode by viewModel.userExperienceMode.collectAsStateWithLifecycle()
     val scrollToId by viewModel.scrollToId.collectAsStateWithLifecycle()
-    val cognitiveError by viewModel.cognitiveError.collectAsState()
+    val cognitiveError by viewModel.cognitiveError.collectAsStateWithLifecycle()
     val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
     val isEnglish = currentLang == AppLanguage.EN
 

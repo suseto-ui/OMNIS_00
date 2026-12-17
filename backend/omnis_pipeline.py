@@ -9,6 +9,7 @@ Deterministic, modular implementation of the 5 core functions:
 """
 
 from __future__ import annotations
+import math
 from typing import Any, Dict, List, Optional, Annotated
 from pydantic import BaseModel, Field, ConfigDict
 
@@ -274,7 +275,7 @@ def phase_4_deterministic_execution(
     artifact_type = "Produkční exekuční kód a systémová direktiva"
     execution_steps = [
         "Nasazení verifikovaného modulu do běhového prostředí",
-        "Aktivace živé telemetrie a napojení na /api/health-check",
+        "Aktivace živé telemetrie a napojení na /readyz",
         "Nastavení automatického sběru zpětné vazby do autopoietické paměti",
     ]
     concrete_output = (
@@ -321,11 +322,17 @@ def phase_5_impact_matrix_and_reflection(
     # [REFAKTORIZACE - SLABÉ MÍSTO]: Původní kód selhával, pokud LLM vrátil nečíselnou hodnotu (např. string "N/A").
     # Přidán bezpečný parser. Také odstraněny falešně vysoké defaultní hodnoty (0.91), které lhaly o úspěšnosti, pokud API selhalo.
     # Nyní systém padá na neutrální střed (0.5), což signalizuje nedostatek dat.
-    def safe_float(val: Any, default: float = 0.5) -> float:
+    def safe_float(val: Any, default: float = 0.5, low: float = 0.0, high: float = 1.0) -> float:
+        # PROČ: bool je podtřídou int a NaN/Inf obchází min/max ořez; ne-konečné vstupy musíme zachytit dřív.
+        if isinstance(val, bool) or val is None:
+            return default
         try:
-            return float(val)
+            numeric = float(val)
         except (ValueError, TypeError):
             return default
+        if not math.isfinite(numeric):
+            return default
+        return max(low, min(high, numeric))
 
     if raw_scores:
         sys = safe_float(raw_scores.get("sys"), 0.5)
@@ -347,7 +354,7 @@ def phase_5_impact_matrix_and_reflection(
 
     if parsed_red_team:
         summary = parsed_red_team.get("risk_landscape_summary", summary)
-        surface_delta = safe_float(parsed_red_team.get("attack_surface_delta"), 0.0)
+        surface_delta = safe_float(parsed_red_team.get("attack_surface_delta"), 0.0, low=-1.0, high=1.0)
         raw_findings = parsed_red_team.get("findings", [])
         if isinstance(raw_findings, list):
             for rf in raw_findings:

@@ -279,13 +279,7 @@ def test_llm_cascade_circuit_breakers_and_failover(monkeypatch: pytest.MonkeyPat
     breaker.record_success()
     assert breaker.state == cascade_mod.CircuitState.CLOSED
 
-    cfg_yaml = tmp_path / "agent.yaml"
-    cfg_yaml.write_text('agent_name: "custom-gemma"\nadapter_path: "a.safetensors"\ncontext_window: 4096\ntemperature: 0.2\n', encoding="utf-8")
-    loaded = cascade_mod.load_gemma4_agent_config(cfg_yaml)
-    assert loaded["agent_name"] == "custom-gemma"
-    assert loaded["context_window"] == 4096
-
-    router = cascade_mod.LLMCascadeRouter(agent_config_path=cfg_yaml)
+    router = cascade_mod.LLMCascadeRouter()
     router.reload_from_vault({"gemini_key": "gem-k", "groq_key": "groq-k", "openrouter_key": "or-k", "mode": "all", "reset_breakers": True})
 
     class _FakeResp:
@@ -298,7 +292,6 @@ def test_llm_cascade_circuit_breakers_and_failover(monkeypatch: pytest.MonkeyPat
             return self._body
 
     outcomes: Dict[str, Any] = {
-        "localhost": _FakeResp(429, {}, {"Retry-After": "10"}),
         "groq": _FakeResp(200, {"choices": [{"message": {"content": "Groq OK"}}]}),
         "generativelanguage": _FakeResp(200, {"candidates": [{"content": {"parts": [{"text": "Gemini OK"}]}}]}),
         "openrouter": _FakeResp(200, {"choices": [{"message": {"content": "OpenRouter OK"}}]}),
@@ -321,7 +314,7 @@ def test_llm_cascade_circuit_breakers_and_failover(monkeypatch: pytest.MonkeyPat
                 return outcomes["generativelanguage"]
             if "openrouter.ai" in url:
                 return outcomes["openrouter"]
-            return outcomes["localhost"]
+            return _FakeResp(503, {})
 
     import httpx
 

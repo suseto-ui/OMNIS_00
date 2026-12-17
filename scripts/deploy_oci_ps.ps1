@@ -473,12 +473,6 @@ if [ -f "$RemoteDir/.env" ]; then cat "$RemoteDir/.env"; fi
         Write-Log "Stavajici VAULT_MASTER_KEY zachovan beze zmeny ($(Get-MaskedPreview $envMap['VAULT_MASTER_KEY']))." "PASS"
     }
 
-    if (-not $envMap.Contains("GEMMA4_API_BASE_URL") -or [string]::IsNullOrWhiteSpace($envMap["GEMMA4_API_BASE_URL"])) {
-        $envMap["GEMMA4_API_BASE_URL"] = "http://host.docker.internal:11434/v1"; $envUpdated = $true
-    }
-    if (-not $envMap.Contains("GEMMA4_MODEL_NAME") -or [string]::IsNullOrWhiteSpace($envMap["GEMMA4_MODEL_NAME"])) {
-        $envMap["GEMMA4_MODEL_NAME"] = "gemma4:e4b"; $envUpdated = $true
-    }
 
     if ($InteractiveSecrets) {
         $promptTargets = @(

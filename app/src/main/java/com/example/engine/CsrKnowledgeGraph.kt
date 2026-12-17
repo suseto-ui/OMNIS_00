@@ -23,6 +23,8 @@ class CsrKnowledgeGraph(
     val nodeCount: Int = domainNames.size
     private val domainIndexMap: Map<String, Int> = domainNames.withIndex().associate { it.value to it.index }
 
+    private fun Float.finiteOr(fallback: Float): Float = if (this.isFinite()) this else fallback
+
     init {
         require(rowOffsets.size == nodeCount + 1) {
             "rowOffsets size (${rowOffsets.size}) must be nodeCount + 1 (${nodeCount + 1})"
@@ -62,7 +64,7 @@ class CsrKnowledgeGraph(
 
             for (k in rowStart until rowEnd) {
                 val neighbor = colIndices[k]
-                val weight = weights[k].coerceIn(0.01f, 1.0f)
+                val weight = weights[k].finiteOr(0.5f).coerceIn(0.01f, 1.0f)
                 val resistance = 1.0f / weight // vyšší vazba = nižší kauzální odpor
                 val newDist = currentDist + resistance
 
@@ -101,17 +103,17 @@ class CsrKnowledgeGraph(
         val xIdx = domainIndexMap[interventionDomain] ?: return currentValues[targetDomain] ?: 0.5f
         val yIdx = domainIndexMap[targetDomain] ?: return currentValues[targetDomain] ?: 0.5f
 
-        val xVal = interventionValue.coerceIn(0.0f, 1.0f)
+        val xVal = interventionValue.finiteOr(0.5f).coerceIn(0.0f, 1.0f)
         if (xIdx == yIdx) return xVal
 
-        val originalX = (currentValues[interventionDomain] ?: 0.5f).coerceIn(0.0f, 1.0f)
+        val originalX = (currentValues[interventionDomain] ?: 0.5f).finiteOr(0.5f).coerceIn(0.0f, 1.0f)
         val deltaX = xVal - originalX
 
         // Hledání všech kauzálních cest z X do Y (G_{\bar{X}}: X nemá příchozí vlivy, pouze vysílá)
         val causalPath = findShortestCausalPath(interventionDomain, targetDomain)
         if (causalPath.isEmpty()) {
             // Žádné kauzální spojení: intervence na X neovlivní Y
-            return currentValues[targetDomain] ?: 0.5f
+            return (currentValues[targetDomain] ?: 0.5f).finiteOr(0.5f)
         }
 
         // Kumulativní kauzální přenos: násobek vah podél cesty s exponenciálním tlumením
@@ -126,16 +128,16 @@ class CsrKnowledgeGraph(
             val end = rowOffsets[uIdx + 1]
             for (k in start until end) {
                 if (colIndices[k] == vIdx) {
-                    edgeWeight = weights[k]
+                    edgeWeight = weights[k].finiteOr(0.5f).coerceIn(0.01f, 1.0f)
                     break
                 }
             }
             cumulativeTransfer *= edgeWeight
         }
 
-        val originalY = (currentValues[targetDomain] ?: 0.5f).coerceIn(0.0f, 1.0f)
+        val originalY = (currentValues[targetDomain] ?: 0.5f).finiteOr(0.5f).coerceIn(0.0f, 1.0f)
         val inducedDeltaY = deltaX * cumulativeTransfer
-        val finalY = (originalY + inducedDeltaY).coerceIn(0.05f, 1.0f)
+        val finalY = (originalY + inducedDeltaY).finiteOr(originalY).coerceIn(0.05f, 1.0f)
         return (finalY * 1000f).toInt() / 1000f
     }
 
@@ -149,7 +151,7 @@ class CsrKnowledgeGraph(
         var failingCount = 0
 
         for (domain in domainNames) {
-            val score = domainScores[domain] ?: 0.5f
+            val score = (domainScores[domain] ?: 0.5f).finiteOr(0.5f)
             if (score < 0.40f) {
                 failingCount++
             }

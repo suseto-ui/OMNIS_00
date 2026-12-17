@@ -76,7 +76,7 @@ EOF
 cat > "${RELEASE_DIR}/RELEASE_NOTES.md" <<'EOF'
 # O.M.N.I.S. APEX v4.5.0-GA Release Notes
 
-- **Sjednocená Free Sovereign Architektura ($0/měsíc):** PostgreSQL 17 (`pgvector` + `Apache AGE` `ag_catalog` + `pgcrypto`), verzované migrace `Alembic`, `ElectricSQL 1.8.1`, `Caddy` Auto-TLS pro DuckDNS, lokální Edge LLM `Gemma 4` (`tools/gemma4/agent.yaml`) s kaskádovým failoverem (`ProviderCircuitBreaker` CLOSED/OPEN/HALF-OPEN).
+- **Sjednocená Free Sovereign Architektura ($0/měsíc):** PostgreSQL 17 (`pgvector` 64D HNSW + `Apache AGE` `ag_catalog` + `pgcrypto`), verzované migrace `Alembic`, `ElectricSQL 1.8.1`, `Caddy` Auto-TLS pro DuckDNS a serverový Server Vault Proxy (`Gemini / Groq / OpenRouter`) s kaskádovým failoverem (`ProviderCircuitBreaker` CLOSED/OPEN/HALF-OPEN).
 - **Fail-Closed Produkční Runtime & Sondy:** Zákaz mock fallbacku DB v `ENV=production`, deterministický `await` start DB/migrací/Vaultu před `yield`, oddělené sondy `/livez` a `/readyz` (živý `SELECT 1`), explicitní CORS bez wildcard regexů a jednorázový kryptografický `POST /api/auth/bootstrap-admin`.
 - **Ochrana LLM/OCR Inference (`rate_limit_guard.py`):** Striktní Pydantic v2 schémata (`extra="forbid"`), kontrola Base64 a magic bytes, `asyncio.wait_for` timeouty (HTTP 504), per-user/per-IP sliding-window rate limiting a denní tokenové kvóty.
 - **Android Edge Persistence (Room v19 + SQLCipher AES-256):** Entita `OmnisLocalVectorEntity` (`omnis_local_vectors_64d`), migrace `MIGRATION_18_19` a transakční outbox (`omnis_sync_outbox`).

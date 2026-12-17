@@ -441,7 +441,7 @@ private fun SystemIntelligenceModule(
             fontFamily = FontFamily.Monospace
         )
 
-        val kernelState by com.example.engine.AkgeTensorKernel.kernelState.collectAsState()
+        val kernelState by com.example.engine.AkgeTensorKernel.kernelState.collectAsStateWithLifecycle()
         val topoResult = com.example.engine.TopologicalInferenceEngine.verifyInferenceOutput(
             domainScores = kernelState.domainWeights,
             domainsStatus = kernelState.domainWeights.mapValues { if (it.value < 0.35f) "FAILED" else "STABLE" },

@@ -22,4 +22,4 @@
 | **Relační + Vektorová DB + Vault** | Cloud SQL + Cloud Firestore + Secret Manager | PostgreSQL 17 + `pgvector` HNSW 64D + šifrovaný `secret_vault` | **0 USD** (Self-hosted / OCI Always Free) |
 | **Znalostní graf** | Externí Graph DB | Apache AGE (`omnis_causal_graph`) v témže PG17 | **0 USD** |
 | **Realtime PG17 & Outbox Sync** | Firestore Listeners + Cloud Functions | ElectricSQL 1.8.1 + Room v19 Outbox (`omnis_sync_outbox`) | **0 USD** |
-| **Zero-Secret AI Proxy Kaskáda** | Klientské klíče v APK / placené API | Serverový `secret_vault` -> Gemma 4 + Groq / Gemini / OpenRouter Free Tier kaskáda | **0 USD** (v rámci Free Tier limitů) |
+| **Zero-Secret AI Proxy Kaskáda** | Klientské klíče v APK / placené API | Serverový `secret_vault` -> Groq / Gemini / OpenRouter Free Tier kaskáda | **0 USD** (v rámci Free Tier limitů) |

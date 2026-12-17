@@ -492,7 +492,7 @@ def get_pool_status() -> Dict[str, Any]:
 # ==========================================================
 
 def project_embedding_to_64d(embedding: Optional[Iterable[float]]) -> List[float]:
-    """Deterministicky promítne libovolný vektor (např. 768D) do L2-normalizovaného 64D vektoru."""
+    """Deterministicky promítne vstupní embedding vektor do L2-normalizovaného 64D vektoru."""
     if embedding is None:
         return [0.0] * 64
     raw = [float(v) if math.isfinite(float(v)) else 0.0 for v in embedding]

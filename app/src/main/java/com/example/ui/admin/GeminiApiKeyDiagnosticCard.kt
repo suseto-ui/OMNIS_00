@@ -64,7 +64,7 @@ fun GeminiApiKeyDiagnosticCard(
     val availableModels = remember(bootstrapConfig, isAdmin, effectiveRole) {
         DynamicRuntimeConfigManager.getUnifiedModels(isAdmin = isAdmin, userRole = effectiveRole.name)
             .map { it.modelId }
-            .ifEmpty { listOf("gemini-3.5-flash", "gemini-2.5-flash", "gemini-flash-latest", "gemma4:e4b") }
+            .ifEmpty { listOf("gemini-3.5-flash", "gemini-2.5-flash", "gemini-flash-latest") }
     }
     var selectedModel by remember(adminExecConfig?.executionModel, availableModels) {
         mutableStateOf(
@@ -771,7 +771,7 @@ fun GeminiApiKeyDiagnosticCard(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            listOf("gemini", "groq", "openrouter", "gemma4").forEach { prov ->
+                            listOf("gemini", "groq", "openrouter").forEach { prov ->
                                 val selected = providerInput == prov
                                 FilterChip(
                                     selected = selected,

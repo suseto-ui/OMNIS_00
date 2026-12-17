@@ -28,6 +28,7 @@ class AuthenticationManager(
         const val KEY_USERNAME = "session_username"
         const val KEY_ROLE = "session_role"
         private const val KEY_IS_EXTERNAL_SESSION = "session_is_external"
+        private const val KEY_EXTERNAL_SEAL = "session_external_seal"
 
         val instance: AuthenticationManager by lazy { AuthenticationManager() }
     }
@@ -72,6 +73,7 @@ class AuthenticationManager(
         com.example.security.OmnisSecureStorage.removeKey(context, KEY_USERNAME)
         com.example.security.OmnisSecureStorage.removeKey(context, KEY_ROLE)
         com.example.security.OmnisSecureStorage.removeKey(context, KEY_IS_EXTERNAL_SESSION)
+        com.example.security.OmnisSecureStorage.removeKey(context, KEY_EXTERNAL_SEAL)
     }
 
     /**
@@ -99,8 +101,18 @@ class AuthenticationManager(
             }
             is com.example.auth.jwt.JwtTokenManager.JwtValidationResult.InvalidSignature -> {
                 if (isExternalSession) {
+                    val expectedSeal = computeExternalSeal(encryptedToken, username, roleStr)
+                    val storedSeal = com.example.security.OmnisSecureStorage.decryptAndRetrieve(
+                        context,
+                        KEY_EXTERNAL_SEAL
+                    )
                     val claims = com.example.auth.jwt.JwtTokenManager.parseClaimsUnverified(encryptedToken)
-                    claims != null &&
+                    storedSeal != null &&
+                        java.security.MessageDigest.isEqual(
+                            storedSeal.toByteArray(Charsets.UTF_8),
+                            expectedSeal.toByteArray(Charsets.UTF_8)
+                        ) &&
+                        claims != null &&
                         claims.expiresAt > 0L &&
                         !claims.isExpired &&
                         claims.subject.equals(username, ignoreCase = true) &&
@@ -181,12 +193,26 @@ class AuthenticationManager(
             KEY_IS_EXTERNAL_SESSION,
             if (isExternal) "true" else "false"
         )
+        if (isExternal) {
+            com.example.security.OmnisSecureStorage.encryptAndStore(
+                context,
+                KEY_EXTERNAL_SEAL,
+                computeExternalSeal(session.token, session.username, session.role.name)
+            )
+        } else {
+            com.example.security.OmnisSecureStorage.removeKey(context, KEY_EXTERNAL_SEAL)
+        }
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit()
             .remove(KEY_TOKEN)
             .remove(KEY_USERNAME)
             .remove(KEY_ROLE)
             .apply()
+    }
+
+    private fun computeExternalSeal(token: String, username: String, role: String): String {
+        // PROČ: Zabraňuje podvržení externí relace pouhým přepsáním role v paměti bez původního uložení přes saveExternalSession.
+        return hashSecret("OMNIS_EXT_SESSION||$token||$username||$role")
     }
 
     private fun parseRoleSafely(roleName: String): UserRole {

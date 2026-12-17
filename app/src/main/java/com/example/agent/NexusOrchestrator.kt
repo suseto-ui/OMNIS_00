@@ -39,16 +39,14 @@ object NexusOrchestrator {
             val agents = agentIdsToRun.mapNotNull { AgentRegistry.getById(it) }
             val currentHistory = mutableListOf<NexusMessage>()
 
-            // 1. KOLO: Každý agent vyjádří svůj primární pohled z hlediska své domény
+            // 1. KOLO: Každý agent vyjádří svůj primární pohled z hlediska své domény přes Server Vault Proxy
             for (agent in agents) {
                 val agentPrompt = "${agent.systemPrompt}\n\nDOTAZ UŽIVATELE: $query\nVYJÁDŘI SVŮJ POHLED (max 3 věty s důrazem na doménu ${agent.domainFocus}):"
-                val result = try {
-                    OmnisGeminiClient.synthesize(agentPrompt, agent.domainFocus)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Agent ${agent.id} selhal (doména: ${agent.domainFocus}), aktivována lokální syntéza", e)
-                    OmnisGeminiClient.deterministicOmnisSynthesis(agentPrompt, agent.domainFocus)
+                val result = OmnisGeminiClient.synthesize(agentPrompt, agent.domainFocus)
+                if (result.defenseTier == "BLOCKED" && result.composite == 0.0f) {
+                    throw IllegalStateException(result.defenseNotes.ifBlank { "Nexus agent ${agent.id} je v pohotovostním režimu jističe." })
                 }
-                
+
                 val msg = NexusMessage(agent.id, result.answer)
                 currentHistory.add(msg)
                 _nexusHistory.value = currentHistory.toList()

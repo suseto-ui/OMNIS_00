@@ -2,8 +2,6 @@ package com.example.ui
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 
 /**
  * Deterministic domain correlation weights and systemic relationship engine
@@ -48,8 +46,15 @@ enum class OmnisDomain(
 
 object OmnisCorrelationEngine {
     val DOMAINS: List<String> = listOf("Sys", "Econ", "Psych", "Eco", "Law", "Sec", "Phys", "Soc")
-    
+
     var quantumEntanglementScale: Float = 1.0f
+
+    // PROČ: Kotlin `Float.NaN.coerceIn(min, max)` vrací NaN; ne-konečné vstupy musíme zachytit dřív.
+    private fun Float?.finiteCoerce(
+        default: Float = 0.5f,
+        min: Float = 0.01f,
+        max: Float = 1.0f
+    ): Float = if (this != null && this.isFinite()) this.coerceIn(min, max) else default
 
     // --- CSR TOPOLOGY (Compressed Sparse Row) Implementation ---
     // Offsets for 8 domains + 1 sentinel
@@ -170,7 +175,7 @@ object OmnisCorrelationEngine {
                 ?: vector[domain.uppercase()] 
                 ?: vector[domain.lowercase()] 
                 ?: 0.5f
-            domain to score.coerceIn(0.01f, 1.0f) 
+            domain to score.finiteCoerce(0.5f, 0.01f, 1.0f)
         }.toMap()
 
         val arithmeticMean = values.values.average().toFloat()
@@ -231,17 +236,17 @@ object OmnisCorrelationEngine {
                 ?: vector[domain.uppercase()] 
                 ?: vector[domain.lowercase()] 
                 ?: 0.5f
-            domain to score.coerceIn(0.01f, 1.0f) 
+            domain to score.finiteCoerce(0.5f, 0.01f, 1.0f)
         }.toMap()
 
         // Výchozí váha je 1.0f pro všechny domény, pokud není specifikována
         val activeWeights = domains.map { domain ->
-            val w = weights[domain] 
+            val w = weights[domain]
                 ?: weights[OmnisDomain.canonical(domain)]
                 ?: weights[domain.uppercase()]
                 ?: weights[domain.lowercase()]
                 ?: 1.0f
-            domain to w.coerceIn(0.05f, 1.0f)
+            domain to w.finiteCoerce(1.0f, 0.05f, 1.0f)
         }.toMap()
 
         val arithmeticMean = values.values.average().toFloat()
@@ -344,7 +349,7 @@ object OmnisCorrelationEngine {
      * Kvantifikuje vícerozměrné vazby 3 a více domén (hyperhrany) a počítá topologické invarianty.
      */
     fun calculateHypergraphTopology(values: Map<String, Float>): HypergraphTopologyAnalysis {
-        val safeValues = DOMAINS.associateWith { (values[it] ?: 0.5f).coerceIn(0.01f, 1.0f) }
+        val safeValues = DOMAINS.associateWith { values[it].finiteCoerce(0.5f, 0.01f, 1.0f) }
         
         // Klíčové hyperhrany 3. a 4. řádu
         val hyperEdges = listOf(
@@ -395,7 +400,7 @@ object OmnisCorrelationEngine {
      * Detekuje, zda degradace nejslabšího článku vyvolá řetězový kolaps sítě.
      */
     fun simulateCascadePercolation(values: Map<String, Float>, shockDomain: String? = null): PercolationCascadeAnalysis {
-        val currentValues = DOMAINS.associateWith { (values[it] ?: 0.5f).coerceIn(0.01f, 1.0f) }.toMutableMap()
+        val currentValues = DOMAINS.associateWith { values[it].finiteCoerce(0.5f, 0.01f, 1.0f) }.toMutableMap()
         val criticalThreshold = 0.30f
         val percolationCriticalP = 0.38f // Teoretický perkolační práh pro 8-uzlový graf
         
@@ -487,11 +492,11 @@ object OmnisCorrelationEngine {
         targetDomain: String,
         targetValue: Float
     ): CausalDoCalculusAnalysis {
-        val safeObserved = DOMAINS.associateWith { (observedValues[it] ?: 0.5f).coerceIn(0.01f, 1.0f) }
+        val safeObserved = DOMAINS.associateWith { observedValues[it].finiteCoerce(0.5f, 0.01f, 1.0f) }
         val intervenedValues = safeObserved.toMutableMap()
-        
+
         val cleanTarget = OmnisDomain.short(targetDomain)
-        val clampedValue = targetValue.coerceIn(0.05f, 1.0f)
+        val clampedValue = targetValue.finiteCoerce(0.5f, 0.05f, 1.0f)
         intervenedValues[cleanTarget] = clampedValue
         
         val delta = clampedValue - (safeObserved[cleanTarget] ?: 0.5f)
@@ -545,31 +550,25 @@ object OmnisCorrelationEngine {
         hmacKey: String? = null
     ): ZeroKnowledgeSafetyCommitment {
         val analysis = calculateSystemicEquilibrium(values)
-        val rawProofString = buildString {
-            append("OMNIS-AUDIT-COMMITMENT|v4.5|")
-            append("Q_HASH:${query.hashCode().toUInt().toString(16)}|")
-            append("RESILIENCE:${String.format(java.util.Locale.US, "%.4f", analysis.systemicResilience)}|")
-            append("TIER:$defenseTier|")
-            append("NECESSITY:${proofOfNecessity.hashCode().toUInt().toString(16)}|")
-            if (isOverrideActive) append("OVERRIDE_ACTIVE:TRUE|")
-            append("PREV:$prevCommitmentHash|")
-            append("NONCE:$operatorNonce")
-        }
-
-        val commitmentHash = if (!hmacKey.isNullOrBlank()) {
-            val mac = Mac.getInstance("HmacSHA256")
-            mac.init(SecretKeySpec(hmacKey.toByteArray(Charsets.UTF_8), "HmacSHA256"))
-            mac.doFinal(rawProofString.toByteArray(Charsets.UTF_8))
-                .joinToString("") { "%02x".format(it) }
-        } else {
-            java.security.MessageDigest.getInstance("SHA-256")
-                .digest(rawProofString.toByteArray(Charsets.UTF_8))
-                .joinToString("") { "%02x".format(it) }
+        val commitmentHash = com.example.engine.AkgeTensorKernel.computeCryptographicAuditCommitment(
+            query = query,
+            rSystemic = analysis.systemicResilience,
+            tier = defenseTier,
+            nonce = operatorNonce.toString(),
+            overrideActive = isOverrideActive,
+            prevCommitmentHash = prevCommitmentHash,
+            hmacKey = hmacKey
+        )
+        val resolvedProtocol = when {
+            !hmacKey.isNullOrBlank() && isOverrideActive -> "HMAC-SHA256-AUDIT-OVERRIDE-v4.5"
+            !hmacKey.isNullOrBlank() -> "HMAC-SHA256-AUDIT-v4.5"
+            isOverrideActive -> "SHA-256-AUDIT-OVERRIDE-v4.5"
+            else -> "SHA-256-AUDIT-v4.5"
         }
 
         return ZeroKnowledgeSafetyCommitment(
             commitmentHash = commitmentHash,
-            proofProtocol = if (isOverrideActive) "HMAC-SHA256-AUDIT-OVERRIDE-v4.5" else "HMAC-SHA256-AUDIT-v4.5",
+            proofProtocol = resolvedProtocol,
             isCompliant = (defenseTier == "APPROVED" || isOverrideActive) && (!analysis.isCriticalFailure || isOverrideActive),
             verifiedTimestamp = operatorNonce,
             proofOfNecessity = proofOfNecessity,
@@ -585,31 +584,32 @@ object OmnisCorrelationEngine {
         currentValues: Map<String, Float>,
         targetBaseline: Float = 0.65f
     ): HomeostaticRegulationAnalysis {
-        val safeValues = DOMAINS.associateWith { (currentValues[it] ?: 0.5f).coerceIn(0.01f, 1.0f) }
+        val safeBaseline = targetBaseline.finiteCoerce(0.65f, 0.05f, 0.95f)
+        val safeValues = DOMAINS.associateWith { currentValues[it].finiteCoerce(0.5f, 0.01f, 1.0f) }
         val regulatedValues = safeValues.toMutableMap()
         val dampingDeltas = mutableMapOf<String, Float>()
         
         // Výpočet variability (rozptylu od baseline)
-        val variances = safeValues.mapValues { kotlin.math.abs(it.value - targetBaseline) }
+        val variances = safeValues.mapValues { kotlin.math.abs(it.value - safeBaseline) }
         val systemVariety = variances.values.average().toFloat()
-        
+
         // Kompenzační homeostatické tlumení pro domény pod prahem stability
         for (domain in DOMAINS) {
             val v = safeValues[domain] ?: 0.5f
-            if (v < targetBaseline) {
+            if (v < safeBaseline) {
                 // Hledáme nejsilnější synergickou doménu pro přenos kompenzace
                 var bestSynergyDomain = "Sys"
                 var maxSynergy = 0f
                 for (other in DOMAINS) {
                     if (other != domain) {
                         val corr = getCorrelation(domain, other).correlation
-                        if (corr > maxSynergy && (safeValues[other] ?: 0.5f) > targetBaseline) {
+                        if (corr > maxSynergy && (safeValues[other] ?: 0.5f) > safeBaseline) {
                             maxSynergy = corr
                             bestSynergyDomain = other
                         }
                     }
                 }
-                val boost = (targetBaseline - v) * (0.35f + maxSynergy * 0.25f)
+                val boost = (safeBaseline - v) * (0.35f + maxSynergy * 0.25f)
                 regulatedValues[domain] = (v + boost).coerceIn(0.05f, 1.0f)
                 dampingDeltas[domain] = boost
             } else {
@@ -642,14 +642,15 @@ object OmnisCorrelationEngine {
         iterations: Int = 1000,
         perturbationSigma: Float = 0.08f
     ): MonteCarloRiskAnalysis {
-        val safeBase = DOMAINS.associateWith { (baseValues[it] ?: 0.5f).coerceIn(0.01f, 1.0f) }
+        val safeSigma = perturbationSigma.finiteCoerce(0.08f, 0.0f, 0.5f)
+        val safeBase = DOMAINS.associateWith { baseValues[it].finiteCoerce(0.5f, 0.01f, 1.0f) }
         val random = java.util.Random(42L) // Deterministický seed pro reprodukovatelnou exekuci
         val resilienceSamples = FloatArray(iterations)
 
         for (i in 0 until iterations) {
             val perturbedMap = safeBase.mapValues { (_, v) ->
-                val noise = (random.nextGaussian() * perturbationSigma).toFloat()
-                (v + noise).coerceIn(0.05f, 1.0f)
+                val noise = (random.nextGaussian() * safeSigma).toFloat()
+                (v + noise).finiteCoerce(v, 0.05f, 1.0f)
             }
             resilienceSamples[i] = calculateSystemicEquilibrium(perturbedMap).systemicResilience
         }
@@ -704,7 +705,7 @@ object OmnisCorrelationEngine {
         nodeFeatures: Map<String, Float>,
         layers: Int = 3
     ): GnnInteractionAnalysis {
-        val safeFeatures = DOMAINS.associateWith { (nodeFeatures[it] ?: 0.5f).coerceIn(0.01f, 1.0f) }.toMutableMap()
+        val safeFeatures = DOMAINS.associateWith { nodeFeatures[it].finiteCoerce(0.5f, 0.01f, 1.0f) }.toMutableMap()
         val embeddingHistory = mutableListOf<Map<String, Float>>()
         embeddingHistory.add(safeFeatures.toMap())
 
@@ -755,7 +756,7 @@ object OmnisCorrelationEngine {
         budgetConstraint: Int = 3,
         steps: Int = 500
     ): QuboOptimizationAnalysis {
-        val safeObserved = DOMAINS.associateWith { (observedValues[it] ?: 0.5f).coerceIn(0.01f, 1.0f) }
+        val safeObserved = DOMAINS.associateWith { observedValues[it].finiteCoerce(0.5f, 0.01f, 1.0f) }
         val random = java.util.Random(1337L) // Deterministický seed
 
         // Stav: binární vektor 8 dimenzí
@@ -874,7 +875,9 @@ object OmnisCorrelationEngine {
         dt: Float = 0.1f,
         diffusionSigma: Float = 0.04f
     ): DiffusionTrajectoryAnalysis {
-        val safeInitial = DOMAINS.associateWith { (initialValues[it] ?: 0.5f).coerceIn(0.01f, 1.0f) }
+        val safeSigma = diffusionSigma.finiteCoerce(0.04f, 0.0f, 0.5f)
+        val safeDt = dt.finiteCoerce(0.1f, 0.01f, 1.0f)
+        val safeInitial = DOMAINS.associateWith { initialValues[it].finiteCoerce(0.5f, 0.01f, 1.0f) }
         val trajectory = mutableListOf<Map<String, Float>>()
         trajectory.add(safeInitial)
 
@@ -893,8 +896,8 @@ object OmnisCorrelationEngine {
                         drift += corr * (currentOther - currentDomain) * 0.12f
                     }
                 }
-                val brownianNoise = (random.nextGaussian() * diffusionSigma * kotlin.math.sqrt(dt.toDouble())).toFloat()
-                val newValue = ((current[domain] ?: 0.5f) + drift * dt + brownianNoise).coerceIn(0.05f, 1.0f)
+                val brownianNoise = (random.nextGaussian() * safeSigma * kotlin.math.sqrt(safeDt.toDouble())).toFloat()
+                val newValue = ((current[domain] ?: 0.5f) + drift * safeDt + brownianNoise).finiteCoerce(0.5f, 0.05f, 1.0f)
                 nextStep[domain] = newValue
             }
             trajectory.add(nextStep)
@@ -919,7 +922,7 @@ object OmnisCorrelationEngine {
      * Deterministicky ověřuje sadu formálních bezpečnostních pravidel.
      */
     fun verifyLogicalInvariants(values: Map<String, Float>): NeuroSymbolicVerificationResult {
-        val safeValues = DOMAINS.associateWith { (values[it] ?: 0.5f).coerceIn(0.01f, 1.0f) }
+        val safeValues = DOMAINS.associateWith { values[it].finiteCoerce(0.5f, 0.01f, 1.0f) }
         val rules = mutableListOf<FormalVerificationRule>()
 
         // Pravidlo 1: Zero-Trust invariant (Sec < 0.30 vyžaduje Sys >= 0.70 pro izolaci)
@@ -996,7 +999,7 @@ object OmnisCorrelationEngine {
      * Rekonstruuje orientovaný kauzální DAG z 8D telemetrických dat.
      */
     fun discoverCausalDag(observedValues: Map<String, Float>): CausalDiscoveryAnalysis {
-        val safeValues = DOMAINS.associateWith { (observedValues[it] ?: 0.5f).coerceIn(0.01f, 1.0f) }
+        val safeValues = DOMAINS.associateWith { observedValues[it].finiteCoerce(0.5f, 0.01f, 1.0f) }
         val directedEdges = mutableListOf<CausalDirectedEdge>()
         val confounders = mutableListOf<String>()
 
@@ -1104,7 +1107,7 @@ object OmnisCorrelationEngine {
         defenseTier: String,
         timestamp: Long = System.currentTimeMillis()
     ): MerkleCognitiveLedgerResult {
-        val safeValues = DOMAINS.associateWith { (values[it] ?: 0.5f).coerceIn(0.01f, 1.0f) }
+        val safeValues = DOMAINS.associateWith { values[it].finiteCoerce(0.5f, 0.01f, 1.0f) }
         val leafHashes = mutableListOf<String>()
 
         // 1. Leaf: Query Hash
@@ -1211,7 +1214,7 @@ object OmnisCorrelationEngine {
         currentValues: Map<String, Float>,
         diffusionSteps: Int = 5
     ): TuringMorphogenesisAnalysis {
-        val safeValues = DOMAINS.associateWith { (currentValues[it] ?: 0.5f).coerceIn(0.01f, 1.0f) }
+        val safeValues = DOMAINS.associateWith { currentValues[it].finiteCoerce(0.5f, 0.01f, 1.0f) }
         var activator = safeValues.mapValues { it.value }.toMutableMap()
         var inhibitor = safeValues.mapValues { 1.0f - it.value }.toMutableMap()
 
@@ -1274,7 +1277,7 @@ object OmnisCorrelationEngine {
         val faultyNodeIndices = mutableListOf<Int>()
 
         for (domain in DOMAINS) {
-            val values = nodeProposals.map { (it[domain] ?: 0.5f).coerceIn(0.01f, 1.0f) }
+            val values = nodeProposals.map { it[domain].finiteCoerce(0.5f, 0.01f, 1.0f) }
             val median = values.sorted()[values.size / 2]
 
             // Identifikace Byzantských outlierů (odchylka > 0.35 od mediánu)

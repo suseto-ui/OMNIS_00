@@ -127,18 +127,6 @@ fun TelemetryDashboardView(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Ověřit identitu", color = OmnisBgDark, fontWeight = FontWeight.Bold)
                 }
-
-                TextButton(
-                    onClick = { isBiometricAuthenticated = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "Bypass biometrie (Rychlý vstup / Emulátor)",
-                        color = OmnisTextMuted,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
             }
         }
         return
@@ -343,7 +331,10 @@ fun TelemetryDashboardView(
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = OmnisTextMuted, modifier = Modifier.size(15.dp)) },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(20.dp)) {
+                    IconButton(
+                        onClick = { searchQuery = "" },
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
                         Icon(Icons.Default.Close, contentDescription = "Vymazat", tint = OmnisTextMuted, modifier = Modifier.size(13.dp))
                     }
                 }
@@ -545,7 +536,7 @@ fun TelemetryLogItem(log: OmnisTelemetry) {
                             clipboardManager.setText(AnnotatedString("[${log.type}] ${log.component}: ${log.message} | ${log.metadata}"))
                             Toast.makeText(context, "Log zkopírován do schránky", Toast.LENGTH_SHORT).show()
                         },
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Icon(Icons.Default.ContentCopy, contentDescription = "Kopírovat log", tint = OmnisTextMuted, modifier = Modifier.size(11.dp))
                     }

@@ -124,57 +124,33 @@ object DialecticEngine {
             }
         }
 
-        val finalPerspectives = perspectives ?: listOf(
-            DialecticPerspective(
-                agentName = "Architekt (Arch-Omega)",
-                roleTitle = "Kognitivní Architektura (Pohotovostní Tenzor)",
-                viewpoint = "Pohotovostní CSR tenzorový přepočet potvrdil strukturální proveditelnost teze v 8D prostoru s latencí pod 12ms.",
-                divergenceScore = 0.50f,
-                epistemicConfidence = 0.85f,
-                keyCounterpoints = listOf("Použit deterministický pohotovostní výpočet z důvodu vypršení 30s limitu serverové proxy.")
-            ),
-            DialecticPerspective(
-                agentName = "Skeptik (Skept-Beta)",
-                roleTitle = "Antiteze (Pohotovostní Tenzor)",
-                viewpoint = "Pohotovostní vyhodnocení vyžaduje udržet Shannonovu entropii S < 0.35 a monitorovat kaskádový index rizika do obnovy spojení.",
-                divergenceScore = 0.70f,
-                epistemicConfidence = 0.80f,
-                keyCounterpoints = listOf("Pohotovostní větev dočasně využívá vestavěnou 8D matici.")
-            ),
-            DialecticPerspective(
-                agentName = "Regulátor (Regul-Gamma)",
-                roleTitle = "Normativní Integrita (Pohotovostní Tenzor)",
-                viewpoint = "Při pohotovostním zpracování musí být každý zápis do mezipaměti stvrzen SHA-256 podpisem pro následný sync s PostgreSQL 17.",
-                divergenceScore = 0.40f,
-                epistemicConfidence = 0.90f,
-                keyCounterpoints = listOf("Normativní brány G1–G6 jsou aktivní i při dočasném timeoutu serveru.")
-            ),
-            DialecticPerspective(
-                agentName = "Inženýr (Engine-Delta)",
-                roleTitle = "Exekuční Syntéza (Pohotovostní Tenzor)",
-                viewpoint = "Exekuční kód Kotlin 2.0 / SQLCipher je stabilní. Paměťové nároky pohotovostního výpočtu nepřekračují 25MB RAM.",
-                divergenceScore = 0.30f,
-                epistemicConfidence = 0.92f,
-                keyCounterpoints = listOf("Bezpečné překlenutí výpadku do obnovení online backendu.")
+        val isProxyUnavailable = perspectives == null
+        val finalPerspectives = perspectives ?: emptyList()
+
+        val finalSynthesisText = synthesisText ?: "⚠️ Serverová dialektická proxy (/api/v1/inference/dialectic) není momentálně dostupná. Zkontrolujte připojení nebo stav jističe a akci opakujte."
+
+        val guidelines = if (isProxyUnavailable) {
+            listOf("Obnovte spojení se serverovou kaskádou (/api/v1/inference/dialectic) a spusťte deliberaci znovu.")
+        } else {
+            listOf(
+                "Aplikovat 6-úrovňový Refusal Ladder (G1–G6) na všechny příchozí i odchozí zprávy.",
+                "Zohledňovat kaskádové dopady 2. a 3. řádu v 8D prostoru s kontrolou Shannonovy entropie S < 2.08.",
+                "Registrovat každý dokončený požadavek do ZK Auditního deníku s unikátním SHA-256 commit otiskem.",
+                "Zabezpečit automatické skrývání interních telemetrií pro STANDARD_USER a zpřístupnit surová data pro ADMIN_OPERATOR."
             )
-        )
-
-        val finalSynthesisText = synthesisText ?: "⚠️ Odezva serverové AI přesáhla limit 30s. Byl vyhotoven dočasný pohotovostní tenzorový přepočet."
-
-        val guidelines = listOf(
-            "Aplikovat 6-úrovňový Refusal Ladder (G1–G6) na všechny příchozí i odchozí zprávy.",
-            "Zohledňovat kaskádové dopady 2. a 3. řádu v 8D prostoru s kontrolou Shannonovy entropie S < 0.35.",
-            "Registrovat každý dokončený požadavek do ZK Auditního deníku s unikatním SHA-256 commit otiskem.",
-            "Zabezpečit automatické skrývání interních lazení pro STANDARD_USER a zpřístupnit surová telemetrická data pro ADMIN_OPERATOR."
-        )
+        }
 
         DialecticSynthesis(
             coreThesis = thesis,
-            antithesisSummary = "Konflikt mezi maximalizací autonomního výkonu Architekta a striktními bezpečnostními limity Regulátora se Skeptikem.",
+            antithesisSummary = if (isProxyUnavailable) {
+                "Deliberace pozastavena v pohotovostním režimu bez falešné lokální syntézy."
+            } else {
+                "Konflikt mezi maximalizací autonomního výkonu Architekta a striktními bezpečnostními limity Regulátora se Skeptikem."
+            },
             synthesizedResolution = finalSynthesisText,
-            systemicResilienceScore = resilience,
-            epistemicUncertainty = uncertainty,
-            consensusIndex = consensusIndex,
+            systemicResilienceScore = if (isProxyUnavailable) 0.0f else resilience,
+            epistemicUncertainty = if (isProxyUnavailable) 1.0f else uncertainty,
+            consensusIndex = if (isProxyUnavailable) 0.0f else consensusIndex,
             perspectives = finalPerspectives,
             actionableGuidelines = guidelines
         )

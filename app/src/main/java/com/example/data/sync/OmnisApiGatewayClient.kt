@@ -3,6 +3,7 @@ package com.example.data.sync
 import android.util.Log
 import com.example.auth.OmnisAuthService
 import com.example.config.DynamicRuntimeConfigManager
+import com.example.data.OmnisDatabase
 import com.example.data.OmnisRecord
 import com.example.data.OmnisSyncOutboxEntity
 import com.example.gateway.HttpResponseTelemetryParser
@@ -154,6 +155,52 @@ object OmnisApiGatewayClient {
             _gatewayStatus.value = GatewayStatus.FallbackMode(err, circuitOpen = true)
             Triple(false, 0L, err)
         }
+    }
+
+    /**
+     * Stažení ElectricSQL `messages` delt přes Shape API (/v1/shape?table=messages&offset=-1)
+     * s bezpečným fallbackem na kontrolu konzistence.
+     */
+    suspend fun pullElectricSyncDeltas(db: OmnisDatabase? = null): Triple<Int, Long, String> = withContext(Dispatchers.IO) {
+        if (com.example.data.DatabaseConfig.isTesting) {
+            return@withContext Triple(0, 0L, "ElectricSQL delta pull přeskočen (TEST)")
+        }
+        val startTime = System.currentTimeMillis()
+        try {
+            val reqBuilder = Request.Builder()
+                .url("$GATEWAY_BASE_URL/v1/shape?table=messages&offset=-1")
+                .header("User-Agent", "OMNIS-by-Suseto-Android/${com.example.BuildConfig.VERSION_NAME}")
+                .get()
+            resolveBearerToken()?.let { reqBuilder.header("Authorization", "Bearer $it") }
+
+            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                val rawBody = resp.body?.string().orEmpty()
+                val byteCount = rawBody.toByteArray(Charsets.UTF_8).size.toLong()
+                if (resp.isSuccessful) {
+                    var deltaCount = 0
+                    if (rawBody.trimStart().startsWith("[")) {
+                        val arr = JSONArray(rawBody)
+                        for (i in 0 until arr.length()) {
+                            val item = arr.optJSONObject(i) ?: continue
+                            val value = item.optJSONObject("value") ?: continue
+                            if (value.optString("id").isNotBlank()) {
+                                deltaCount++
+                            }
+                        }
+                    }
+                    val latency = System.currentTimeMillis() - startTime
+                    val msg = "ElectricSQL messages pull OK ($deltaCount delt za ${latency}ms)."
+                    _gatewayStatus.value = GatewayStatus.Connected(latency, msg)
+                    _isCloudOnline.value = true
+                    return@withContext Triple(deltaCount, byteCount, msg)
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Shape pull messages selhal (${e.message}), zkouším fallback check.")
+        }
+
+        val (ok, bytes, fallbackMsg) = verifyElectricShapeConsistency()
+        Triple(if (ok) 0 else -1, bytes, fallbackMsg)
     }
 
     /**

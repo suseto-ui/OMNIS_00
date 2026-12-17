@@ -525,11 +525,11 @@ def test_admin_vault_sequence_manual_key_and_execution_model_rbac(
         assert r_next.status_code == 200
         assert r_next.json()["admin_execution_config"]["pinned_key_slot"] == "GEMINI_BACKUP_3"
 
-        # Bootstrap obsahuje sjednocený katalog 7 modelů pro admina a admin_execution_config
+        # Bootstrap obsahuje sjednocený katalog 6 cloudových modelů pro admina a admin_execution_config
         r_boot = client.get("/api/v1/config/bootstrap", headers=adm_headers)
         assert r_boot.status_code == 200
         boot_json = r_boot.json()
-        assert len({m["model_id"] for m in boot_json["models"]}) == 7
+        assert len({m["model_id"] for m in boot_json["models"]}) == 6
         assert boot_json["admin_execution_config"]["pinned_key_slot"] == "GEMINI_BACKUP_3"
     finally:
         gemini_module.key_pool.entries = saved_entries

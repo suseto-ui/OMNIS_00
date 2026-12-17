@@ -187,14 +187,13 @@ fun DevPromptLab(
 
                     if (isAdmin) {
                         IconButton(
-                            onClick = { onClearTelemetry() },
-                            modifier = Modifier.size(24.dp)
+                            onClick = { onClearTelemetry() }
                         ) {
                             Icon(
                                 imageVector = Icons.Default.DeleteSweep,
                                 contentDescription = "Smazat diagnostické logy",
                                 tint = OmnisTextMuted,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -755,7 +754,9 @@ private fun DiagnosticFilterChip(
         shape = RoundedCornerShape(6.dp),
         color = if (isSelected) OmnisCyan.copy(alpha = 0.2f) else OmnisBgDark,
         border = BorderStroke(1.dp, if (isSelected) OmnisCyan else OmnisBorderDark),
-        modifier = Modifier.clickable { onClick() }
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clickable { onClick() }
     ) {
         Text(
             text = label,
@@ -944,6 +945,7 @@ private fun DiagnosticErrorCard(
                             shape = RoundedCornerShape(6.dp),
                             modifier = Modifier
                                 .weight(1f)
+                                .minimumInteractiveComponentSize()
                                 .height(28.dp),
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                         ) {
@@ -959,6 +961,7 @@ private fun DiagnosticErrorCard(
                             shape = RoundedCornerShape(6.dp),
                             modifier = Modifier
                                 .weight(1f)
+                                .minimumInteractiveComponentSize()
                                 .height(28.dp),
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                         ) {
@@ -1017,14 +1020,13 @@ private fun LlmErrorAnalysisDisplayCard(
                 }
 
                 IconButton(
-                    onClick = onClear,
-                    modifier = Modifier.size(24.dp)
+                    onClick = onClear
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Zavřít LLM analýzu",
                         tint = OmnisTextMuted,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -1125,7 +1127,9 @@ private fun LlmErrorAnalysisDisplayCard(
                                 colors = ButtonDefaults.buttonColors(containerColor = OmnisEmerald.copy(alpha = 0.2f), contentColor = OmnisEmerald),
                                 border = BorderStroke(1.dp, OmnisEmerald.copy(alpha = 0.5f)),
                                 shape = RoundedCornerShape(4.dp),
-                                modifier = Modifier.height(24.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .height(24.dp),
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                             ) {
                                 Text("Aplikovat", fontSize = 8.sp)

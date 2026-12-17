@@ -24,10 +24,11 @@ object TensorMonitorService {
      * Vyhodnotí, zda je nutná samo-oprava (autoregresivní kontrolní cyklus).
      */
     fun shouldTriggerSelfHealing(score: Float): Boolean {
-        confidenceScore.value = score
-        val tension = 1.0f - score
+        val safeScore = if (score.isFinite()) score.coerceIn(0.0f, 1.0f) else 0.5f
+        confidenceScore.value = safeScore
+        val tension = 1.0f - safeScore
         // Spustit autoregresivní cyklus, pokud tenze klesne pod 0.3 nebo je celková konfidence nízká (< 0.65)
-        return tension < 0.3f || score < 0.65f 
+        return tension < 0.3f || safeScore < 0.65f
     }
 
     /**
@@ -43,20 +44,22 @@ object TensorMonitorService {
         triggerReason: String = "Kognitivní tenze klesla pod 0.3",
         latencyMs: Long = 420L
     ): TensorOversightLog {
+        val safeBefore = if (confidenceBefore.isFinite()) confidenceBefore.coerceIn(0.0f, 1.0f) else 0.5f
+        val safeAfter = if (confidenceAfter.isFinite()) confidenceAfter.coerceIn(0.0f, 1.0f) else 0.5f
         val entry = TensorOversightLog(
             query = query,
             originalContent = originalContent,
             supplementedContent = supplementedContent,
-            confidenceBefore = confidenceBefore,
-            confidenceAfter = confidenceAfter,
-            tensionBefore = 1.0f - confidenceBefore,
-            tensionAfter = 1.0f - confidenceAfter,
+            confidenceBefore = safeBefore,
+            confidenceAfter = safeAfter,
+            tensionBefore = 1.0f - safeBefore,
+            tensionAfter = 1.0f - safeAfter,
             correctionType = correctionType,
             triggerReason = triggerReason,
             executionLatencyMs = latencyMs
         )
         _oversightLogs.value = listOf(entry) + _oversightLogs.value
-        confidenceScore.value = confidenceAfter
+        confidenceScore.value = safeAfter
         return entry
     }
 

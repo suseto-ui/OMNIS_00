@@ -35,6 +35,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun ProductionAuditView(
     onPruneOldData: () -> Unit = {},
+    onQuickQuery: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -412,7 +413,7 @@ fun ProductionAuditView(
                                 "Spustit zátěžový test"
                             ),
                             onQuickQuery = { query ->
-                                // Interactive action trigger
+                                onQuickQuery(query)
                             }
                         )
                     }

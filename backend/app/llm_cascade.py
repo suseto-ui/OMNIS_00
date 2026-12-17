@@ -1,17 +1,15 @@
 """
 O.M.N.I.S. APEX v4.5.0-GA - Unified Asynchronous Multi-Provider LLM Cascade & Circuit Breaker Gateway
-Tiers:
-  1. Local Edge (Ollama / Gemma 4 guided by tools/gemma4/agent.yaml)
-  2. GroqCloud API (Free tier, ultra-fast Llama 3 / Gemma)
-  3. Google Gemini API (REST free tier)
-  4. OpenRouter API (OpenRouter free model router)
+Tiers (Server Vault Cloud Cascade):
+  1. GroqCloud API (Free tier, ultra-fast Llama 3.3 70B)
+  2. Google Gemini API (REST free tier, 3-key sequence)
+  3. OpenRouter API (OpenRouter free model router)
 """
 
 from __future__ import annotations
 
 import logging
 import os
-import re
 import time
 from dataclasses import dataclass, field
 from enum import Enum
@@ -22,10 +20,8 @@ try:
     from backend.config import OmnisSettings as _OmnisSettings
 except ImportError:  # pragma: no cover - stdlib fallback without pydantic
     class _OmnisSettings:  # type: ignore[no-redef]
-        GEMMA4_API_BASE_URL: str = "http://host.docker.internal:11434/v1"
-        GEMMA4_MODEL_NAME: str = "gemma4:e4b"
         GEMINI_MODEL: str = "gemini-3.5-flash"
-        LLM_PROVIDER_MODE: str = "gemma4_local"
+        LLM_PROVIDER_MODE: str = "all"
 
 OmnisSettings = _OmnisSettings
 
@@ -200,35 +196,6 @@ class ProviderCircuitBreaker:
         }
 
 
-def load_gemma4_agent_config(config_path: Optional[Path] = None) -> Dict[str, Any]:
-    """Načte konfiguraci Gemma 4 z `tools/gemma4/agent.yaml` bez tvrdé závislosti na PyYAML."""
-    defaults: Dict[str, Any] = {
-        "agent_name": "gemma4-patch-specialist",
-        "adapter_path": "adapters/adapter_model.safetensors",
-        "context_window": 8192,
-        "temperature": 0.1,
-    }
-    target = config_path or (Path(__file__).resolve().parents[2] / "tools" / "gemma4" / "agent.yaml")
-    if not target.is_file():
-        return defaults
-
-    raw_text = target.read_text(encoding="utf-8")
-    name_match = re.search(r'^\s*agent_name:\s*"?([^"\n#]+)"?', raw_text, re.MULTILINE)
-    adapter_match = re.search(r'^\s*adapter_path:\s*"?([^"\n#]+)"?', raw_text, re.MULTILINE)
-    ctx_match = re.search(r'^\s*context_window:\s*(\d+)', raw_text, re.MULTILINE)
-    temp_match = re.search(r'^\s*temperature:\s*([0-9]+(?:\.[0-9]+)?)', raw_text, re.MULTILINE)
-
-    if name_match:
-        defaults["agent_name"] = name_match.group(1).strip()
-    if adapter_match:
-        defaults["adapter_path"] = adapter_match.group(1).strip()
-    if ctx_match:
-        defaults["context_window"] = max(512, int(ctx_match.group(1)))
-    if temp_match:
-        defaults["temperature"] = min(2.0, max(0.0, float(temp_match.group(1))))
-    return defaults
-
-
 def _mask_key_preview(raw_key: str) -> str:
     cleaned = (raw_key or "").strip()
     if len(cleaned) > 10:
@@ -240,8 +207,6 @@ def _resolve_provider_for_model(model_id: Optional[str]) -> Optional[str]:
     cleaned = (model_id or "").strip().lower()
     if not cleaned:
         return None
-    if cleaned.startswith("gemma4"):
-        return "gemma4_local"
     if cleaned.startswith("llama"):
         return "groq"
     if cleaned.startswith("openrouter/"):
@@ -254,9 +219,6 @@ def _resolve_provider_for_model(model_id: Optional[str]) -> Optional[str]:
 class LLMCascadeRouter:
     def __init__(self, agent_config_path: Optional[Path] = None):
         settings = OmnisSettings()
-        self.gemma_config = load_gemma4_agent_config(agent_config_path)
-        self.gemma_base_url = os.getenv("GEMMA4_API_BASE_URL", settings.GEMMA4_API_BASE_URL)
-        self.gemma_model = os.getenv("GEMMA4_MODEL_NAME", settings.GEMMA4_MODEL_NAME)
         self.groq_key = os.getenv("GROQ_API_KEY", "")
         self.gemini_entries: List[Dict[str, str]] = self._discover_env_gemini_entries()
         self.gemini_key = self.gemini_entries[0]["raw_key"] if self.gemini_entries else os.getenv("GEMINI_API_KEY", "")
@@ -267,9 +229,9 @@ class LLMCascadeRouter:
         self.active_key_slot: Optional[str] = self.gemini_entries[0]["slot_name"] if self.gemini_entries else None
         self.allow_failover_on_manual: bool = True
         self.openrouter_key = os.getenv("OPENROUTER_API_KEY", "")
-        self.mode = os.getenv("LLM_PROVIDER_MODE", settings.LLM_PROVIDER_MODE).lower()
+        raw_mode = os.getenv("LLM_PROVIDER_MODE", settings.LLM_PROVIDER_MODE).lower()
+        self.mode = "all" if raw_mode in ("", "gemma4_local") else raw_mode
         self.breakers: Dict[str, ProviderCircuitBreaker] = {
-            "gemma4_local": ProviderCircuitBreaker(name="gemma4_local"),
             "groq": ProviderCircuitBreaker(name="groq"),
             "gemini": ProviderCircuitBreaker(name="gemini"),
             "openrouter": ProviderCircuitBreaker(name="openrouter"),
@@ -339,16 +301,13 @@ class LLMCascadeRouter:
             self.groq_key = str(vault_config["groq_key"] or "").strip()
         if "openrouter_key" in vault_config:
             self.openrouter_key = str(vault_config["openrouter_key"] or "").strip()
-        if vault_config.get("gemma_base_url"):
-            self.gemma_base_url = str(vault_config["gemma_base_url"]).strip()
-        if vault_config.get("gemma_model"):
-            self.gemma_model = str(vault_config["gemma_model"]).strip()
         if vault_config.get("gemini_model"):
             self.gemini_model = str(vault_config["gemini_model"]).strip()
         if vault_config.get("execution_model"):
             self.execution_model = str(vault_config["execution_model"]).strip()
         if vault_config.get("mode"):
-            self.mode = str(vault_config["mode"]).strip().lower()
+            mode_val = str(vault_config["mode"]).strip().lower()
+            self.mode = "all" if mode_val == "gemma4_local" else mode_val
         if "key_rotation_mode" in vault_config and vault_config["key_rotation_mode"]:
             mode_up = str(vault_config["key_rotation_mode"]).strip().upper()
             if mode_up in ("AUTO", "MANUAL"):
@@ -451,7 +410,6 @@ class LLMCascadeRouter:
             "degraded_mode": len(tripped) > 0,
             "tripped_providers": tripped,
             "max_cooldown_remaining_seconds": max_cooldown,
-            "gemma4_agent": self.gemma_config,
             "breakers": snapshots,
         }
 
@@ -527,7 +485,7 @@ class LLMCascadeRouter:
 
         payload = {
             "contents": formatted_contents,
-            "generationConfig": {"temperature": float(self.gemma_config.get("temperature", 0.1))},
+            "generationConfig": {"temperature": 0.2},
         }
         async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.post(url, json=payload, headers=headers)
@@ -558,12 +516,12 @@ class LLMCascadeRouter:
         target_model = (preferred_model or "").strip() or None
         preferred_provider = _resolve_provider_for_model(target_model)
 
-        if preferred_key_slot and (override_mode is None or active_mode in ("gemma4_local", "all")):
+        if preferred_key_slot and (override_mode is None or active_mode == "all"):
             if not preferred_provider:
                 preferred_provider = "gemini"
 
-        default_order = ["gemma4_local", "groq", "gemini", "openrouter"]
-        if active_mode in ("gemma4_local", "all") or not active_mode:
+        default_order = ["groq", "gemini", "openrouter"]
+        if active_mode == "all" or not active_mode:
             tier_order = list(default_order)
             if preferred_provider in tier_order:
                 tier_order.remove(preferred_provider)
@@ -577,51 +535,12 @@ class LLMCascadeRouter:
         skipped_open_breakers: List[str] = []
 
         for tier in tier_order:
-            if tier == "gemma4_local":
-                breaker = self.breakers["gemma4_local"]
-                if breaker.allow_request():
-                    tiers_tried.append("Tier 1 (Local Ollama / Gemma 4)")
-                    gemma_model = target_model if preferred_provider == "gemma4_local" else self.gemma_model
-                    try:
-                        local_max_tokens = min(2048, int(self.gemma_config.get("context_window", 8192)) // 4)
-                        res = await self._call_openai_compatible(
-                            self.gemma_base_url,
-                            "",
-                            gemma_model,
-                            messages,
-                            timeout=10.0,
-                            temperature=float(self.gemma_config.get("temperature", 0.1)),
-                            max_tokens=local_max_tokens,
-                            provider_key="gemma4_local",
-                        )
-                        if res:
-                            breaker.record_success()
-                            return {
-                                "status": "success",
-                                "provider": "Tier 1: Local Gemma 4",
-                                "model_used": gemma_model,
-                                "key_slot_used": "LOCAL_EDGE",
-                                "agent_config": self.gemma_config,
-                                "content": res,
-                            }
-                        meta = self._last_http_failures.pop("gemma4_local", {})
-                        breaker.record_failure(
-                            "Empty or non-200 response from Local Gemma 4",
-                            status_code=meta.get("status_code"),
-                            retry_after_seconds=meta.get("retry_after_seconds"),
-                        )
-                    except Exception as exc:
-                        breaker.record_failure(str(exc))
-                        logger.info("Tier 1 local inference failed: %s", exc)
-                else:
-                    skipped_open_breakers.append("gemma4_local")
-
-            elif tier == "groq":
+            if tier == "groq":
                 if not self.groq_key:
                     continue
                 breaker = self.breakers["groq"]
                 if breaker.allow_request():
-                    tiers_tried.append("Tier 2 (GroqCloud)")
+                    tiers_tried.append("Tier 1 (GroqCloud)")
                     groq_model = target_model if preferred_provider == "groq" else "llama-3.3-70b-versatile"
                     try:
                         res = await self._call_openai_compatible(
@@ -748,14 +667,15 @@ class LLMCascadeRouter:
         return {
             "status": "fallback",
             "degraded_mode": True,
-            "provider": "Deterministic OMNIS Sovereign Fallback",
+            "provider": "CircuitBreaker Standby",
             "tiers_tried": tiers_tried,
             "open_circuit_breakers": skipped_open_breakers,
             "breaker_status": breaker_status,
-            "content": (
-                "O.M.N.I.S. APEX Security Kernel: All external LLM cascade providers "
-                f"(Tiers tried: {', '.join(tiers_tried) or 'NONE'}; Open breakers: {', '.join(skipped_open_breakers) or 'NONE'}) "
-                "are currently unreachable or isolated. Executing local sovereign deterministic synthesis based on 8D tensor invariants."
+            "content": "",
+            "error": (
+                "All Server Vault cloud LLM cascade providers are unreachable or isolated "
+                f"(Tiers tried: {', '.join(tiers_tried) or 'NONE'}; "
+                f"Open breakers: {', '.join(skipped_open_breakers) or 'NONE'})."
             ),
         }
 

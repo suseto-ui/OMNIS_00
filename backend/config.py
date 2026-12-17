@@ -105,11 +105,7 @@ class OmnisSettings(BaseSettings):
         default_factory=lambda: os.getenv("ELECTRIC_MANUAL_TABLE_PUBLISHING", "false").lower() in ("1", "true", "yes")
     )
     AGE_GRAPH_NAME: str = Field(default_factory=lambda: os.getenv("AGE_GRAPH_NAME", "omnis_causal_graph"))
-    LLM_PROVIDER_MODE: str = Field(default_factory=lambda: os.getenv("LLM_PROVIDER_MODE", "gemma4_local"))
-    GEMMA4_API_BASE_URL: str = Field(
-        default_factory=lambda: os.getenv("GEMMA4_API_BASE_URL", "http://host.docker.internal:11434/v1")
-    )
-    GEMMA4_MODEL_NAME: str = Field(default_factory=lambda: os.getenv("GEMMA4_MODEL_NAME", "gemma4:e4b"))
+    LLM_PROVIDER_MODE: str = Field(default_factory=lambda: os.getenv("LLM_PROVIDER_MODE", "all"))
     VAULT_MASTER_KEY: str = Field(default_factory=lambda: os.getenv("VAULT_MASTER_KEY", ""))
 
     # [FIX-03] Explicit CORS Allowlist (no wildcard *.duckdns.org / *.run.app regex)
@@ -186,6 +182,8 @@ class OmnisSettings(BaseSettings):
             missing.append("AUDIT_HMAC_KEY")
         if _is_missing_or_placeholder(self.OMNIS_SYNC_API_KEY, min_length=24):
             missing.append("OMNIS_SYNC_API_KEY")
+        if _is_missing_or_placeholder(self.VAULT_MASTER_KEY, min_length=24):
+            missing.append("VAULT_MASTER_KEY")
         if _is_missing_or_placeholder(self.DATABASE_URL):
             missing.append("DATABASE_URL")
         if missing:

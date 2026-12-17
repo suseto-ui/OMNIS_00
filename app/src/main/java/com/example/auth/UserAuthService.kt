@@ -83,14 +83,14 @@ class UserAuthService {
     ): RegistrationResult = withContext(Dispatchers.IO) {
         if (com.example.defense.DatabaseConfig.isTesting) {
             if (username.length < 3) return@withContext RegistrationResult.Failure("Uživatelské jméno je příliš krátké.")
-            if (password.length < 6) return@withContext RegistrationResult.Failure("Heslo je příliš krátké.")
+            if (password.length < 12) return@withContext RegistrationResult.Failure("Heslo musí mít alespoň 12 znaků.")
             return@withContext RegistrationResult.Success(
                 user = UserEntity(username = username, passwordHash = "mock_hash", passwordSalt = "mock_salt", role = "STANDARD_USER"),
                 token = "mock_token_$username"
             )
         }
         if (username.length < 3) return@withContext RegistrationResult.Failure("Uživatelské jméno je příliš krátké.")
-        if (password.length < 6) return@withContext RegistrationResult.Failure("Heslo je příliš krátké.")
+        if (password.length < 12) return@withContext RegistrationResult.Failure("Heslo musí mít alespoň 12 znaků.")
 
         try {
             val cleanEmail = if (email.contains("@") && email.contains(".")) email.trim() else "$username@omnis.ai"

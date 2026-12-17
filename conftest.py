@@ -32,7 +32,10 @@ def pytest_configure(config: pytest.Config) -> None:  # noqa: ARG001
 def reset_omnis_runtime_state():
     """Obnoví čistý deterministický stav backendu před i po každém testu."""
     import backend.database as db_module
-    from backend.auth_router import reset_bootstrap_state_for_tests
+    from backend.auth_router import (
+        reset_auth_rate_limiter_for_tests,
+        reset_bootstrap_state_for_tests,
+    )
     from backend.config import get_settings
     from backend.security import env_secrets
     from backend.security.in_memory_store import _COLLECTIONS
@@ -49,6 +52,7 @@ def reset_omnis_runtime_state():
         for collection in _COLLECTIONS.values():
             collection.clear()
         reset_bootstrap_state_for_tests()
+        reset_auth_rate_limiter_for_tests()
         reset_rate_limiter_for_tests()
         get_settings.cache_clear()
         env_secrets._SECRET_CACHE.clear()

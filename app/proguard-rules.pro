@@ -40,30 +40,38 @@
 -keep class androidx.credentials.** { *; }
 -keep class com.google.android.libraries.identity.googleid.** { *; }
 
-# Keep Room entities/DAOs and SQLCipher JNI bindings
+# Keep Room entities/DAOs, TypeConverters and SQLCipher JNI bindings
 -keep class net.sqlcipher.** { *; }
 -keep class net.zetetic.** { *; }
 -keep class net.zetetic.database.sqlcipher.** { *; }
--keep class * extends androidx.room.RoomDatabase
--keep @androidx.room.Entity class *
+-keep class * extends androidx.room.RoomDatabase { *; }
+-keep @androidx.room.Entity class * { *; }
+-keep @androidx.room.Dao interface * { *; }
+-keepclassmembers class * {
+    @androidx.room.TypeConverter <methods>;
+}
 -dontwarn androidx.room.paging.**
 
-# Keep O.M.N.I.S. domain, defense, security, cognitive kernel, gateway, and auth models
+# Keep O.M.N.I.S. domain, config, defense, security, cognitive kernel, gateway, and auth models
+-keep class com.example.config.** { *; }
 -keep class com.example.data.** { *; }
 -keep class com.example.defense.** { *; }
 -keep class com.example.security.** { *; }
 -keep class com.example.engine.** { *; }
 -keep class com.example.gateway.** { *; }
 -keep class com.example.auth.** { *; }
+-keep class androidx.biometric.** { *; }
 
-# OkHttp / Retrofit / Coroutines warnings suppression
+# Keep Retrofit/OkHttp/JSON contracts
+-keepclassmembers,allowshrinking,allowobfuscation class * {
+    @com.google.gson.annotations.SerializedName <fields>;
+}
 -dontwarn okhttp3.**
 -dontwarn okio.**
 -dontwarn retrofit2.**
 -dontwarn org.codehaus.mojo.animal_sniffer.**
 
-# Firebase, App Check Play Integrity & WorkManager
--keep class com.google.firebase.** { *; }
+# WorkManager & annotations
 -keep class androidx.work.** { *; }
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn com.google.j2objc.annotations.**

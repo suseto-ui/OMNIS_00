@@ -37,6 +37,15 @@ async def process_query(
     if not clean_query:
         raise HTTPException(status_code=400, detail="Query cannot be empty")
 
+    try:
+        gk_in = GatekeeperG1G6.validate_and_sanitize(query=clean_query)
+        clean_query = gk_in.sanitized_query or clean_query
+    except GatekeeperChainException as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"gate_id": exc.gate_id, "reason": exc.reason, "audit_hash": exc.audit_hash},
+        ) from exc
+
     await set_pg_rls_context(db, str(current_user.id), current_user.role)
 
     result = await assemble_omnis_cognitive_cycle(
@@ -45,16 +54,10 @@ async def process_query(
         gemini_parsed_response=None,
         db=db,
     )
-    if not is_mock_session(db):
-        try:
-            await db.commit()
-        except Exception:
-            await db.rollback()
-            raise
 
     try:
         GatekeeperG1G6.validate_and_sanitize(
-            query=clean_query,
+            query=result.formatted_answer or clean_query,
             domain_scores={
                 "SYS": result.phase5.sys,
                 "ECON": result.phase5.econ,
@@ -67,10 +70,19 @@ async def process_query(
             },
         )
     except GatekeeperChainException as exc:
+        if not is_mock_session(db):
+            await db.rollback()
         raise HTTPException(
             status_code=exc.status_code,
             detail={"gate_id": exc.gate_id, "reason": exc.reason, "audit_hash": exc.audit_hash},
         ) from exc
+
+    if not is_mock_session(db):
+        try:
+            await db.commit()
+        except Exception:
+            await db.rollback()
+            raise
 
     est = token_telemetry_service.estimate_query_tokens(clean_query)
     prompt_tokens = int(est["estimated_prompt_tokens"])

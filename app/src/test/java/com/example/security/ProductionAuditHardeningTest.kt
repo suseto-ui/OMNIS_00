@@ -93,7 +93,6 @@ class ProductionAuditHardeningTest {
                 "gemini-2.5-flash",
                 "gemini-flash-latest",
                 "gemini-3.1-pro-preview",
-                "gemma4:e4b",
                 "llama-3.3-70b-versatile",
                 "openrouter/free"
             ),

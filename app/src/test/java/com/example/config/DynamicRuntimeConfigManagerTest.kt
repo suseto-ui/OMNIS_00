@@ -122,18 +122,18 @@ class DynamicRuntimeConfigManagerTest {
     }
 
     @Test
-    fun `unified fallback models match canonical 7 models and parse admin execution config`() {
+    fun `unified fallback models match canonical 6 cloud models and parse admin execution config`() {
         DynamicRuntimeConfigManager.clearOnLogout()
         val adminModels = DynamicRuntimeConfigManager.getUnifiedModels(isAdmin = true, userRole = "ADMIN_OPERATOR")
         val stdModels = DynamicRuntimeConfigManager.getUnifiedModels(isAdmin = false, userRole = "STANDARD_USER")
 
-        assertEquals(7, adminModels.size)
-        assertEquals(6, stdModels.size)
+        assertEquals(6, adminModels.size)
+        assertEquals(5, stdModels.size)
         assertTrue(adminModels.any { it.modelId == "gemini-3.1-pro-preview" })
         assertFalse(stdModels.any { it.modelId == "gemini-3.1-pro-preview" })
         assertTrue(stdModels.any { it.modelId == "llama-3.3-70b-versatile" })
         assertTrue(stdModels.any { it.modelId == "openrouter/free" })
-        assertTrue(stdModels.any { it.modelId == "gemma4:e4b" })
+        assertFalse(adminModels.any { it.modelId == "gemma4:e4b" })
 
         val adminBootstrapJson = """
             {
@@ -149,7 +149,7 @@ class DynamicRuntimeConfigManagerTest {
               "admin_vault_summary": [],
               "admin_execution_config": {
                 "execution_model": "gemini-3.1-pro-preview",
-                "cascade_mode": "gemma4_local",
+                "cascade_mode": "all",
                 "key_rotation_mode": "MANUAL",
                 "pinned_key_slot": "GEMINI_BACKUP_2",
                 "active_key_slot": "GEMINI_BACKUP_2",

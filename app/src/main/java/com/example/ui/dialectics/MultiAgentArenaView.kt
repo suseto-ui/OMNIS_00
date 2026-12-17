@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.dialectics.*
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
@@ -45,25 +46,25 @@ fun MultiAgentArenaView(
     val coroutineScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
 
-    val currentArenaMode by viewModel.currentArenaMode.collectAsState()
+    val currentArenaMode by viewModel.currentArenaMode.collectAsStateWithLifecycle()
     
     // 4-Agent Debate State
-    val fourAgentProblemText by viewModel.fourAgentProblemText.collectAsState()
-    val isDebating4A by viewModel.isDebating4A.collectAsState()
-    val liveTurns4A by viewModel.liveTurns4A.collectAsState()
-    val fourAgentResult by viewModel.fourAgentResult.collectAsState()
+    val fourAgentProblemText by viewModel.fourAgentProblemText.collectAsStateWithLifecycle()
+    val isDebating4A by viewModel.isDebating4A.collectAsStateWithLifecycle()
+    val liveTurns4A by viewModel.liveTurns4A.collectAsStateWithLifecycle()
+    val fourAgentResult by viewModel.fourAgentResult.collectAsStateWithLifecycle()
 
     // 2-Agent Duel State
-    val selectedAgentA by viewModel.selectedAgentA.collectAsState()
-    val selectedAgentB by viewModel.selectedAgentB.collectAsState()
-    val problemText2A by viewModel.problemText2A.collectAsState()
-    val isDebating2A by viewModel.isDebating2A.collectAsState()
-    val debateResult2A by viewModel.debateResult2A.collectAsState()
-    val liveTurns2A by viewModel.liveTurns2A.collectAsState()
-    val comparePair by viewModel.comparePair.collectAsState()
-    val overrideFlagInput by viewModel.overrideFlagInput.collectAsState()
-    val showOverrideConfirmDialog by viewModel.showOverrideConfirmDialog.collectAsState()
-    val historyList2A by viewModel.historyList2A.collectAsState()
+    val selectedAgentA by viewModel.selectedAgentA.collectAsStateWithLifecycle()
+    val selectedAgentB by viewModel.selectedAgentB.collectAsStateWithLifecycle()
+    val problemText2A by viewModel.problemText2A.collectAsStateWithLifecycle()
+    val isDebating2A by viewModel.isDebating2A.collectAsStateWithLifecycle()
+    val debateResult2A by viewModel.debateResult2A.collectAsStateWithLifecycle()
+    val liveTurns2A by viewModel.liveTurns2A.collectAsStateWithLifecycle()
+    val comparePair by viewModel.comparePair.collectAsStateWithLifecycle()
+    val overrideFlagInput by viewModel.overrideFlagInput.collectAsStateWithLifecycle()
+    val showOverrideConfirmDialog by viewModel.showOverrideConfirmDialog.collectAsStateWithLifecycle()
+    val historyList2A by viewModel.historyList2A.collectAsStateWithLifecycle()
     
     var showAgentASelector by remember { mutableStateOf(false) }
     var showAgentBSelector by remember { mutableStateOf(false) }

@@ -101,7 +101,7 @@ class DialecticRequest(BaseModel):
 
     thesis: str = Field(..., min_length=2, max_length=12000)
     domain: str = Field(default="SYSTEMS_INTELLIGENCE", min_length=2, max_length=64)
-    mode: Optional[Literal["gemma4_local", "groq", "gemini", "openrouter", "all"]] = None
+    mode: Optional[Literal["groq", "gemini", "openrouter", "all"]] = None
     model: Optional[str] = Field(default=None, min_length=2, max_length=128)
     key_slot: Optional[str] = Field(default=None, min_length=2, max_length=80)
 
@@ -438,7 +438,7 @@ async def proxy_dialectic_debate(
 
     raw_text: Optional[str] = None
     model_used: Optional[str] = None
-    prefer_cascade_first = bool(effective_model and not effective_model.startswith("gemini")) or (req.mode in ("gemma4_local", "groq", "openrouter"))
+    prefer_cascade_first = bool(effective_model and not effective_model.startswith("gemini")) or (req.mode in ("groq", "openrouter"))
 
     if not prefer_cascade_first:
         raw_text, model_used, _err = await run_with_timeout(

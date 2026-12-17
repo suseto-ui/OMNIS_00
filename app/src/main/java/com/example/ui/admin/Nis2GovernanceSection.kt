@@ -21,8 +21,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,9 +38,9 @@ import com.example.security.nis2.SiemSecurityDispatcher
 
 @Composable
 fun Nis2GovernanceSection() {
-    val riskSummary by Nis2RiskGovernanceManager.riskSummary.collectAsState()
-    val siemEvents by SiemSecurityDispatcher.events.collectAsState()
-    val siemCount by SiemSecurityDispatcher.siemTransmittedCount.collectAsState()
+    val riskSummary by Nis2RiskGovernanceManager.riskSummary.collectAsStateWithLifecycle()
+    val siemEvents by SiemSecurityDispatcher.events.collectAsStateWithLifecycle()
+    val siemCount by SiemSecurityDispatcher.siemTransmittedCount.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier

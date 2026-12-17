@@ -130,7 +130,7 @@ data class PoolRuntimeSlotState(
 
 data class AdminExecutionConfig(
     val executionModel: String = "gemini-3.5-flash",
-    val cascadeMode: String = "gemma4_local",
+    val cascadeMode: String = "all",
     val keyRotationMode: String = "AUTO",
     val pinnedKeySlot: String? = null,
     val activeKeySlot: String? = null,
@@ -220,17 +220,6 @@ object DynamicRuntimeConfigManager {
             maxTokens = 16384,
             isDefaultEco = false,
             isDefaultPro = true
-        ),
-        RemoteModelSpec(
-            modelId = "gemma4:e4b",
-            provider = "gemma4_local",
-            displayName = "Gemma 4 Edge (Server Local)",
-            tier = "edge",
-            capabilities = listOf("text", "dialectic", "summarize"),
-            priority = 50,
-            maxTokens = 4096,
-            isDefaultEco = false,
-            isDefaultPro = false
         ),
         RemoteModelSpec(
             modelId = "llama-3.3-70b-versatile",
@@ -895,7 +884,7 @@ object DynamicRuntimeConfigManager {
         }
         return AdminExecutionConfig(
             executionModel = obj.optString("execution_model", "gemini-3.5-flash").ifBlank { "gemini-3.5-flash" },
-            cascadeMode = obj.optString("cascade_mode", "gemma4_local"),
+            cascadeMode = obj.optString("cascade_mode", "all"),
             keyRotationMode = obj.optString("key_rotation_mode", "AUTO").uppercase(),
             pinnedKeySlot = if (obj.isNull("pinned_key_slot")) null else obj.optString("pinned_key_slot", "").takeIf { it.isNotBlank() },
             activeKeySlot = if (obj.isNull("active_key_slot")) null else obj.optString("active_key_slot", "").takeIf { it.isNotBlank() },

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import ipaddress
 import logging
 import os
 import threading
@@ -78,17 +79,28 @@ def reset_auth_rate_limiter_for_tests() -> None:
         _auth_rate_buckets.clear()
 
 
+def _is_trusted_proxy_ip(host: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(host)
+        return addr.is_loopback or addr.is_private
+    except ValueError:
+        return False
+
+
 def _resolve_client_ip(request: Optional[Request]) -> str:
     if request is None:
         return "unknown"
-    forwarded = (request.headers.get("x-forwarded-for") or "").strip()
-    if forwarded:
-        first_hop = forwarded.split(",")[0].strip()
-        if first_hop:
-            return first_hop[:64]
-    if request.client and request.client.host:
-        return str(request.client.host)[:64]
-    return "unknown"
+    direct_host = (request.client.host if request.client and request.client.host else "unknown").strip()
+    if _is_trusted_proxy_ip(direct_host):
+        forwarded = (request.headers.get("x-forwarded-for") or "").strip()
+        if forwarded:
+            first_hop = forwarded.split(",")[0].strip()
+            if first_hop:
+                return first_hop[:64]
+        real_ip = (request.headers.get("x-real-ip") or "").strip()
+        if real_ip:
+            return real_ip[:64]
+    return direct_host[:64]
 
 
 def _enforce_auth_rate_limit(endpoint: str, request: Optional[Request], identifier: str = "") -> None:

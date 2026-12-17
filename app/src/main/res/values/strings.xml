@@ -1,3 +1,10 @@
 <resources>
     <string name="app_name">OMNIS by Suseto</string>
+    <string name="exec_mode_auto">Auto</string>
+    <string name="exec_mode_exec">Exec</string>
+    <string name="exec_mode_deep">Deep</string>
+    <string name="exec_telemetry_title">O.M.N.I.S. Exec</string>
+    <string name="exec_telemetry_run_cd">Spustit SSE exekuci</string>
+    <string name="exec_telemetry_expand_cd">Rozbalit nebo sbalit telemetrii exekuce</string>
 </resources>
+

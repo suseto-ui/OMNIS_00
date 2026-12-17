@@ -468,4 +468,3 @@ class PromptPolicyEntry(Base):
     updated_by = Column(String(255), nullable=True)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
-

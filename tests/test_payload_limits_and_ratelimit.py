@@ -27,7 +27,7 @@ class _FakeCascade:
     async def generate_completion(self, messages, override_mode=None):  # noqa: ARG002
         return {
             "status": "success",
-            "provider": override_mode or "gemma4_local",
+            "provider": override_mode or "groq",
             "content": self._text,
         }
 
@@ -127,7 +127,7 @@ def test_cascade_rejects_invalid_schema_bounds_and_disallowed_models(
     ok_resp = client.post(
         "/api/v1/inference/cascade",
         headers=std_headers,
-        json={"prompt": "Evaluate causal stability", "model": "gemini-3.5-flash", "mode": "gemma4_local"},
+        json={"prompt": "Evaluate causal stability", "model": "gemini-3.5-flash", "mode": "groq"},
     )
     assert ok_resp.status_code == 200
     assert "X-RateLimit-Limit" in ok_resp.headers

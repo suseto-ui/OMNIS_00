@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.agent.AgentRegistry
 import com.example.agent.NexusOrchestrator
 import com.example.ui.theme.*
@@ -44,8 +45,8 @@ fun NexusView(
     onCreateGoal: ((title: String, description: String) -> Unit)? = null,
     onSendToChat: ((String) -> Unit)? = null
 ) {
-    val history by NexusOrchestrator.nexusHistory.collectAsState()
-    val isProcessing by NexusOrchestrator.isProcessing.collectAsState()
+    val history by NexusOrchestrator.nexusHistory.collectAsStateWithLifecycle()
+    val isProcessing by NexusOrchestrator.isProcessing.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -91,8 +92,7 @@ fun NexusView(
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         NexusOrchestrator.clearHistory()
                         Toast.makeText(context, "Historie Nexusu vymazána", Toast.LENGTH_SHORT).show()
-                    },
-                    modifier = Modifier.size(30.dp)
+                    }
                 ) {
                     Icon(Icons.Default.DeleteSweep, contentDescription = "Vymazat Nexus", tint = Color.Red.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
                 }
@@ -121,6 +121,7 @@ fun NexusView(
                             border = BorderStroke(1.dp, if (isSelected) agent.color else OmnisBorderDark),
                             modifier = Modifier
                                 .weight(1f)
+                                .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -180,7 +181,9 @@ fun NexusView(
                         shape = RoundedCornerShape(6.dp),
                         border = BorderStroke(0.5.dp, OmnisEmerald),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        modifier = Modifier.height(26.dp)
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .height(26.dp)
                     ) {
                         Icon(Icons.Default.BookmarkAdd, contentDescription = null, tint = OmnisEmerald, modifier = Modifier.size(11.dp))
                         Spacer(modifier = Modifier.width(4.dp))
@@ -200,7 +203,9 @@ fun NexusView(
                         shape = RoundedCornerShape(6.dp),
                         border = BorderStroke(0.5.dp, OmnisCyan),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        modifier = Modifier.height(26.dp)
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .height(26.dp)
                     ) {
                         Icon(Icons.Default.Flag, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(11.dp))
                         Spacer(modifier = Modifier.width(4.dp))
@@ -229,7 +234,9 @@ fun NexusView(
                     shape = RoundedCornerShape(6.dp),
                     border = BorderStroke(0.5.dp, OmnisCyan),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.height(26.dp)
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(26.dp)
                 ) {
                     Icon(Icons.Default.Share, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(11.dp))
                     Spacer(modifier = Modifier.width(4.dp))
@@ -249,7 +256,9 @@ fun NexusView(
                     shape = RoundedCornerShape(6.dp),
                     border = BorderStroke(0.5.dp, OmnisBorderDark),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.height(26.dp)
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(26.dp)
                 ) {
                     Icon(Icons.Default.ContentCopy, contentDescription = null, tint = OmnisTextMuted, modifier = Modifier.size(11.dp))
                     Spacer(modifier = Modifier.width(4.dp))
@@ -385,17 +394,16 @@ fun NexusMessageBubble(
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                     if (onSendToChat != null) {
                         IconButton(
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 val prompt = "Konzultace pohledu agenta [${agent?.name ?: "Agent"}]:\n\n$text\n\nJaké jsou praktické implementační kroky?"
                                 onSendToChat(prompt)
-                            },
-                            modifier = Modifier.size(20.dp)
+                            }
                         ) {
-                            Icon(Icons.Default.Psychology, contentDescription = "Konzultovat v Chatu", tint = OmnisViolet, modifier = Modifier.size(12.dp))
+                            Icon(Icons.Default.Psychology, contentDescription = "Konzultovat v Chatu", tint = OmnisViolet, modifier = Modifier.size(16.dp))
                         }
                     }
                     IconButton(
@@ -403,10 +411,9 @@ fun NexusMessageBubble(
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             clipboardManager.setText(AnnotatedString(text))
                             Toast.makeText(context, "Zkopírováno", Toast.LENGTH_SHORT).show()
-                        },
-                        modifier = Modifier.size(20.dp)
+                        }
                     ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = "Kopírovat", tint = OmnisTextMuted, modifier = Modifier.size(12.dp))
+                        Icon(Icons.Default.ContentCopy, contentDescription = "Kopírovat", tint = OmnisTextMuted, modifier = Modifier.size(16.dp))
                     }
                 }
             }

@@ -83,6 +83,9 @@ class Matrix8DState(BaseModel):
         cleaned = dict(data)
         for key in ("sys", "econ", "psych", "eco", "law", "sec", "phys", "soc"):
             if key in cleaned and cleaned[key] is not None:
+                if isinstance(cleaned[key], bool):
+                    cleaned[key] = 0.5
+                    continue
                 try:
                     numeric = float(cleaned[key])
                     cleaned[key] = min(1.0, max(0.0, numeric)) if math.isfinite(numeric) else 0.5
@@ -169,7 +172,11 @@ class GateEvaluationResult(BaseModel):
 
     @model_validator(mode="after")
     def evaluate_gates(self) -> GateEvaluationResult:
-        entropy_val = float(self.shannon_entropy) if isinstance(self.shannon_entropy, (int, float)) else 2.08
+        entropy_val = (
+            float(self.shannon_entropy)
+            if not isinstance(self.shannon_entropy, bool) and isinstance(self.shannon_entropy, (int, float))
+            else 2.08
+        )
         entropy_finite = math.isfinite(entropy_val) and 0.0 <= entropy_val < 2.08
         safe_entropy = round(max(0.0, entropy_val), 4) if math.isfinite(entropy_val) else 2.08
         g6_effective = bool(self.g6_entailment_entropy and entropy_finite)

@@ -38,7 +38,7 @@ RUN addgroup --system --gid 10001 appuser && \
 # Přenést zkompilované virtuální prostředí z builderu
 COPY --from=builder /opt/venv /opt/venv
 
-# Přenést zdrojový kód backendu, migrace Alembic a provozní skripty
+# Přenést zdrojový kód backendu, migrace Alembic, shapes a provozní skripty
 COPY backend/ ./backend/
 COPY alembic.ini ./alembic.ini
 COPY alembic/ ./alembic/

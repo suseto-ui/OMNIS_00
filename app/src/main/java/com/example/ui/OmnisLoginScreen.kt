@@ -509,11 +509,11 @@ fun OmnisLoginScreen(
                                 }
                                 return@Button
                             }
-                            if (password.length < 6 || password != confirmPassword) {
+                            if (password.length < 12 || password != confirmPassword) {
                                 errorMessage = if (isEnglish) {
-                                    "Please check your password (min. 6 chars and matching confirmation)."
+                                    "Please check your password (min. 12 chars and matching confirmation)."
                                 } else {
-                                    "Ověřte prosím heslo (min. 6 znaků a shodné potvrzení)."
+                                    "Ověřte prosím heslo (min. 12 znaků a shodné potvrzení)."
                                 }
                                 return@Button
                             }
