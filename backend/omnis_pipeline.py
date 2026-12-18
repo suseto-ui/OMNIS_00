@@ -302,6 +302,40 @@ def phase_4_deterministic_execution(
     )
 
 
+def _safe_akge_float(val: Any, default: float = 0.5, low: float = 0.0, high: float = 1.0) -> float:
+    # PROČ: bool je podtřídou int a NaN/Inf obchází min/max ořez; ne-konečné vstupy musíme zachytit dřív.
+    if isinstance(val, bool) or val is None:
+        return default
+    try:
+        numeric = float(val)
+    except (ValueError, TypeError):
+        return default
+    if not math.isfinite(numeric):
+        return default
+    return max(low, min(high, numeric))
+
+
+def compute_akge8d_harmonic_composite(
+    domain_scores: Dict[str, Any],
+    p_sigma: float = 0.0,
+    *,
+    precision: int = 4,
+) -> float:
+    """
+    Kanonická AKGE-8D formule: H_w = 8 / sum(1 / max(s_d, 0.01)) - p_sigma,
+    ořezaná do [0.0, 1.0] až po odečtení penalizace p_sigma (1:1 parita s AkgeTensorKernel.kt).
+    """
+    canonical_domains = ("SYS", "ECON", "PSYCH", "ECO", "LAW", "SEC", "PHYS", "SOC")
+    vals = []
+    for d in canonical_domains:
+        raw = domain_scores.get(d, domain_scores.get(d.lower(), 0.5))
+        vals.append(_safe_akge_float(raw, 0.5, low=0.01, high=1.0))
+    inverse_sum = sum(1.0 / v for v in vals)
+    harmonic_mean = 8.0 / inverse_sum
+    safe_p = _safe_akge_float(p_sigma, 0.0, low=0.0, high=1.0)
+    return max(0.0, min(1.0, round(harmonic_mean - safe_p, precision)))
+
+
 def phase_5_impact_matrix_and_reflection(
     phase1: Phase1Result,
     phase2: Phase2Result,
@@ -389,12 +423,15 @@ def phase_5_impact_matrix_and_reflection(
     )
 
     # Clamped weighted harmonic mean across all 8 AKGE domains (Leontief bottleneck sensitivity)
-    domain_values = [sys, econ, psych, eco, law, sec, phys, soc]
-    inverse_sum = sum(1.0 / max(0.01, min(1.0, v)) for v in domain_values)
+    domain_values = {
+        "SYS": sys, "ECON": econ, "PSYCH": psych, "ECO": eco,
+        "LAW": law, "SEC": sec, "PHYS": phys, "SOC": soc,
+    }
+    inverse_sum = sum(1.0 / max(0.01, min(1.0, v)) for v in domain_values.values())
     harmonic_mean = 8.0 / inverse_sum
     # Scaled penalty (e.g. 0.02 per identified vulnerability in 0..1 scale)
     penalty = len(vulnerabilities) * 0.02
-    composite = max(0.0, min(1.0, round(harmonic_mean - penalty, 3)))
+    composite = compute_akge8d_harmonic_composite(domain_values, p_sigma=penalty, precision=3)
 
     reasoning = (
         f"Matice dopadů: 8 domén Oktagonu (harmonický průměr {round(harmonic_mean * 100, 1)}%) "

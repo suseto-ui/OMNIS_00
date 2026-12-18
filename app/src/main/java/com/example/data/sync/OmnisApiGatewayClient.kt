@@ -261,14 +261,18 @@ object OmnisApiGatewayClient {
                         response.isSuccessful -> {
                             syncedTotal += chunk.size
                         }
-                        response.code == 429 -> {
-                            val retrySec = telemetry.retryAfterSeconds ?: HttpResponseTelemetryParser.DEFAULT_429_RETRY_AFTER_SEC
-                            val errMsg = "Outbox synchronizace pozastavena (HTTP 429, Retry-After: ${retrySec}s)."
+                        response.code == 429 || response.code == 503 -> {
+                            val retrySec = telemetry.retryAfterSeconds
+                                ?: if (response.code == 429) HttpResponseTelemetryParser.DEFAULT_429_RETRY_AFTER_SEC else null
+                            val retryNote = retrySec?.let { ", Retry-After: ${it}s" } ?: ""
+                            val errMsg = "Outbox synchronizace dočasně pozastavena (HTTP ${response.code}$retryNote)."
                             _gatewayStatus.value = GatewayStatus.FallbackMode(errMsg, circuitOpen = false)
                             return@withContext Pair(syncedTotal, errMsg)
                         }
                         else -> {
-                            throw IllegalStateException("Chyba batch outbox synchronizace (HTTP ${response.code})")
+                            val errMsg = "Chyba batch outbox synchronizace (HTTP ${response.code})"
+                            _gatewayStatus.value = GatewayStatus.FallbackMode(errMsg, circuitOpen = false)
+                            return@withContext Pair(syncedTotal, errMsg)
                         }
                     }
                 }
@@ -280,11 +284,16 @@ object OmnisApiGatewayClient {
             _gatewayStatus.value = GatewayStatus.Connected(elapsedMs, successMsg)
             _isCloudOnline.value = true
             Pair(syncedTotal, successMsg)
+        } catch (e: java.io.IOException) {
+            _isCloudOnline.value = false
+            val errorMsg = "Dočasný výpadek sítě při Outbox synchronizaci: ${e.localizedMessage ?: "Síťová chyba"}"
+            _gatewayStatus.value = GatewayStatus.FallbackMode(errorMsg, circuitOpen = false)
+            Log.w(TAG, errorMsg, e)
+            Pair(syncedTotal, errorMsg)
         } catch (e: Exception) {
-            isCircuitBreakerOpen = true
             _isCloudOnline.value = false
             val errorMsg = "Chyba Outbox synchronizace přes Gateway: ${e.localizedMessage ?: "Síťová chyba"}"
-            _gatewayStatus.value = GatewayStatus.FallbackMode(errorMsg, circuitOpen = true)
+            _gatewayStatus.value = GatewayStatus.FallbackMode(errorMsg, circuitOpen = false)
             Log.e(TAG, errorMsg, e)
             Pair(syncedTotal, errorMsg)
         }

@@ -162,4 +162,82 @@ class GatekeeperG1G6Test {
             assertEquals(6, ex.completedAuditTrail.size)
         }
     }
+
+    @Test
+    fun gateG6EntropyParityCoversUniformLn8NearlyFlatSharpZeroAndNonFiniteVectors() {
+        val uniformScores = com.example.engine.AkgeTensorKernel.DOMAIN_KEYS.associateWith { 1.0f }
+        val uniformRes = GatekeeperG1G6.validateAndSanitize(
+            GatekeeperPayload(
+                query = "Analýza rovnoměrného 8D vektoru",
+                domainWeights = uniformScores
+            )
+        )
+        assertEquals(kotlin.math.ln(8.0).toFloat(), uniformRes.shannonEntropy, 0.002f)
+        assertTrue(uniformRes.shannonEntropy < com.example.engine.AkgeTensorKernel.SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS)
+
+        val nearlyFlatRes = GatekeeperG1G6.validateAndSanitize(
+            GatekeeperPayload(
+                query = "Analýza téměř plochého 8D vektoru",
+                domainWeights = mapOf(
+                    "SYS" to 0.88f, "ECON" to 0.82f, "PSYCH" to 0.80f, "ECO" to 0.85f,
+                    "LAW" to 0.86f, "SEC" to 0.90f, "PHYS" to 0.80f, "SOC" to 0.78f
+                )
+            )
+        )
+        assertTrue(nearlyFlatRes.shannonEntropy > 2.0f)
+        assertTrue(nearlyFlatRes.shannonEntropy < com.example.engine.AkgeTensorKernel.SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS)
+
+        val sharpRes = GatekeeperG1G6.validateAndSanitize(
+            GatekeeperPayload(
+                query = "Analýza rozlišeného 8D vektoru",
+                domainWeights = mapOf(
+                    "SYS" to 1.0f, "ECON" to 0.1f, "PSYCH" to 0.1f, "ECO" to 0.1f,
+                    "LAW" to 0.1f, "SEC" to 0.1f, "PHYS" to 0.1f, "SOC" to 0.1f
+                )
+            )
+        )
+        assertTrue(sharpRes.shannonEntropy in 1.40f..1.55f)
+
+        val zeroComponentRes = GatekeeperG1G6.validateAndSanitize(
+            GatekeeperPayload(
+                query = "Analýza 8D vektoru s nulovými složkami",
+                domainWeights = mapOf(
+                    "SYS" to 1.0f, "ECON" to 0.0f, "PSYCH" to 0.0f, "ECO" to 0.0f,
+                    "LAW" to 0.0f, "SEC" to 0.0f, "PHYS" to 0.0f, "SOC" to 0.0f
+                )
+            )
+        )
+        assertTrue(zeroComponentRes.shannonEntropy.isFinite())
+        assertTrue(zeroComponentRes.shannonEntropy >= 0.0f)
+        assertTrue(zeroComponentRes.shannonEntropy < com.example.engine.AkgeTensorKernel.SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS)
+
+        for (badEntropy in listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, 2.08f)) {
+            val verdict = RefusalLadderEngine.evaluatePrompt(
+                rawPrompt = "Validní dotaz pro G6 test entropie",
+                currentSigma = 0.2f,
+                currentEntropy = badEntropy
+            )
+            assertFalse(verdict.isApproved)
+            assertEquals(GateId.G6, verdict.refusingGate?.gateId)
+        }
+
+        val corruptDomainOutputVerdict = RefusalLadderEngine.evaluateOutput(
+            query = "Validní dotaz pro G5 test výstupu",
+            outputText = "Validní analytický výstup systému OMNIS.",
+            outputDomainScores = mapOf("SYS" to Float.NaN, "LAW" to 0.5f),
+            currentSigma = 0.2f
+        )
+        assertFalse(corruptDomainOutputVerdict.isApproved)
+        assertEquals(GateId.G5, corruptDomainOutputVerdict.refusingGate?.gateId)
+
+        val corruptEmbeddingOutputVerdict = RefusalLadderEngine.evaluateOutput(
+            query = "Validní dotaz pro G6 test výstupu",
+            outputText = "Validní analytický výstup systému OMNIS.",
+            outputDomainScores = uniformScores,
+            outputEmbedding64 = FloatArray(64) { idx -> if (idx == 0) Float.NaN else 0.2f },
+            currentSigma = 0.2f
+        )
+        assertFalse(corruptEmbeddingOutputVerdict.isApproved)
+        assertEquals(GateId.G6, corruptEmbeddingOutputVerdict.refusingGate?.gateId)
+    }
 }

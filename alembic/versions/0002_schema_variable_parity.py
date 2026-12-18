@@ -84,10 +84,26 @@ def upgrade() -> None:
     # 3. PostgreSQL-only column & index parity (TIMESTAMPTZ, VARCHAR(64) hashes, GIN tsvector)
     if dialect_name == "postgresql":
         if "user_profiles" in existing_tables:
+            # Převést pouze pokud je sloupec ještě bez časové zóny (zabrání dvojímu posunu existujícího TIMESTAMPTZ)
             op.execute(
                 sa.text(
-                    "ALTER TABLE public.user_profiles "
-                    "ALTER COLUMN birth_date TYPE TIMESTAMPTZ USING birth_date AT TIME ZONE 'UTC';"
+                    """
+                    DO $$
+                    BEGIN
+                        IF EXISTS (
+                            SELECT 1
+                            FROM information_schema.columns
+                            WHERE table_schema = 'public'
+                              AND table_name = 'user_profiles'
+                              AND column_name = 'birth_date'
+                              AND data_type = 'timestamp without time zone'
+                        ) THEN
+                            ALTER TABLE public.user_profiles
+                                ALTER COLUMN birth_date TYPE TIMESTAMPTZ USING birth_date AT TIME ZONE 'UTC';
+                        END IF;
+                    END
+                    $$;
+                    """
                 )
             )
         if "zk_audit_ledger" in existing_tables:

@@ -107,6 +107,8 @@ data class AkgeKernelSnapshot(
 object AkgeTensorKernel {
 
     val DOMAIN_KEYS = listOf("SYS", "ECON", "PSYCH", "ECO", "LAW", "SEC", "PHYS", "SOC")
+    // Horní sanity cap těsně nad ln(8) ≈ 2.07944 natů proti numerické divergenci / NaN / Inf
+    const val SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS: Float = 2.08f
     private val DEFAULT_EDGES = listOf(
         AkgeEdge("SYS", "SEC", 0.85f),
         AkgeEdge("SEC", "LAW", 0.75f),
@@ -155,8 +157,8 @@ object AkgeTensorKernel {
         }
         val qei = if (pairCount > 0) sanitizeUnitFloat(sumCovariance / pairCount, default = 0.85f) else 0.85f
         val drift = max(0L, realExecutionLatencyMs - 12L)
-        val safeEntropy = sanitizeUnitFloat(entropy, default = 0.5f, minVal = 0.0f, maxVal = 2.08f)
-        val normalizedEntropy = sanitizeUnitFloat(safeEntropy / 2.08f, default = 0.25f)
+        val safeEntropy = sanitizeUnitFloat(entropy, default = 0.5f, minVal = 0.0f, maxVal = SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS)
+        val normalizedEntropy = sanitizeUnitFloat(safeEntropy / SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS, default = 0.25f)
         val selfHealing = sanitizeUnitFloat(1.0f - normalizedEntropy * 0.70f, default = 0.82f)
         val normDrift = sanitizeUnitFloat(drift.toFloat() / 100.0f, default = 0.0f)
         val anomaly = sanitizeUnitFloat(normalizedEntropy * (1.0f - qei * 0.5f) * (0.3f + 0.7f * normDrift), default = 0.0f)
@@ -301,24 +303,47 @@ object AkgeTensorKernel {
 
     fun computeWeightedHarmonicMean(
         domainValues: Map<String, Float>,
-        priorityProfile: String = "Balanced Core"
+        priorityProfile: String = "Balanced Core",
+        penaltySigma: Float = 0.0f
     ): Float {
         val weights = PRIORITY_PROFILES[priorityProfile] ?: PRIORITY_PROFILES.getValue("Balanced Core")
         var sumW = 0.0
         var sumWOverV = 0.0
         for (domain in DOMAIN_KEYS) {
-            val w = sanitizeUnitFloat(weights[domain] ?: 0.125f, default = 0.125f, minVal = 0.001f, maxVal = 1.0f)
+            val w = sanitizeUnitFloat(weights[domain] ?: 0.125f, default = 0.125f, minVal = 0.01f, maxVal = 1.0f)
             val rawV = domainValues[domain] ?: domainValues[domain.lowercase()] ?: 0.5f
-            val v = sanitizeUnitFloat(rawV, default = 0.5f, minVal = 0.001f, maxVal = 1.0f)
+            val v = sanitizeUnitFloat(rawV, default = 0.5f, minVal = 0.01f, maxVal = 1.0f)
             sumW += w
             sumWOverV += w / v.toDouble()
         }
-        val hw = if (sumWOverV > 0.0 && sumW.isFinite() && sumWOverV.isFinite()) {
-            sanitizeUnitFloat((sumW / sumWOverV).toFloat())
+        val rawHw = if (sumWOverV > 0.0 && sumW.isFinite() && sumWOverV.isFinite()) {
+            (sumW / sumWOverV).toFloat()
         } else {
             0.5f
         }
+        val safePenalty = sanitizeUnitFloat(penaltySigma, default = 0.0f, minVal = 0.0f, maxVal = 1.0f)
+        val hw = sanitizeUnitFloat(rawHw - safePenalty, default = 0.0f, minVal = 0.0f, maxVal = 1.0f)
         return kotlin.math.round(hw * 10000.0f) / 10000.0f
+    }
+
+    /**
+     * Kanonická AKGE-8D formule: H_w = 8 / sum(1 / max(s_d, 0.01)) - p_sigma,
+     * ořezaná do [0.0, 1.0] až po odečtení penalizace p_sigma (1:1 parita s backend/omnis_pipeline.py).
+     */
+    fun computeAkge8dHarmonicComposite(
+        domainValues: Map<String, Float>,
+        penaltySigma: Float = 0.0f
+    ): Float {
+        var inverseSum = 0.0
+        for (domain in DOMAIN_KEYS) {
+            val rawV = domainValues[domain] ?: domainValues[domain.lowercase()] ?: 0.5f
+            val v = sanitizeUnitFloat(rawV, default = 0.5f, minVal = 0.01f, maxVal = 1.0f)
+            inverseSum += 1.0 / v.toDouble()
+        }
+        val harmonicMean = 8.0 / inverseSum
+        val safePenalty = sanitizeUnitFloat(penaltySigma, default = 0.0f, minVal = 0.0f, maxVal = 1.0f).toDouble()
+        val adjusted = (harmonicMean - safePenalty).coerceIn(0.0, 1.0)
+        return (kotlin.math.round(adjusted * 10000.0) / 10000.0).toFloat()
     }
 
     /**
@@ -414,6 +439,43 @@ object AkgeTensorKernel {
         nonce = nonce,
         overrideActive = overrideActive
     )
+
+    /**
+     * 1:1 paritní hash řetězce pro serverový `zk_audit_ledger` (PG17 trigger + ZkAuditLedgerService):
+     * SHA-256("OMNIS-ZK-PROOF||<prev_hash>||<query_sha256>||<r:.4f>||<tier>||<nonce>[||OVERRIDE_ACTIVE]")
+     */
+    fun computeLedgerChainCommitment(
+        prevHash: String = "GENESIS",
+        query: String,
+        rSystemic: Float,
+        tier: String = "APPROVED",
+        nonce: String,
+        overrideActive: Boolean = false
+    ): String {
+        val safeR = sanitizeUnitFloat(rSystemic)
+        val digest = MessageDigest.getInstance("SHA-256")
+        val queryHash = digest.digest(query.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        val rFormatted = String.format(java.util.Locale.US, "%.4f", safeR)
+        val payload = buildString {
+            append("OMNIS-ZK-PROOF||")
+            append(prevHash)
+            append("||")
+            append(queryHash)
+            append("||")
+            append(rFormatted)
+            append("||")
+            append(tier)
+            append("||")
+            append(nonce)
+            if (overrideActive) {
+                append("||OVERRIDE_ACTIVE")
+            }
+        }
+        return MessageDigest.getInstance("SHA-256")
+            .digest(payload.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+    }
 
     fun computeSystemStress(weights: Map<String, Float>): Float {
         var stressAcc = 0.0f

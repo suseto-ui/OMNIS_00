@@ -234,13 +234,24 @@ class TestPhase2ZkAuditLedger(unittest.TestCase):
         finally:
             conn.close()
 
-        # 2. Ověření existence produkčních PG17 triggerů a advisory locku v backend/db/init.sql
+        # 2. Ověření existence produkčních PG17 triggerů, timeoutů a advisory locku v SQL i ZkAuditLedgerService
         init_sql_path = Path(__file__).resolve().parents[1] / "db" / "init.sql"
         sql_text = init_sql_path.read_text(encoding="utf-8")
         self.assertIn("pg_advisory_xact_lock", sql_text)
+        self.assertIn("SET LOCAL lock_timeout = '5s';", sql_text)
+        self.assertIn("SET LOCAL statement_timeout = '10s';", sql_text)
         self.assertIn("BEFORE UPDATE OR DELETE ON public.zk_audit_ledger", sql_text)
         self.assertIn("BEFORE TRUNCATE ON public.zk_audit_ledger", sql_text)
         self.assertIn("ag_catalog.create_graph('omnis_causal_graph')", sql_text)
+
+        init_alt_path = Path(__file__).resolve().parents[1] / "db" / "init-omnis-db.sql"
+        alt_text = init_alt_path.read_text(encoding="utf-8")
+        self.assertIn("SET LOCAL lock_timeout = '5s';", alt_text)
+        self.assertIn("SET LOCAL statement_timeout = '10s';", alt_text)
+
+        zk_svc_text = (Path(__file__).resolve().parents[1] / "security" / "zk_ledger_service.py").read_text(encoding="utf-8")
+        self.assertIn("SET LOCAL lock_timeout = '5s'", zk_svc_text)
+        self.assertIn("SET LOCAL statement_timeout = '10s'", zk_svc_text)
 
     def test_async_sqlalchemy_zk_ledger_append_verify_and_immutability(self):
         try:

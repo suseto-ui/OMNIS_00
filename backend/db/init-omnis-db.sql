@@ -122,6 +122,8 @@ DECLARE
     v_last_hash VARCHAR(64);
     v_canonical_payload TEXT;
 BEGIN
+    SET LOCAL lock_timeout = '5s';
+    SET LOCAL statement_timeout = '10s';
     PERFORM pg_advisory_xact_lock(hashtext('omnis_zk_audit_ledger_chain_lock'));
 
     SELECT commitment_hash
@@ -273,12 +275,24 @@ GRANT SELECT ON public.zk_audit_ledger TO omnis_app_rw;
 GRANT INSERT, SELECT ON public.zk_audit_ledger TO omnis_audit_append;
 GRANT USAGE, SELECT ON SEQUENCE public.zk_audit_ledger_seq_id_seq TO omnis_audit_append;
 
--- ElectricSQL Logical Replication Publication
+-- ElectricSQL Logical Replication Publication (nikdy FOR ALL TABLES; secret_vault & zk_audit_ledger vyloučeny)
 DO $$
+DECLARE
+    tbl TEXT;
+    synced_tables TEXT[] := ARRAY['messages', 'goals', 'rag_fragments', 'tensor_states_8d'];
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'electric_publication_default') THEN
-        CREATE PUBLICATION electric_publication_default FOR ALL TABLES;
+        CREATE PUBLICATION electric_publication_default;
     END IF;
+    FOREACH tbl IN ARRAY synced_tables LOOP
+        IF to_regclass('public.' || tbl) IS NOT NULL THEN
+            BEGIN
+                EXECUTE format('ALTER PUBLICATION electric_publication_default ADD TABLE public.%I', tbl);
+            EXCEPTION
+                WHEN duplicate_object THEN NULL;
+            END;
+        END IF;
+    END LOOP;
     ALTER PUBLICATION electric_publication_default OWNER TO omnis_sync_repl;
 END
 $$;

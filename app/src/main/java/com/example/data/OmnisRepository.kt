@@ -176,10 +176,20 @@ class OmnisRepository(
         var totalSynced = 0
         var lastMessage = "Outbox fronta je prázdná."
         var iteration = 0
+        val syncRepo = appContext?.let { com.omnis.apex.data.sync.OmnisSyncRepository(it) }
         while (true) {
             val pending = activeOutbox.getPendingEntries(limit = 250)
             if (pending.isEmpty()) break
             iteration++
+            if (syncRepo != null) {
+                val res = syncRepo.syncOutboxEntries(pending, activeOutbox, dao)
+                totalSynced += res.syncedCount
+                lastMessage = res.message
+                if (res.isTransientPause || res.syncedCount < pending.size || pending.size < 250) {
+                    break
+                }
+                continue
+            }
             val batchStart = System.currentTimeMillis()
             val payloadBytes = pending.sumOf {
                 (it.idempotencyKey.length + it.entityType.length + it.sessionId.length +
@@ -189,7 +199,13 @@ class OmnisRepository(
             val durationMs = System.currentTimeMillis() - batchStart
             lastMessage = msg
             if (syncedCount <= 0) {
-                pending.forEach { entry -> activeOutbox.markFailed(entry.id, msg.take(250)) }
+                val isTransient = msg.contains("HTTP 429") ||
+                    msg.contains("HTTP 503") ||
+                    msg.contains("Výpadek sítě", ignoreCase = true) ||
+                    msg.contains("Vyžadováno přihlášení", ignoreCase = true)
+                if (!isTransient) {
+                    pending.forEach { entry -> activeOutbox.markFailed(entry.id, msg.take(250)) }
+                }
                 SyncLogManager.logSync(
                     taskType = "Manual Outbox Flush #$iteration",
                     success = false,

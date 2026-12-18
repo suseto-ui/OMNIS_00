@@ -332,6 +332,94 @@ class TestGatekeeperG1G6Layer(unittest.TestCase):
             self.assertEqual(len(events), expected_len)
             self.assertFalse(events[-1]["passed"])
 
+    def test_gatekeeper_g6_shannon_entropy_parity_vectors(self):
+        from backend.csr_graph import SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS
+        from backend.gateway import GatekeeperChainException, GatekeeperG1G6
+
+        uniform = {d: 1.0 for d in DOMAINS_8D}
+        res_uniform = GatekeeperG1G6.validate_and_sanitize(
+            query="Analýza rovnoměrného 8D vektoru",
+            domain_scores=uniform,
+        )
+        self.assertAlmostEqual(res_uniform.shannon_entropy, math.log(8.0), places=3)
+        self.assertLess(res_uniform.shannon_entropy, SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS)
+
+        res_flat = GatekeeperG1G6.validate_and_sanitize(
+            query="Analýza téměř plochého 8D vektoru",
+            domain_scores={
+                "SYS": 0.88, "ECON": 0.82, "PSYCH": 0.80, "ECO": 0.85,
+                "LAW": 0.86, "SEC": 0.90, "PHYS": 0.80, "SOC": 0.78,
+            },
+        )
+        self.assertGreater(res_flat.shannon_entropy, 2.0)
+        self.assertLess(res_flat.shannon_entropy, SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS)
+
+        res_sharp = GatekeeperG1G6.validate_and_sanitize(
+            query="Analýza rozlišeného 8D vektoru",
+            domain_scores={d: (1.0 if d == "SYS" else 0.1) for d in DOMAINS_8D},
+        )
+        self.assertGreater(res_sharp.shannon_entropy, 1.40)
+        self.assertLess(res_sharp.shannon_entropy, 1.55)
+
+        res_zero = GatekeeperG1G6.validate_and_sanitize(
+            query="Analýza 8D vektoru s nulovými složkami",
+            domain_scores={d: (1.0 if d == "SYS" else 0.0) for d in DOMAINS_8D},
+        )
+        self.assertTrue(math.isfinite(res_zero.shannon_entropy))
+        self.assertGreaterEqual(res_zero.shannon_entropy, 0.0)
+        self.assertLess(res_zero.shannon_entropy, SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS)
+
+        # 0 * ln(0) = 0 invariant přímo v CSR grafu i pro nulové složky
+        graph = CsrKnowledgeGraph.build_8d_tensor_graph(uniform)
+        self.assertEqual(graph.calculate_entropy([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), 0.0)
+
+        for bad_val in (float("nan"), float("inf"), float("-inf")):
+            with self.assertRaises(GatekeeperChainException) as ctx:
+                GatekeeperG1G6.validate_and_sanitize(
+                    query="Analýza poškozeného 8D vektoru",
+                    domain_scores={"SYS": bad_val, "SEC": 0.9},
+                )
+            self.assertEqual(ctx.exception.gate_id, "G5")
+
+    def test_cross_language_akge8d_and_zk_commitment_parity(self):
+        from backend.omnis_pipeline import compute_akge8d_harmonic_composite
+
+        self.assertEqual(DOMAINS_8D, ["SYS", "ECON", "PSYCH", "ECO", "LAW", "SEC", "PHYS", "SOC"])
+
+        uniform = {d: 1.0 for d in DOMAINS_8D}
+        self.assertEqual(compute_akge8d_harmonic_composite(uniform, 0.0), 1.0)
+
+        bottleneck = {**uniform, "LAW": 0.08}
+        self.assertEqual(compute_akge8d_harmonic_composite(bottleneck, 0.0), 0.4103)
+        self.assertEqual(compute_akge8d_harmonic_composite(bottleneck, 0.60), 0.0)
+
+        corrupt = {
+            "SYS": 0.0, "ECON": float("nan"), "PSYCH": float("inf"),
+            "ECO": 1.0, "LAW": 1.0, "SEC": 1.0, "PHYS": 1.0, "SOC": 1.0,
+        }
+        self.assertAlmostEqual(compute_akge8d_harmonic_composite(corrupt, 0.0), 0.0734, places=3)
+
+        q_hash = ZkAuditLedgerService.hash_query("Auditní záznam AKGE-8D")
+        h1 = ZkAuditLedgerService.compute_canonical_commitment(
+            prev_hash="GENESIS",
+            query_hash=q_hash,
+            r_systemic=0.4103,
+            tier="APPROVED",
+            nonce="nonce-r4-01",
+            override_active=False,
+        )
+        self.assertEqual(h1, "c61eec5ae51148d8297f273f69c35a150a2b605d5fe6a4456fcb044ef9ee8c1d")
+
+        h2 = ZkAuditLedgerService.compute_canonical_commitment(
+            prev_hash=h1,
+            query_hash=q_hash,
+            r_systemic=0.9123,
+            tier="OVERRIDE",
+            nonce="nonce-r4-02",
+            override_active=True,
+        )
+        self.assertEqual(h2, "15548b9c688ccb608bdfce9e465490e70fbc757cadd13b62316d3674d336e89b")
+
 
 if __name__ == "__main__":
     unittest.main()

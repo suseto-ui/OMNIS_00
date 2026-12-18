@@ -16,6 +16,7 @@ import androidx.work.workDataOf
 import com.example.data.sync.OmnisApiGatewayClient
 import com.example.gateway.OmnisCircuitBreaker
 import com.example.telemetry.TelemetryEngine
+import com.omnis.apex.data.sync.OmnisSyncRepository
 import java.util.concurrent.TimeUnit
 
 /**
@@ -37,35 +38,32 @@ class OmnisBatchSyncWorker(
         val runStartMs = System.currentTimeMillis()
 
         return try {
-            // 1. Primární cesta: Idempotentní Transactional Outbox fronta (/api/v1/sync/batch)
+            // 1. Primární cesta: Idempotentní Transactional Outbox fronta (/api/v1/sync/batch) přes OmnisSyncRepository
             if (batchUploaderOverride == null && outboxDao != null) {
+                val outboxRepo = outboxSyncRepositoryOverride ?: OmnisSyncRepository(applicationContext)
                 for (batchIteration in 0 until MAX_BATCHES_PER_RUN) {
                     if (isStopped) break
                     val pending = outboxDao.getPendingEntries(OmnisCircuitBreaker.SYNC_BATCH_SIZE)
                     if (pending.isEmpty()) break
 
-                    val batchStartMs = System.currentTimeMillis()
-                    val batchPayloadBytes = pending.sumOf {
-                        (it.idempotencyKey.length + it.entityType.length + it.sessionId.length +
-                            it.payloadJson.toByteArray(Charsets.UTF_8).size).toLong()
-                    }
-                    val (syncedCount, msg) = OmnisApiGatewayClient.syncOutboxBatchToGateway(pending)
-                    val batchDurationMs = System.currentTimeMillis() - batchStartMs
+                    val outboxResult = outboxRepo.syncOutboxEntries(pending, outboxDao, dao)
+                    totalSynced += outboxResult.syncedCount
+                    totalPayloadBytes += outboxResult.payloadBytes
 
-                    if (syncedCount <= 0) {
-                        pending.forEach { entry -> outboxDao.markFailed(entry.id, msg.take(250)) }
-                        SyncLogManager.logSync(
-                            taskType = "Outbox Batch #${batchIteration + 1}",
-                            success = false,
-                            syncedCount = 0,
-                            payloadSizeBytes = batchPayloadBytes,
-                            durationMs = batchDurationMs,
-                            message = msg
-                        )
+                    if (outboxResult.isTransientPause) {
                         TelemetryEngine.log(
                             type = "WARNING",
                             component = "BATCH_SYNC_WORKER",
-                            message = "Outbox dávka #${batchIteration + 1} selhala ($msg); položky zůstávají v Room."
+                            message = "Outbox dávka #${batchIteration + 1} dočasně pozastavena (${outboxResult.message}); zbývající položky zůstávají ve frontě."
+                        )
+                        return Result.retry()
+                    }
+
+                    if (outboxResult.syncedCount < pending.size) {
+                        TelemetryEngine.log(
+                            type = "WARNING",
+                            component = "BATCH_SYNC_WORKER",
+                            message = "Outbox dávka #${batchIteration + 1} částečně/zcela selhala (${outboxResult.message})."
                         )
                         return if (totalSynced > 0) {
                             Result.success(
@@ -81,28 +79,6 @@ class OmnisBatchSyncWorker(
                         }
                     }
 
-                    val completedEntries = pending.take(syncedCount)
-                    val completedBytes = completedEntries.sumOf {
-                        (it.idempotencyKey.length + it.entityType.length + it.sessionId.length +
-                            it.payloadJson.toByteArray(Charsets.UTF_8).size).toLong()
-                    }
-                    outboxDao.markSynced(completedEntries.map { it.id })
-                    val messageIds = completedEntries
-                        .filter { it.entityType == "OMNIS_MESSAGE" && it.entityId > 0L }
-                        .map { it.entityId }
-                    if (messageIds.isNotEmpty()) {
-                        dao.markRecordsAsSynced(messageIds)
-                    }
-                    totalSynced += completedEntries.size
-                    totalPayloadBytes += completedBytes
-                    SyncLogManager.logSync(
-                        taskType = "Outbox Batch #${batchIteration + 1}",
-                        success = true,
-                        syncedCount = completedEntries.size,
-                        payloadSizeBytes = completedBytes,
-                        durationMs = batchDurationMs,
-                        message = msg
-                    )
                     if (pending.size < OmnisCircuitBreaker.SYNC_BATCH_SIZE) break
                 }
             }
@@ -254,6 +230,9 @@ class OmnisBatchSyncWorker(
 
         @Volatile
         internal var outboxDaoOverride: OmnisOutboxDao? = null
+
+        @Volatile
+        internal var outboxSyncRepositoryOverride: OmnisSyncRepository? = null
 
         @Volatile
         internal var batchUploaderOverride: (suspend (List<OmnisRecord>) -> ResultPair)? = null

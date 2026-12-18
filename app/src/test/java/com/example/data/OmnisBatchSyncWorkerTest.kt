@@ -9,7 +9,15 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
+import com.example.gateway.CircuitState
+import com.example.gateway.OmnisCircuitBreaker
+import com.omnis.apex.data.sync.OmnisSyncRepository
 import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -41,7 +50,9 @@ class OmnisBatchSyncWorkerTest {
         dao = db.omnisDao()
         OmnisBatchSyncWorker.daoOverride = dao
         OmnisBatchSyncWorker.outboxDaoOverride = db.outboxDao()
+        OmnisBatchSyncWorker.outboxSyncRepositoryOverride = null
         OmnisBatchSyncWorker.batchUploaderOverride = null
+        OmnisCircuitBreaker.reset()
         SyncLogManager.resetForTesting()
     }
 
@@ -49,7 +60,9 @@ class OmnisBatchSyncWorkerTest {
     fun tearDown() {
         OmnisBatchSyncWorker.daoOverride = null
         OmnisBatchSyncWorker.outboxDaoOverride = null
+        OmnisBatchSyncWorker.outboxSyncRepositoryOverride = null
         OmnisBatchSyncWorker.batchUploaderOverride = null
+        OmnisCircuitBreaker.reset()
         SyncLogManager.resetForTesting()
         db.close()
     }
@@ -250,5 +263,202 @@ class OmnisBatchSyncWorkerTest {
         assertTrue(savedJson!!.contains("ElectricSQL Shape Check"))
         assertTrue(savedTime > 0L)
     }
+
+    @Test
+    fun outboxSync_http429RetryAfter_returnsRetryWithoutBurningRetriesOrOpeningChatBreaker() = runBlocking {
+        val outboxDao = db.outboxDao()
+        outboxDao.insertIgnore(
+            OmnisSyncOutboxEntity(
+                idempotencyKey = "key_429_1",
+                entityType = "OMNIS_MESSAGE",
+                entityId = 101L,
+                sessionId = "thread_429",
+                sequenceNumber = 1,
+                payloadJson = "{\"content\":\"test 429\"}"
+            )
+        )
+
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(429)
+                    .message("Too Many Requests")
+                    .header("Retry-After", "42")
+                    .body("{\"detail\":\"Quota cooldown\"}".toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        OmnisBatchSyncWorker.outboxSyncRepositoryOverride = OmnisSyncRepository(
+            context = context,
+            customOkHttpClient = client,
+            backendUrlProvider = { "https://omnis.test" },
+            tokenProvider = { "test-jwt-token" }
+        )
+
+        val worker = TestListenableWorkerBuilder<OmnisBatchSyncWorker>(context).build()
+        val result = worker.doWork()
+
+        assertTrue(result is ListenableWorker.Result.Retry)
+        val remaining = outboxDao.getPendingEntries()
+        assertEquals(1, remaining.size)
+        assertEquals("PENDING", remaining.first().syncStatus)
+        assertEquals(0, remaining.first().retryCount)
+        assertEquals(CircuitState.CLOSED, OmnisCircuitBreaker.telemetry.value.state)
+        assertTrue(SyncLogManager.logs.value.any { it.message.contains("429") && it.message.contains("42s") })
+    }
+
+    @Test
+    fun outboxSync_http503_returnsRetryAndPreservesPendingQueue() = runBlocking {
+        val outboxDao = db.outboxDao()
+        outboxDao.insertIgnore(
+            OmnisSyncOutboxEntity(
+                idempotencyKey = "key_503_1",
+                entityType = "OMNIS_MESSAGE",
+                entityId = 102L,
+                sessionId = "thread_503",
+                sequenceNumber = 1,
+                payloadJson = "{\"content\":\"test 503\"}"
+            )
+        )
+
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(503)
+                    .message("Service Unavailable")
+                    .body("{\"detail\":\"Postgres starting\"}".toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        OmnisBatchSyncWorker.outboxSyncRepositoryOverride = OmnisSyncRepository(
+            context = context,
+            customOkHttpClient = client,
+            backendUrlProvider = { "https://omnis.test" },
+            tokenProvider = { "test-jwt-token" }
+        )
+
+        val worker = TestListenableWorkerBuilder<OmnisBatchSyncWorker>(context).build()
+        val result = worker.doWork()
+
+        assertTrue(result is ListenableWorker.Result.Retry)
+        val remaining = outboxDao.getPendingEntries()
+        assertEquals(1, remaining.size)
+        assertEquals("PENDING", remaining.first().syncStatus)
+        assertEquals(0, remaining.first().retryCount)
+    }
+
+    @Test
+    fun outboxSync_partialChunkFailure_commitsFirst50AndHandlesRemainderWithoutDataLoss() = runBlocking {
+        val outboxDao = db.outboxDao()
+        val entries = (1..60).map { idx ->
+            OmnisSyncOutboxEntity(
+                idempotencyKey = "key_partial_429_$idx",
+                entityType = "OMNIS_MESSAGE",
+                entityId = idx.toLong(),
+                sessionId = "thread_partial",
+                sequenceNumber = idx.toLong(),
+                payloadJson = "{\"idx\":$idx}",
+                createdAt = idx.toLong()
+            )
+        }
+        outboxDao.insertAllIgnore(entries)
+
+        val callCount = AtomicInteger(0)
+        val partial429Client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val attempt = callCount.incrementAndGet()
+                val code = if (attempt == 1) 200 else 429
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(code)
+                    .message(if (code == 200) "OK" else "Too Many Requests")
+                    .apply { if (code == 429) header("Retry-After", "20") }
+                    .body("{}".toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        OmnisBatchSyncWorker.outboxSyncRepositoryOverride = OmnisSyncRepository(
+            context = context,
+            customOkHttpClient = partial429Client,
+            backendUrlProvider = { "https://omnis.test" },
+            tokenProvider = { "test-jwt-token" }
+        )
+
+        val worker1 = TestListenableWorkerBuilder<OmnisBatchSyncWorker>(context).build()
+        val result1 = worker1.doWork()
+        assertTrue(result1 is ListenableWorker.Result.Retry)
+        val after429Pending = outboxDao.getPendingEntries(limit = 100)
+        assertEquals("Prvních 50 muselo být označeno SYNCED, zbývajících 10 zůstává PENDING", 10, after429Pending.size)
+        assertTrue(after429Pending.all { it.syncStatus == "PENDING" && it.retryCount == 0 })
+
+        // Druhý scénář: zbylých 10 položek narazí na permanentní HTTP 400 (markFailed zvýší retryCount na 1)
+        val permanent400Client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(400)
+                    .message("Bad Request")
+                    .body("{\"detail\":\"Invalid schema\"}".toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+        // Přidáme 50 nových pro ověření KEY_PARTIAL = true při úspěchu 50 + selhání 10
+        val extra50 = (61..110).map { idx ->
+            OmnisSyncOutboxEntity(
+                idempotencyKey = "key_partial_400_$idx",
+                entityType = "OMNIS_MESSAGE",
+                entityId = idx.toLong(),
+                sessionId = "thread_partial",
+                sequenceNumber = idx.toLong(),
+                payloadJson = "{\"idx\":$idx}",
+                createdAt = idx.toLong()
+            )
+        }
+        outboxDao.insertAllIgnore(extra50)
+        val secondPassCount = AtomicInteger(0)
+        val mixed200Then400Client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val attempt = secondPassCount.incrementAndGet()
+                val code = if (attempt == 1) 200 else 400
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(code)
+                    .message(if (code == 200) "OK" else "Bad Request")
+                    .body("{}".toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+        // Ensure permanent400Client stays referenced cleanly or use mixed200Then400Client
+        permanent400Client.connectionPool.evictAll()
+
+        OmnisBatchSyncWorker.outboxSyncRepositoryOverride = OmnisSyncRepository(
+            context = context,
+            customOkHttpClient = mixed200Then400Client,
+            backendUrlProvider = { "https://omnis.test" },
+            tokenProvider = { "test-jwt-token" }
+        )
+
+        val worker2 = TestListenableWorkerBuilder<OmnisBatchSyncWorker>(context).build()
+        val result2 = worker2.doWork()
+        assertTrue(result2 is ListenableWorker.Result.Success)
+        val success2 = result2 as ListenableWorker.Result.Success
+        assertEquals(50, success2.outputData.getInt(OmnisBatchSyncWorker.KEY_SYNCED_COUNT, 0))
+        assertTrue(success2.outputData.getBoolean(OmnisBatchSyncWorker.KEY_PARTIAL, false))
+
+        val finalPending = outboxDao.getPendingEntries(limit = 100)
+        assertEquals(10, finalPending.size)
+        assertTrue(finalPending.all { it.syncStatus == "FAILED" && it.retryCount == 1 })
+    }
 }
+
 

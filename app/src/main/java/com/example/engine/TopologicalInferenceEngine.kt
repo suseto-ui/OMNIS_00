@@ -103,18 +103,19 @@ object TopologicalInferenceEngine {
                 }
             }
         }
-        val shannonEntropy = (-entropy).let { if (it.isFinite() && it >= 0.0f) it else 2.08f }
+        val cap = AkgeTensorKernel.SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS
+        val shannonEntropy = (-entropy).let { if (it.isFinite() && it >= 0.0f) it else cap }
 
         // Kritéria topologické integrity:
         // Eulerova charakteristika χ musí zůstat v konvergentním intervalu [-4, 6],
         // počet nezávislých analytických děr β1 nesmí být kriticky vysoký (> 7)
-        // a Shannonova entropie musí být konečná a < 2.08f pro 8 domén
-        val isTopologyValid = chi in -4..6 && betti1 in 0..7 && shannonEntropy.isFinite() && shannonEntropy < 2.08f
+        // a Shannonova entropie musí být konečná a < cap (horní sanity cap > ln(8) ≈ 2.07944 natů)
+        val isTopologyValid = chi in -4..6 && betti1 in 0..7 && shannonEntropy.isFinite() && shannonEntropy < cap
 
         val failureReason = when {
             chi !in -4..6 -> "Eulerova charakteristika χ = $chi je mimo stabilní interval [-4, 6] (topologická singularita prostoru)."
             betti1 > 7 -> "Bettiho číslo β1 = $betti1 překročilo práh analytických děr (rozpad kauzální souvislosti)."
-            !shannonEntropy.isFinite() || shannonEntropy >= 2.08f -> "Kritická Shannonova entropie (S = ${String.format("%.3f", shannonEntropy)} >= 2.08) detekovala informační bifurkaci a ztrátu koherence."
+            !shannonEntropy.isFinite() || shannonEntropy >= cap -> "Kritická Shannonova entropie (S = ${String.format("%.3f", shannonEntropy)} >= $cap) detekovala numerickou divergenci a ztrátu koherence."
             else -> null
         }
 
@@ -207,7 +208,7 @@ object TopologicalInferenceEngine {
             when {
                 metrics.eulerCharacteristic !in -4..6 -> remediationSteps.add("RESTRUKTURALIZACE: Nutný restart kognitivního kontextu (Clear Buffer).")
                 metrics.betti1 > 7 -> remediationSteps.add("KONSOLIDACE: Spustit sémantickou kompresi pro uzavření kognitivních děr.")
-                metrics.shannonEntropy >= 2.08f -> remediationSteps.add("STABILIZACE: Aktivovat Zero-Knowledge Safety clonu a omezit entropii.")
+                metrics.shannonEntropy >= AkgeTensorKernel.SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS -> remediationSteps.add("STABILIZACE: Aktivovat Zero-Knowledge Safety clonu a omezit entropii.")
             }
         }
         if (percolation.isCascadeRiskActive) {

@@ -17,6 +17,8 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from backend.csr_graph import SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS
+
 
 PRIORITY_PROFILES: Dict[str, Dict[str, float]] = {
     "Balanced Core": {
@@ -97,14 +99,14 @@ class Matrix8DState(BaseModel):
     def compute_hw_and_tensor(self) -> Matrix8DState:
         weights = PRIORITY_PROFILES.get(self.priority_profile, PRIORITY_PROFILES["Balanced Core"])
         values = {
-            "SYS": max(0.001, float(self.sys)),
-            "ECON": max(0.001, float(self.econ)),
-            "PSYCH": max(0.001, float(self.psych)),
-            "ECO": max(0.001, float(self.eco)),
-            "LAW": max(0.001, float(self.law)),
-            "SEC": max(0.001, float(self.sec)),
-            "PHYS": max(0.001, float(self.phys)),
-            "SOC": max(0.001, float(self.soc)),
+            "SYS": max(0.01, float(self.sys)),
+            "ECON": max(0.01, float(self.econ)),
+            "PSYCH": max(0.01, float(self.psych)),
+            "ECO": max(0.01, float(self.eco)),
+            "LAW": max(0.01, float(self.law)),
+            "SEC": max(0.01, float(self.sec)),
+            "PHYS": max(0.01, float(self.phys)),
+            "SOC": max(0.01, float(self.soc)),
         }
 
         sum_w = sum(weights.values())
@@ -175,10 +177,10 @@ class GateEvaluationResult(BaseModel):
         entropy_val = (
             float(self.shannon_entropy)
             if not isinstance(self.shannon_entropy, bool) and isinstance(self.shannon_entropy, (int, float))
-            else 2.08
+            else SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS
         )
-        entropy_finite = math.isfinite(entropy_val) and 0.0 <= entropy_val < 2.08
-        safe_entropy = round(max(0.0, entropy_val), 4) if math.isfinite(entropy_val) else 2.08
+        entropy_finite = math.isfinite(entropy_val) and 0.0 <= entropy_val < SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS
+        safe_entropy = round(max(0.0, entropy_val), 4) if math.isfinite(entropy_val) else SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS
         g6_effective = bool(self.g6_entailment_entropy and entropy_finite)
         object.__setattr__(self, "shannon_entropy", safe_entropy)
         object.__setattr__(self, "g6_entailment_entropy", g6_effective)
@@ -393,7 +395,7 @@ def evaluate_output_gates(
     corrupt = detect_corrupt_tensor_inputs(domain_scores=domain_scores, query_embedding=output_embedding)
     g5_ok = not corrupt["non_finite_domains"]
     entropy_finite = isinstance(shannon_entropy, (int, float)) and math.isfinite(float(shannon_entropy))
-    g6_ok = entropy_finite and float(shannon_entropy) < 2.08 and not corrupt["has_corrupt_input"]
+    g6_ok = entropy_finite and float(shannon_entropy) < SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS and not corrupt["has_corrupt_input"]
 
     refusal_reason = corrupt["reason"] if corrupt["has_corrupt_input"] else None
     if g1_leak and refusal_reason is None:
@@ -406,7 +408,7 @@ def evaluate_output_gates(
         g4_quotable_evidence=g4_ok,
         g5_retraction_integrity=g5_ok,
         g6_entailment_entropy=g6_ok,
-        shannon_entropy=float(shannon_entropy) if entropy_finite else 2.08,
+        shannon_entropy=float(shannon_entropy) if entropy_finite else SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS,
         refusal_reason=refusal_reason,
     )
 

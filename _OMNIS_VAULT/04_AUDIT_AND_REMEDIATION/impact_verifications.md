@@ -5,7 +5,7 @@
   $$\text{Coverage} = \frac{CT + CF + LC}{2 \cdot B + EL} \ge 80.0\%$$
   Ověřováno skriptem `scripts/verify_quality_gate.py` nad Cobertura XML výstupem (`coverage.xml`) v `.github/workflows/production-ci-cd.yml`.
 - **Cyklomatická složitost:** Maximum $\le 15$ na metodu (ověřováno nástrojem `radon cc` v CI).
-- **8D Harmonická matice & $Q_{\text{omnis}}$:** Kompozitní index využívá clamped harmonický průměr $H_w = 8 / \sum (1/\max(0.01, s_d))$ (citlivost na úzké hrdlo v jediné doméně) v `AkgeTensorKernel.kt` i `backend/omnis_pipeline.py`; cílový práh $Q_{\text{omnis}} \ge 0.90$ při entropii $S < 2.08$ nats.
+- **8D Harmonická matice & $Q_{\text{omnis}}$:** Kompozitní index využívá clamped harmonický průměr $H_w = 8 / \sum (1/\max(0.01, s_d)) - p_{\sigma}$ (citlivost na úzké hrdlo v jediné doméně) v `AkgeTensorKernel.kt` i `backend/omnis_pipeline.py`; cílový práh $Q_{\text{omnis}} \ge 0.90$ při horním sanity capu entropie $S < 2.08$ natů (nad $\ln(8) \approx 2.07944$).
 
 ## 2. Normativní Pokrytí (Compliance Verification)
 | Standard / Nařízení | Implementovaný Mechanismus | Soubor / Důkaz |

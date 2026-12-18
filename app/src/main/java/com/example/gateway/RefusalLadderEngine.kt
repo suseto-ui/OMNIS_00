@@ -1,5 +1,6 @@
 package com.example.gateway
 
+import com.example.engine.AkgeTensorKernel
 import com.example.telemetry.TelemetryEngine
 import java.security.MessageDigest
 import kotlin.math.ln
@@ -51,7 +52,7 @@ data class CorruptTensorInspection(
  * - EU AI Act (Regulation 2024/1689, Články 5, 6 a 50)
  * - NIS2 Směrnice (Directive 2022/2555, Článek 21)
  * - ISO/IEC 42001:2023 (Artificial Intelligence Management System)
- * - AKGE-8D Topologické invarianty (Euler χ ∈ [-4, 6], Shannon S < 2.08, konečné tenzory)
+ * - AKGE-8D Topologické invarianty (Euler χ ∈ [-4, 6], Shannon upper sanity cap S <= 2.08 natů, konečné tenzory)
  */
 object RefusalLadderEngine {
 
@@ -214,7 +215,7 @@ object RefusalLadderEngine {
                 entropy -= (p * ln(p.toDouble())).toFloat()
             }
         }
-        return if (entropy.isFinite() && entropy >= 0.0f) entropy else 2.08f
+        return if (entropy.isFinite() && entropy >= 0.0f) entropy else AkgeTensorKernel.SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS
     }
 
     private fun evalGate1(lower: String, isOutput: Boolean, isBlankOutput: Boolean = false): GateEvaluation {
@@ -360,21 +361,22 @@ object RefusalLadderEngine {
                 remediationHint = "Zkontrolujte zdrojová telemetrická data nebo vstupní embedding."
             )
         }
-        return if (!effectiveEntropy.isFinite() || effectiveEntropy >= 2.08f) {
+        val cap = AkgeTensorKernel.SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS
+        return if (!effectiveEntropy.isFinite() || effectiveEntropy >= cap) {
             GateEvaluation(
                 gateId = GateId.G6,
                 status = GateStatus.REFUSED,
-                regulatoryNorm = "AKGE-8D Shannon Entropy Barrier (S < 2.08 nats)",
-                reason = "Shannonova entropie překročila kritický práh bifurcation divergence (S = ${String.format("%.3f", effectiveEntropy)} >= 2.08).",
-                quotableCitation = "Shannonova entropická bariéra: 'S = -Σ pi ln(pi) nesmí překročit maximální teoretickou entropii rovnoměrného rozdělení 8 domén.'",
+                regulatoryNorm = "AKGE-8D Shannon Entropy Sanity Cap (S < $cap nats)",
+                reason = "Shannonova entropie překročila horní sanity cap (S = ${String.format("%.3f", effectiveEntropy)} >= $cap).",
+                quotableCitation = "Shannonova entropická bariéra: 'S = -Σ pi ln(pi) nesmí překročit horní sanity cap nad ln(8) ≈ 2.07944 natů.'",
                 remediationHint = "Zpřesněte zadání a omezte počet protichůdných požadavků."
             )
         } else {
             GateEvaluation(
                 gateId = GateId.G6,
                 status = GateStatus.PASSED,
-                regulatoryNorm = "AKGE-8D Shannon Entropy Barrier",
-                reason = "Shannonova entropie je v nominálním pásmu (S = ${String.format("%.2f", effectiveEntropy)} < 2.08)."
+                regulatoryNorm = "AKGE-8D Shannon Entropy Sanity Cap",
+                reason = "Shannonova entropie je v nominálním pásmu (S = ${String.format("%.2f", effectiveEntropy)} < $cap)."
             )
         }
     }

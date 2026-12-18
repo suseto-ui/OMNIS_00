@@ -154,3 +154,19 @@ def test_readyz_returns_200_with_live_db_and_503_when_select_1_fails() -> None:
         assert "database_query_failed" in fail_resp.json()["reasons"]
     finally:
         asyncio.run(sqlite_engine.dispose())
+
+
+def test_dockerfile_entrypoint_target_and_reexport_parity() -> None:
+    import importlib
+    from pathlib import Path
+
+    dockerfile_text = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text(encoding="utf-8")
+    assert "backend.main:app" in dockerfile_text
+    module_name, attr_name = "backend.main:app".split(":", 1)
+    loaded_mod = importlib.import_module(module_name)
+    loaded_app = getattr(loaded_mod, attr_name)
+    assert loaded_app is app
+
+    compat_mod = importlib.import_module("backend.app.main")
+    assert compat_mod.app is loaded_app
+    assert callable(compat_mod.healthz)

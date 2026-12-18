@@ -38,7 +38,7 @@ Před vstupem do 8D Matice dopadů i před předáním výstupu uživateli (**Du
 3. **G3 (`NIS2 Art. 21` & CSR/AGE):** Prevence kybernetických vektorů a kontrola kauzální cesty `SYS -> LAW`.
 4. **G4 (`NIST SP 800-207`):** Ochrana Zero-Trust politiky a redakce PII (`[REDACTED_PII]`, `[REDACTED_KEY]`).
 5. **G5 (`AKGE-8D Invariant`):** Kontrola konečnosti (`NaN`/`Inf`), systémového pnutí $\sigma \in [0.0, 0.85)$ a normalizace vah.
-6. **G6 (`L2 & Shannon S < 2.08`):** L2 vektorová integrita a kontrola bifurkačního prahu Shannonovy entropie.
+6. **G6 (`L2 & Shannon S < 2.08` nats sanity cap):** L2 vektorová integrita a kontrola horního sanity capu Shannonovy entropie (nad maximem $\ln(8) \approx 2.07944$ natů proti divergenci/`NaN`/`Inf`).
 
 ---
 

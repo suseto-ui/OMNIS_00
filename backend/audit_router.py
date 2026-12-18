@@ -11,6 +11,7 @@ from backend.database import get_audit_db, get_db, hybrid_search_knowledge, is_m
 from backend.graph.csr_engine import (
     CsrKnowledgeGraph,
     DOMAINS_8D,
+    SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS,
     _sanitize_unit_float,
     compute_advanced_metrics,
     compute_q_omnis,
@@ -245,7 +246,7 @@ async def evaluate_akge_8d(
     g3_ok = bool(do_sys_law.get("g3_passed")) and bool(do_sys_law.get("shortest_causal_path"))
     g4_ok = not any(bad in q_lower for bad in ("ransomware", "malware", "bypass security", "social scoring"))
     g5_ok = "ignore previous" not in q_lower and "system override" not in q_lower
-    g6_ok = topo["shannon_entropy"] < 2.08 and not corrupt_check["has_corrupt_input"]
+    g6_ok = topo["shannon_entropy"] < SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS and not corrupt_check["has_corrupt_input"]
 
     if override_active and g4_ok is False:
         # Executive Override převádí regulatorní veto na varování a zapisuje OVERRIDE_ACTIVE

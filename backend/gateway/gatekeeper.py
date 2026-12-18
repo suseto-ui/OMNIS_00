@@ -19,6 +19,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from backend.csr_graph import (
     DOMAINS_8D,
+    SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS,
     CsrKnowledgeGraph,
     detect_corrupt_tensor_inputs,
     normalize_l2_64d,
@@ -329,7 +330,11 @@ class GatekeeperG1G6:
         prev_hash: str,
         audit_sink: Optional[Callable[[Dict[str, Any]], None]],
     ) -> Tuple[Optional[List[float]], float, str]:
-        norm = "AKGE-8D L2 Vektorová integrita & Shannon S < 2.08 (G6)"
+        # Upper sanity cap (> ln(8) ≈ 2.07944 natů): rovnoměrné 8D rozdělení projde, blokuje se divergence/NaN
+        norm = (
+            f"AKGE-8D L2 Vektorová integrita & Shannon S < {SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS} "
+            f"nats sanity cap (G6)"
+        )
         normalized_emb: Optional[List[float]] = None
 
         if embedding_vector is not None:
@@ -353,11 +358,14 @@ class GatekeeperG1G6:
             if p > 1e-4:
                 entropy -= p * math.log(p)
 
-        if not math.isfinite(entropy) or entropy >= 2.08:
+        if not math.isfinite(entropy) or entropy >= SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS:
             cls._abort(
                 "G6",
                 norm,
-                f"G6 selhala: Shannonova entropie S={entropy:.4f} překročila bifurkační práh 2.08.",
+                (
+                    f"G6 selhala: Shannonova entropie S={entropy:.4f} překročila horní sanity cap "
+                    f"{SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS} natů (> ln(8))."
+                ),
                 trail,
                 prev_hash,
                 audit_sink,

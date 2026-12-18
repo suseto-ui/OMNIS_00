@@ -52,9 +52,12 @@
 }
 -dontwarn androidx.room.paging.**
 
-# Keep O.M.N.I.S. domain, config, defense, security, cognitive kernel, gateway, and auth models
+# Keep O.M.N.I.S. domain, config, defense, security, cognitive kernel, gateway, sync, and auth models
 -keep class com.example.config.** { *; }
 -keep class com.example.data.** { *; }
+-keep class com.example.data.OmnisTask { *; }
+-keep class com.example.data.OmnisTask$* { *; }
+-keep class com.omnis.apex.** { *; }
 -keep class com.example.defense.** { *; }
 -keep class com.example.security.** { *; }
 -keep class com.example.engine.** { *; }

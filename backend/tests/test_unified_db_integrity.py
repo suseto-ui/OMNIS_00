@@ -59,6 +59,10 @@ class TestUnifiedDatabaseIntegrity(unittest.TestCase):
         self.assertIn("ENABLE ROW LEVEL SECURITY", sql_content)
         self.assertIn("REPLICA IDENTITY FULL", sql_content)
         self.assertIn("electric_publication_default", sql_content)
+        self.assertNotIn("FOR ALL TABLES", sql_content.upper())
+        pub_block = sql_content.split("electric_publication_default", 1)[1].split("$$;", 1)[0]
+        self.assertNotIn("secret_vault", pub_block)
+        self.assertNotIn("zk_audit_ledger", pub_block)
 
     def test_02_sqlite_edge_immutability_and_vec0(self):
         """Ověří lokální SQLite/SQLCipher emulaci s append-only triggerovou ochranou."""
@@ -101,6 +105,7 @@ class TestUnifiedDatabaseIntegrity(unittest.TestCase):
         self.assertIn("omnis_pg17", dc_text)
         self.assertIn("electricsql/electric", dc_text)
         self.assertIn("shared_preload_libraries=age", dc_text)
+        self.assertIn("wal_level=logical", dc_text)
         self.assertIn("max_slot_wal_keep_size=2GB", dc_text)
         self.assertIn("./backend/db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro", dc_text)
         # Electric must define its own healthcheck because backend depends_on service_healthy
@@ -288,8 +293,16 @@ class TestUnifiedDatabaseIntegrity(unittest.TestCase):
         init_alt = (self.ROOT / "backend" / "db" / "init-omnis-db.sql").read_text(encoding="utf-8")
         self.assertIn("public.rag_memory_64d", init_alt)
         self.assertNotIn("rag_embeddings_64d", init_alt)
+        self.assertNotIn("FOR ALL TABLES", init_alt.upper())
         self.assertIn("GRANT USAGE ON SCHEMA ag_catalog TO omnis_app_rw;", init_alt)
         self.assertIn("GRANT USAGE ON SCHEMA public TO omnis_audit_append;", init_alt)
+
+        alembic_0002 = (self.ROOT / "alembic" / "versions" / "0002_schema_variable_parity.py").read_text(encoding="utf-8")
+        self.assertIn("timestamp without time zone", alembic_0002)
+        version_files = sorted(
+            p.name for p in (self.ROOT / "alembic" / "versions").glob("*.py") if not p.name.startswith("__")
+        )
+        self.assertEqual(version_files, ["0001_initial_schema.py", "0002_schema_variable_parity.py"])
 
         ingest_py = (self.ROOT / "scripts" / "ingest_open_data.py").read_text(encoding="utf-8")
         migrate_py = (self.ROOT / "scripts" / "migrate_and_verify_db.py").read_text(encoding="utf-8")
@@ -432,6 +445,31 @@ class TestUnifiedDatabaseIntegrity(unittest.TestCase):
                 self.assertEqual(cnt, 0, f"Tabulka {tbl} musí být po kaskádovém smazání uživatele prázdná.")
         finally:
             conn.close()
+
+    def test_09_entrypoint_parity_and_reexport_hygiene(self):
+        """Ověří jediný kanonický ASGI cíl backend.main:app z Dockerfile a čistý re-export v backend/app/main.py."""
+        import ast
+
+        dockerfile_text = (self.ROOT / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("gunicorn -k uvicorn.workers.UvicornWorker backend.main:app", dockerfile_text)
+        self.assertIn("--workers 1", dockerfile_text)
+        self.assertIn("--threads 4", dockerfile_text)
+        self.assertIn("/readyz", dockerfile_text)
+
+        main_text = (self.ROOT / "backend" / "main.py").read_text(encoding="utf-8")
+        self.assertIn('@app.get("/livez"', main_text)
+        self.assertIn('@app.get("/readyz"', main_text)
+        self.assertIn("allow_credentials=False", main_text)
+        self.assertIn("await _initialize_runtime_state(application)", main_text)
+
+        app_main_text = (self.ROOT / "backend" / "app" / "main.py").read_text(encoding="utf-8")
+        self.assertNotIn("FastAPI(", app_main_text)
+        tree = ast.parse(app_main_text)
+        imported_modules = {
+            node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module
+        }
+        self.assertIn("backend.main", imported_modules)
+        self.assertIn("backend.system", imported_modules)
 
 
 if __name__ == "__main__":

@@ -37,6 +37,9 @@ except ImportError:
 # 8D Kognitivní dimenze O.M.N.I.S.
 DOMAINS_8D = ["SYS", "ECON", "PSYCH", "ECO", "LAW", "SEC", "PHYS", "SOC"]
 VECTOR_DIMENSION_64D = 64
+# Horní sanity cap těsně nad teoretickým maximem rovnoměrného 8D rozdělení ln(8) ≈ 2.07944 natů;
+# slouží výhradně k zachycení numerické divergence / NaN / Inf, nikoli k blokaci plochých rozdělení.
+SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS = 2.08
 
 
 def _sanitize_unit_float(
@@ -500,8 +503,16 @@ def compute_advanced_metrics(
 
     qei = _sanitize_unit_float(sum_covariance / pair_count, default=0.85) if pair_count > 0 else 0.85
     drift = max(0, int(real_execution_latency_ms) - 12)
-    safe_entropy = _sanitize_unit_float(entropy, default=0.5, low=0.0, high=2.08)
-    normalized_entropy = _sanitize_unit_float(safe_entropy / 2.08, default=0.25)
+    safe_entropy = _sanitize_unit_float(
+        entropy,
+        default=0.5,
+        low=0.0,
+        high=SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS,
+    )
+    normalized_entropy = _sanitize_unit_float(
+        safe_entropy / SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS,
+        default=0.25,
+    )
     self_healing = _sanitize_unit_float(1.0 - normalized_entropy * 0.70, default=0.82)
     norm_drift = _sanitize_unit_float(drift / 100.0, default=0.0)
     anomaly = _sanitize_unit_float(normalized_entropy * (1.0 - qei * 0.5) * (0.3 + 0.7 * norm_drift), default=0.0)

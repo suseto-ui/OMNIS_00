@@ -295,4 +295,52 @@ class AkgeCsrAndResilienceTest {
         )
         assertEquals(50, mc.iterations)
     }
+
+    @Test
+    fun testCrossLanguageAkge8dAndZkLedgerCommitmentVectors() {
+        // Pořadí dimenzí a 28 párových interakcí
+        assertEquals(
+            listOf("SYS", "ECON", "PSYCH", "ECO", "LAW", "SEC", "PHYS", "SOC"),
+            AkgeTensorKernel.DOMAIN_KEYS
+        )
+
+        // Vektor 1: vše 1.0, p_sigma = 0.0 -> 1.0
+        val uniform = AkgeTensorKernel.DOMAIN_KEYS.associateWith { 1.0f }
+        assertEquals(1.0f, AkgeTensorKernel.computeAkge8dHarmonicComposite(uniform, 0.0f), 0.0001f)
+
+        // Vektor 2: jedno selhání LAW = 0.08, ostatní 1.0 -> 8 / (7 + 12.5) = 0.410256... -> 0.4103
+        val bottleneck = uniform.toMutableMap().apply { put("LAW", 0.08f) }
+        assertEquals(0.4103f, AkgeTensorKernel.computeAkge8dHarmonicComposite(bottleneck, 0.0f), 0.0001f)
+
+        // Vektor 3: vysoká penalizace p_sigma = 0.60 ořízne výsledek na 0.0 až po odečtení
+        assertEquals(0.0f, AkgeTensorKernel.computeAkge8dHarmonicComposite(bottleneck, 0.60f), 0.0001f)
+
+        // Vektor 4: 0.0 -> floor 0.01, NaN/Inf -> default 0.5
+        val corrupt = mapOf(
+            "SYS" to 0.0f, "ECON" to Float.NaN, "PSYCH" to Float.POSITIVE_INFINITY,
+            "ECO" to 1.0f, "LAW" to 1.0f, "SEC" to 1.0f, "PHYS" to 1.0f, "SOC" to 1.0f
+        )
+        assertEquals(0.0734f, AkgeTensorKernel.computeAkge8dHarmonicComposite(corrupt, 0.0f), 0.0002f)
+
+        // Křížová UTF-8 SHA-256 shoda s Python ZkAuditLedgerService a PostgreSQL triggerem
+        val h1 = AkgeTensorKernel.computeLedgerChainCommitment(
+            prevHash = "GENESIS",
+            query = "Auditní záznam AKGE-8D",
+            rSystemic = 0.4103f,
+            tier = "APPROVED",
+            nonce = "nonce-r4-01",
+            overrideActive = false
+        )
+        assertEquals("c61eec5ae51148d8297f273f69c35a150a2b605d5fe6a4456fcb044ef9ee8c1d", h1)
+
+        val h2 = AkgeTensorKernel.computeLedgerChainCommitment(
+            prevHash = h1,
+            query = "Auditní záznam AKGE-8D",
+            rSystemic = 0.9123f,
+            tier = "OVERRIDE",
+            nonce = "nonce-r4-02",
+            overrideActive = true
+        )
+        assertEquals("15548b9c688ccb608bdfce9e465490e70fbc757cadd13b62316d3674d336e89b", h2)
+    }
 }

@@ -240,7 +240,9 @@ DECLARE
     v_last_hash VARCHAR(64);
     v_canonical_payload TEXT;
 BEGIN
-    -- Serialize all concurrent appends to guarantee gapless linear hash chaining
+    -- Ochrana proti zablokování transakce při souběhu + linearizace hash řetězce
+    SET LOCAL lock_timeout = '5s';
+    SET LOCAL statement_timeout = '10s';
     PERFORM pg_advisory_xact_lock(hashtext('omnis_zk_audit_ledger_chain_lock'));
 
     SELECT commitment_hash

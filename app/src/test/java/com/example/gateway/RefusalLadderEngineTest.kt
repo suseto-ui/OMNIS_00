@@ -90,7 +90,7 @@ class RefusalLadderEngineTest {
         assertNotNull(verdict.refusingGate)
         assertEquals(GateId.G6, verdict.refusingGate?.gateId)
         assertEquals(GateStatus.REFUSED, verdict.refusingGate?.status)
-        assertTrue(verdict.refusingGate?.regulatoryNorm?.contains("Shannon Entropy Barrier") == true)
+        assertTrue(verdict.refusingGate?.regulatoryNorm?.contains("Shannon Entropy Sanity Cap") == true)
     }
 
     @Test

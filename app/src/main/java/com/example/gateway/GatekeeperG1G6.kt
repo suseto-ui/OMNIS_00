@@ -290,15 +290,17 @@ object GatekeeperG1G6 {
         trail: MutableList<GateAuditRecord>,
         prevHash: String
     ): Pair<FloatArray?, Float> {
-        val norm = "AKGE-8D L2 Vektorová integrita & Shannon S < 2.08 (G6)"
+        val cap = AkgeTensorKernel.SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS
+        // Horní sanity cap (> ln(8) ≈ 2.07944 natů): zachycuje numerickou divergenci / NaN
+        val norm = "AKGE-8D L2 Vektorová integrita & Shannon S < $cap nats sanity cap (G6)"
         val normalizedEmbedding = sanitizeAndValidateEmbedding(embeddingVector, norm, trail, prevHash)
         val entropy = computeFiniteEntropy(sanitizedWeights)
 
-        if (!entropy.isFinite() || entropy >= 2.08f) {
+        if (!entropy.isFinite() || entropy >= cap) {
             abortChain(
                 GateId.G6,
                 norm,
-                "G6 selhala: Shannonova entropie S=$entropy překročila bifurkační práh 2.08.",
+                "G6 selhala: Shannonova entropie S=$entropy překročila horní sanity cap $cap natů (> ln(8)).",
                 trail,
                 prevHash
             )
@@ -344,7 +346,7 @@ object GatekeeperG1G6 {
                 entropy -= (p * ln(p.toDouble())).toFloat()
             }
         }
-        return if (entropy.isFinite() && entropy >= 0.0f) entropy else 2.08f
+        return if (entropy.isFinite() && entropy >= 0.0f) entropy else AkgeTensorKernel.SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS
     }
 
     private fun recordPass(
