@@ -275,7 +275,7 @@ GRANT SELECT ON public.zk_audit_ledger TO omnis_app_rw;
 GRANT INSERT, SELECT ON public.zk_audit_ledger TO omnis_audit_append;
 GRANT USAGE, SELECT ON SEQUENCE public.zk_audit_ledger_seq_id_seq TO omnis_audit_append;
 
--- ElectricSQL Logical Replication Publication (nikdy FOR ALL TABLES; secret_vault & zk_audit_ledger vyloučeny)
+-- ElectricSQL Logical Replication Publication (výhradně 4 klientské tabulky; secret_vault & zk_audit_ledger vyloučeny)
 DO $$
 DECLARE
     tbl TEXT;

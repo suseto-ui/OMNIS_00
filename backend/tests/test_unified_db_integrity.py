@@ -293,7 +293,10 @@ class TestUnifiedDatabaseIntegrity(unittest.TestCase):
         init_alt = (self.ROOT / "backend" / "db" / "init-omnis-db.sql").read_text(encoding="utf-8")
         self.assertIn("public.rag_memory_64d", init_alt)
         self.assertNotIn("rag_embeddings_64d", init_alt)
-        self.assertNotIn("FOR ALL TABLES", init_alt.upper())
+        init_alt_sql_only = "\n".join(
+            line for line in init_alt.splitlines() if not line.lstrip().startswith("--")
+        )
+        self.assertNotIn("FOR ALL TABLES", init_alt_sql_only.upper())
         self.assertIn("GRANT USAGE ON SCHEMA ag_catalog TO omnis_app_rw;", init_alt)
         self.assertIn("GRANT USAGE ON SCHEMA public TO omnis_audit_append;", init_alt)
 

@@ -381,6 +381,7 @@ class TestGatekeeperG1G6Layer(unittest.TestCase):
                 )
             self.assertEqual(ctx.exception.gate_id, "G5")
 
+    @unittest.skipUnless(HAS_PYDANTIC, "Vyžaduje nainstalovanou knihovnu pydantic pro backend.omnis_pipeline.")
     def test_cross_language_akge8d_and_zk_commitment_parity(self):
         from backend.omnis_pipeline import compute_akge8d_harmonic_composite
 
@@ -399,6 +400,7 @@ class TestGatekeeperG1G6Layer(unittest.TestCase):
         }
         self.assertAlmostEqual(compute_akge8d_harmonic_composite(corrupt, 0.0), 0.0734, places=3)
 
+    def test_cross_language_zk_commitment_parity_stdlib(self):
         q_hash = ZkAuditLedgerService.hash_query("Auditní záznam AKGE-8D")
         h1 = ZkAuditLedgerService.compute_canonical_commitment(
             prev_hash="GENESIS",
