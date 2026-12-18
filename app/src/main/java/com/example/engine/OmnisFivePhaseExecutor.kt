@@ -74,14 +74,16 @@ object OmnisFivePhaseExecutor {
         query: String,
         domainWeights: Map<String, Float>,
         embeddingVector: FloatArray? = null,
-        systemStressSigma: Float = 0.18f
+        systemStressSigma: Float = 0.18f,
+        strictTensorGates: Boolean = true
     ): ImpactMatrixResult {
         val validated = GatekeeperG1G6.validateAndSanitize(
             GatekeeperPayload(
                 query = query,
                 domainWeights = domainWeights,
                 embeddingVector = embeddingVector,
-                systemStressSigma = systemStressSigma
+                systemStressSigma = systemStressSigma,
+                strictTensorGates = strictTensorGates
             )
         )
         return computeImpactMatrixFromSanitized(validated)

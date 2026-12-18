@@ -162,7 +162,9 @@ def test_gemini_service_key_pool_json_schema_and_red_team(monkeypatch: pytest.Mo
         ans, _th, _fu, im, cf_out, tok, adv, _fl = asyncio.run(
             svc.process_query("Ověř kryptografii OMNIS", "SEC")
         )
-        assert "Automatický Key-Failover aktivován" in ans
+        assert "Deterministický akční plán." in ans
+        assert "Automatický Key-Failover aktivován" not in ans
+        assert "Automatický Key-Failover aktivován" in (_th or "")
         assert im.sec > 0.5
         assert cf_out is not None
         assert tok.total_tokens == 100

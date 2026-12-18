@@ -78,6 +78,10 @@ class OmnisViewModel @JvmOverloads constructor(
             if (boot != null) {
                 isEcoModeEnabled.value = boot.preferences.ecoMode
                 OmnisGeminiClient.setEcoModeEnabled(boot.preferences.ecoMode)
+                userExperienceMode.value = when (boot.preferences.experienceMode.uppercase()) {
+                    "EXPERT", "PRO", "DEEP" -> UserExperienceMode.EXPERT
+                    else -> UserExperienceMode.STANDARD
+                }
                 val targetLang = if (boot.preferences.language.equals("EN", ignoreCase = true)) {
                     com.example.ui.localization.AppLanguage.EN
                 } else {
@@ -154,7 +158,47 @@ class OmnisViewModel @JvmOverloads constructor(
 
     // Navigation & UX Mode
     val activeTab = MutableStateFlow(OmnisTab.CHAT)
-    val userExperienceMode = MutableStateFlow(UserExperienceMode.EXPERT)
+    val userExperienceMode = MutableStateFlow(UserExperienceMode.STANDARD)
+
+    data class ChatFailureState(
+        val userMessage: String,
+        val failureKind: com.example.api.GatewayFailureKind = com.example.api.GatewayFailureKind.SERVER_UNAVAILABLE,
+        val retryAfterSeconds: Long? = null,
+        val requestId: String? = null,
+        val technicalDetail: String? = null,
+        val failedQuery: String = "",
+        val attachedImagePath: String? = null,
+        val requiresReauth: Boolean = false
+    )
+
+    val chatFailureState = MutableStateFlow<ChatFailureState?>(null)
+    private var lastPersistedQueryForRetry: Pair<String, String>? = null
+
+    fun dismissChatFailure() {
+        chatFailureState.value = null
+    }
+
+    fun retryLastFailedQuery() {
+        val pending = chatFailureState.value ?: return
+        if (pending.failedQuery.isBlank()) {
+            chatFailureState.value = null
+            return
+        }
+        sendQuery(
+            query = pending.failedQuery,
+            attachedImagePath = pending.attachedImagePath,
+            bypassGateway = true
+        )
+    }
+
+    fun requireReauthPreservingDraft() {
+        val pending = chatFailureState.value
+        if (pending != null && pending.failedQuery.isNotBlank() && inputQuery.value.isBlank()) {
+            inputQuery.value = pending.failedQuery
+        }
+        chatFailureState.value = null
+        logout()
+    }
 
     fun setTab(tab: OmnisTab) {
         val role = com.example.auth.OmnisAuthService.currentUserRole.value
@@ -1235,6 +1279,7 @@ class OmnisViewModel @JvmOverloads constructor(
         _stagedChatAttachment.value = null
         _stagedChatAttachments.value = emptyList()
         inputQuery.value = ""
+        chatFailureState.value = null
 
         if (!bypassGateway && isPromptGatewayEnabled.value && userExperienceMode.value == UserExperienceMode.EXPERT) {
             val gatewayRes = com.example.defense.OmnisPromptGateway.processPromptGateway(
@@ -1251,23 +1296,31 @@ class OmnisViewModel @JvmOverloads constructor(
         isLoading.value = true
 
         viewModelScope.launch {
-            val userRecord = OmnisRecord(
-                role = "user",
-                content = textToSend,
-                threadId = activeThreadId.value,
-                attachedImagePath = effectiveAttachmentPath
-            )
-            withContext(ioDispatcher) {
-                repository.insert(userRecord)
-            }
+            val threadId = activeThreadId.value
+            val retryKey = threadId to textToSend
+            val alreadyPersistedThisAttempt = lastPersistedQueryForRetry == retryKey ||
+                records.value.lastOrNull()?.let { it.role == "user" && it.content == textToSend && it.threadId == threadId } == true
 
-            // Sovereign Non-GCP Outbox Sync Integration (Bypassed in testing)
-            if (!com.example.data.DatabaseConfig.isTesting) {
-                viewModelScope.launch(ioDispatcher) {
-                    runCatching { repository.flushOutboxNow() }
-                        .onFailure { e ->
-                            android.util.Log.d("OmnisViewModel", "PG17 Outbox sync deferred: ${e.message}")
-                        }
+            if (!alreadyPersistedThisAttempt) {
+                val userRecord = OmnisRecord(
+                    role = "user",
+                    content = textToSend,
+                    threadId = threadId,
+                    attachedImagePath = effectiveAttachmentPath
+                )
+                withContext(ioDispatcher) {
+                    repository.insert(userRecord)
+                }
+                lastPersistedQueryForRetry = retryKey
+
+                // Sovereign Non-GCP Outbox Sync Integration (Bypassed in testing)
+                if (!com.example.data.DatabaseConfig.isTesting) {
+                    viewModelScope.launch(ioDispatcher) {
+                        runCatching { repository.flushOutboxNow() }
+                            .onFailure { e ->
+                                android.util.Log.d("OmnisViewModel", "PG17 Outbox sync deferred: ${e.message}")
+                            }
+                    }
                 }
             }
 
@@ -1281,15 +1334,50 @@ class OmnisViewModel @JvmOverloads constructor(
                 executiveOverride = executiveOverride
             )
 
-            // Autoregresivní kontrolní cyklus (Tenzorový dohled)
-            var isSelfCorrected = false
-            if (com.example.monitoring.TensorMonitorService.shouldTriggerSelfHealing(synthRes.confidenceScore)) {
+            // PROČ: Při výpadku sítě/kvóty/401 neukládáme falešnou zprávu do Room/outbox;
+            // ponecháme klidnou českou hlášku a možnost opakování nebo přihlášení se zachovaným dotazem.
+            if (synthRes.failureKind != com.example.api.GatewayFailureKind.NONE &&
+                synthRes.failureKind != com.example.api.GatewayFailureKind.BLOCKED
+            ) {
+                com.example.monitoring.TensorMonitorService.confidenceScore.value = 0.0f
+                simSys.value = synthRes.valSys
+                simEcon.value = synthRes.valEcon
+                simPsych.value = synthRes.valPsych
+                simEco.value = synthRes.valEco
+                simLaw.value = synthRes.valLaw
+                simSec.value = synthRes.valSec
+                simPhys.value = synthRes.valPhys
+                simSoc.value = synthRes.valSoc
+                if (synthRes.failureKind == com.example.api.GatewayFailureKind.AUTH_401 && inputQuery.value.isBlank()) {
+                    inputQuery.value = textToSend
+                }
+                chatFailureState.value = ChatFailureState(
+                    userMessage = synthRes.answer.ifBlank {
+                        "Služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu."
+                    },
+                    failureKind = synthRes.failureKind,
+                    retryAfterSeconds = synthRes.retryAfterSeconds,
+                    requestId = synthRes.requestId,
+                    technicalDetail = synthRes.technicalDetail,
+                    failedQuery = textToSend,
+                    attachedImagePath = effectiveAttachmentPath,
+                    requiresReauth = synthRes.failureKind == com.example.api.GatewayFailureKind.AUTH_401
+                )
+                isLoading.value = false
+                return@launch
+            }
+
+            // Autoregresivní kontrolní cyklus spouštíme pouze v EXPERT módu na validní odpovědi
+            if (userExperienceMode.value == UserExperienceMode.EXPERT &&
+                synthRes.failureKind == com.example.api.GatewayFailureKind.NONE &&
+                com.example.monitoring.TensorMonitorService.shouldTriggerSelfHealing(synthRes.confidenceScore)
+            ) {
                 val initialAnswer = synthRes.answer
                 val initialConfidence = synthRes.confidenceScore
                 val initialTension = 1.0f - initialConfidence
                 val startTime = System.currentTimeMillis()
 
-                val correctionPrompt = "Předchozí výstup vyžaduje hlubší verifikaci. Autonomně doplňte data a zpřesněte technické detaily pro: $textToSend. Původní odpověď byla: $initialAnswer"
+                val correctionPrompt = "Zpřesni a doplň faktické detaily pro: $textToSend"
                 val correctedRes = OmnisGeminiClient.synthesize(
                     query = correctionPrompt,
                     domain = focusedDomain.value ?: "SYSTEM_INTELLIGENCE",
@@ -1299,33 +1387,33 @@ class OmnisViewModel @JvmOverloads constructor(
                     isEcoMode = isEcoModeEnabled.value,
                     executiveOverride = executiveOverride
                 )
-                val latency = System.currentTimeMillis() - startTime
-                com.example.monitoring.TensorMonitorService.recordOversight(
-                    query = textToSend,
-                    originalContent = initialAnswer,
-                    supplementedContent = correctedRes.answer,
-                    confidenceBefore = initialConfidence,
-                    confidenceAfter = correctedRes.confidenceScore,
-                    correctionType = "Autonomní doplnění dat & tenzorové zpřesnění",
-                    triggerReason = if (initialTension < 0.3f) "Kognitivní tenze < 0.3 (detekována povrchnost)" else "Kriticky nízká konfidence (${String.format(java.util.Locale.US, "%.2f", initialConfidence)})",
-                    latencyMs = latency
-                )
-                withContext(ioDispatcher) {
-                    try {
-                        val sessionUser = com.example.auth.OmnisAuthService.currentSession.value?.username ?: "user"
-                        com.example.monitoring.UserActivityLogger.getInstance(getApplication()).logActivity(
-                            userId = sessionUser,
-                            action = "TENSOR_OVERSIGHT_ACTIVATED",
-                            details = "Autonomní oprava: konfidence zvýšena z ${String.format(java.util.Locale.US, "%.2f", initialConfidence)} na ${String.format(java.util.Locale.US, "%.2f", correctedRes.confidenceScore)}"
-                        )
-                    } catch (_: Exception) {}
+                if (correctedRes.failureKind == com.example.api.GatewayFailureKind.NONE) {
+                    val latency = System.currentTimeMillis() - startTime
+                    com.example.monitoring.TensorMonitorService.recordOversight(
+                        query = textToSend,
+                        originalContent = initialAnswer,
+                        supplementedContent = correctedRes.answer,
+                        confidenceBefore = initialConfidence,
+                        confidenceAfter = correctedRes.confidenceScore,
+                        correctionType = "Zpřesnění odpovědi",
+                        triggerReason = if (initialTension < 0.3f) "Nízká sémantická hloubka" else "Nízká konfidence (${String.format(java.util.Locale.US, "%.2f", initialConfidence)})",
+                        latencyMs = latency
+                    )
+                    withContext(ioDispatcher) {
+                        try {
+                            val sessionUser = com.example.auth.OmnisAuthService.currentSession.value?.username ?: "user"
+                            com.example.monitoring.UserActivityLogger.getInstance(getApplication()).logActivity(
+                                userId = sessionUser,
+                                action = "TENSOR_OVERSIGHT_ACTIVATED",
+                                details = "Zpřesnění konfidence: ${String.format(java.util.Locale.US, "%.2f", initialConfidence)} -> ${String.format(java.util.Locale.US, "%.2f", correctedRes.confidenceScore)}"
+                            )
+                        } catch (_: Exception) {}
+                    }
+                    synthRes = correctedRes
                 }
-
-                synthRes = correctedRes
-                isSelfCorrected = true
             }
 
-            // Sync final tensor confidence score after optional self-healing cycle
+            // Sync final tensor confidence score
             com.example.monitoring.TensorMonitorService.confidenceScore.value = synthRes.confidenceScore
 
             simSys.value = synthRes.valSys
@@ -1386,8 +1474,8 @@ class OmnisViewModel @JvmOverloads constructor(
                     tier = parsedTier,
                     isOverrideActive = executiveOverride,
                     triggerVector = "Semantic Intent: ${textToSend.take(30)}",
-                    exclusionProof = "Bypass of standard cached retrieval due to high-order domain complexity.",
-                    minimizationCheck = "Token optimization level: 42% compression applied.",
+                    exclusionProof = "Standard inference path.",
+                    minimizationCheck = "Optimized token budget.",
                     prevCommitmentHash = prevHash
                 )
                 Triple(ladder, commit, pon)
@@ -1398,11 +1486,7 @@ class OmnisViewModel @JvmOverloads constructor(
 
             val asstRecord = OmnisRecord(
                 role = "assistant",
-                content = if (isSelfCorrected) {
-                    "[AUTONOMNÍ KOREKCE A DOPLNĚNÍ DAT]: " + synthRes.answer
-                } else {
-                    synthRes.answer
-                },
+                content = synthRes.answer,
                 cognitiveProcess = synthRes.cognitiveProcess,
                 followUpQuestions = synthRes.followUpQuestions.joinToString("|"),
                 valSys = synthRes.valSys, valEcon = synthRes.valEcon, valPsych = synthRes.valPsych,
@@ -1419,8 +1503,15 @@ class OmnisViewModel @JvmOverloads constructor(
             )
             withContext(ioDispatcher) {
                 repository.insert(asstRecord)
-                if (!com.example.data.DatabaseConfig.isTesting) {
+                lastPersistedQueryForRetry = null
+            }
+            if (!com.example.data.DatabaseConfig.isTesting) {
+                // PROČ: Zpoždění nebo selhání synchronizace na pozadí nesmí zdržet zobrazení platné odpovědi v chatu.
+                viewModelScope.launch(ioDispatcher) {
                     runCatching { repository.flushOutboxNow() }
+                        .onFailure { e ->
+                            android.util.Log.d("OmnisViewModel", "PG17 Outbox sync deferred: ${e.message}")
+                        }
                 }
             }
 

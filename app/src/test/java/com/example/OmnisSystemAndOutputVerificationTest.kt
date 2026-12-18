@@ -95,11 +95,11 @@ class OmnisSystemAndOutputVerificationTest {
 
     @Test
     fun test3_systemFunctionality_userExperienceModeSwitching() = runTest {
-        assertEquals(UserExperienceMode.EXPERT, viewModel.userExperienceMode.value)
-        viewModel.toggleUserExperienceMode()
         assertEquals(UserExperienceMode.STANDARD, viewModel.userExperienceMode.value)
-        viewModel.setUserExperienceMode(UserExperienceMode.EXPERT)
+        viewModel.toggleUserExperienceMode()
         assertEquals(UserExperienceMode.EXPERT, viewModel.userExperienceMode.value)
+        viewModel.setUserExperienceMode(UserExperienceMode.STANDARD)
+        assertEquals(UserExperienceMode.STANDARD, viewModel.userExperienceMode.value)
     }
 
     @Test

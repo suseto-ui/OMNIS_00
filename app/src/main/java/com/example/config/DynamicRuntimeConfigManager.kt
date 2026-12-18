@@ -87,7 +87,7 @@ data class UserPreferencesSpec(
     val language: String = "CS",
     val ecoMode: Boolean = false,
     val preferredModel: String = "gemini-3.5-flash",
-    val experienceMode: String = "PRO",
+    val experienceMode: String = "STANDARD",
     val priorityProfile: String = "Balanced Core",
     val ttsEnabled: Boolean = false
 )
@@ -835,7 +835,7 @@ object DynamicRuntimeConfigManager {
             language = prefObj.optString("language", "CS"),
             ecoMode = prefObj.optBoolean("eco_mode", false),
             preferredModel = prefObj.optString("preferred_model", "gemini-3.5-flash"),
-            experienceMode = prefObj.optString("experience_mode", "PRO"),
+            experienceMode = prefObj.optString("experience_mode", "STANDARD"),
             priorityProfile = prefObj.optString("priority_profile", "Balanced Core"),
             ttsEnabled = prefObj.optBoolean("tts_enabled", false)
         )

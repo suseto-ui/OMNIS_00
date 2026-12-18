@@ -33,6 +33,50 @@ object OmnisSemanticCache {
 
     private val lock = Any()
 
+    private val blockedCacheMarkers = listOf(
+        "[POHOTOVOSTNÍ REŽIM]",
+        "POHOTOVOSTNÍ REŽIM",
+        "EXPLICIT GROUNDED REFUSAL",
+        "VSTUP ZABLOKOVÁN",
+        "Kritické selhání",
+        "O.M.N.I.S. Systémové hlášení",
+        "CircuitBreaker",
+        "Circuit Breaker",
+        "HTTP 429",
+        "HTTP 500",
+        "HTTP 502",
+        "HTTP 503",
+        "HTTP 504",
+        "AKGE-8D Invariance",
+        "Služba je dočasně",
+        "Služba je momentálně",
+        "AI službu se momentálně",
+        "AI služba není na serveru",
+        "Přístup k AI poskytovateli je dočasně",
+        "Poskytovatel dočasně omezil",
+        "Zpracování dotazu trvalo příliš dlouho",
+        "Odpověď trvala déle než obvykle",
+        "Tento požadavek nebylo možné",
+        "Nepodařilo se spojit se serverem",
+        "Platnost vašeho přihlášení vypršela",
+        "Offline simulace",
+        "nelze získat odpověď"
+    )
+
+    /**
+     * Deterministický filtr zabraňující otravě sémantické mezipaměti (Cache Poisoning)
+     * chybovými stavy, pohotovostními texty a odmítnutími RefusalLadder.
+     */
+    fun isCacheableResponse(text: String, defenseTier: String = "APPROVED"): Boolean {
+        if (!defenseTier.equals("APPROVED", ignoreCase = true)) return false
+        val trimmed = text.trim()
+        if (trimmed.length < 3) return false
+        if (blockedCacheMarkers.any { trimmed.contains(it, ignoreCase = true) }) {
+            return false
+        }
+        return true
+    }
+
     /**
      * Attempts to find a matching synthesis result in the semantic cache.
      */
@@ -46,13 +90,28 @@ object OmnisSemanticCache {
         val now = System.currentTimeMillis()
 
         synchronized(lock) {
+            // Nejprve vyřadit případné znečištěné nebo expirované záznamy
+            val iterator = cache.entries.iterator()
+            while (iterator.hasNext()) {
+                val item = iterator.next().value
+                if ((now - item.timestamp) > TTL_MILLIS ||
+                    !isCacheableResponse(item.result.answer, item.result.defenseTier)
+                ) {
+                    iterator.remove()
+                }
+            }
+
             // First check exact match
             val exactKey = makeKey(clean, domain, mode)
             val exactEntry = cache[exactKey]
             if (exactEntry != null && (now - exactEntry.timestamp) < TTL_MILLIS) {
                 logCacheHit(query, exactEntry.originalQuery, 1.0f)
                 return exactEntry.result.copy(
-                    defenseNotes = appendCacheNote(exactEntry.result.defenseNotes, 1.0f)
+                    defenseNotes = if (mode == UserExperienceMode.EXPERT) {
+                        appendCacheNote(exactEntry.result.defenseNotes, 1.0f)
+                    } else {
+                        exactEntry.result.defenseNotes
+                    }
                 )
             }
 
@@ -65,7 +124,11 @@ object OmnisSemanticCache {
                     if (similarity >= SIMILARITY_THRESHOLD) {
                         logCacheHit(query, entry.originalQuery, similarity)
                         return entry.result.copy(
-                            defenseNotes = appendCacheNote(entry.result.defenseNotes, similarity)
+                            defenseNotes = if (mode == UserExperienceMode.EXPERT) {
+                                appendCacheNote(entry.result.defenseNotes, similarity)
+                            } else {
+                                entry.result.defenseNotes
+                            }
                         )
                     }
                 }
@@ -80,6 +143,7 @@ object OmnisSemanticCache {
     fun put(query: String, domain: String, mode: UserExperienceMode, result: SynthesisResult) {
         val clean = query.trim().lowercase()
         if (clean.length < 5 || result.composite < 0.30f) return
+        if (!isCacheableResponse(result.answer, result.defenseTier)) return
 
         val tokens = tokenize(clean)
         if (tokens.isEmpty()) return

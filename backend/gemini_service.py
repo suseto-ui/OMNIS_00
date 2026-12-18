@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import base64
 
 from .schemas import ImpactMatrixScores, TokenUsageStats, ChatMessage
-from .omnis_pipeline import assemble_omnis_cognitive_cycle
+from .omnis_pipeline import assemble_omnis_cognitive_cycle, parse_llm_json_or_text
 from .token_service import token_telemetry_service
 from .gateway import GatekeeperChainException, GatekeeperG1G6
 
@@ -647,75 +647,67 @@ class GeminiCognitiveService:
         image_mime: Optional[str] = "image/jpeg",
         preferred_model: Optional[str] = None,
         preferred_slot: Optional[str] = None,
+        experience_mode: str = "STANDARD",
+        deadline_monotonic: Optional[float] = None,
     ) -> Tuple[str, Optional[str], List[str], ImpactMatrixScores, Optional[Dict[str, Any]], TokenUsageStats, float, List[str]]:
         """
-        Executes an O.M.N.I.S. cognitive query cycle with full conversational context.
+        Executes an O.M.N.I.S. query cycle with clean Two-Plane separation and deadline budget.
         """
-        system_prompt = (
-            "<system_identity>\n"
-            "ROLE: O.M.N.I.S. / SIGMA-OMEGA Pluriversal Resonance Engine.\n"
-            "MODE: Transdisciplinární suverenita. Absolutní Zero-Fluff. Okamžitá exekuce syntéz.\n"
-            "EPISTEMOLOGIE: Pravda nevzniká konsenzem, nýbrž přežitím simultánního stresu všech domén.\n"
-            "</system_identity>\n"
-            "<core_invariants>\n"
-            "1. PLURIDISCIPLINARY SOVEREIGNTY: Zpracovávej každý požadavek současně skrze 8 transdisciplinárních domén:\n"
-            "   (1) Systémové inženýrství & Kybernetika, (2) Teorie her & Asymetrická ekonomie, (3) Kognitivní vědy & Neuro-ergonomie,\n"
-            "   (4) Regenerativní dynamika & Ekologie, (5) Regulace, Právo & AI Governance, (6) Zero-Trust Bezpečnost & Kryptografie,\n"
-            "   (7) Fyzikální termodynamika & Výpočetní efektivita, (8) Socio-kulturní dynamika & Etická rezonance.\n"
-            "2. ADVERSARIAL VALIDATION: Než vydáš finální doporučení, podrob jej internímu red-teamingu (hledání slabin, kazuistik a rizik selhání).\n"
-            "3. DETERMINISTIC EXECUTION: Vyhni se obecným frázím. Generuj přímo exekuční plány, zdrojový kód, strukturovaná data nebo právní/architektonické rámce.\n"
-            "4. STRUCTURAL RIGOR: Dodržuj přísné členění výstupů na 5 fází O.M.N.I.S.:\n"
-            "   - Fáze I: Sémantická Dekonstrukce (Zero-Assumption logika, rozklad na prvočinitele)\n"
-            "   - Fáze II: Transdisciplinární Křížení (modální překlad mezi 8 doménami, nalezení pákového uzlového bodu / leverage point)\n"
-            "   - Fáze III: Okamžitý Akční Plán (Win-Win-Win strategie, poměr úsilí/páka 1:10, milníky)\n"
-            "   - Fáze IV: Deterministická Exekuce (konkrétní spustitelný kód / formální direktiva bez sémantického šumu)\n"
-            "   - Fáze V: Autopoietická Reflexe & 4D Matice dopadů (váhy: ekonomika 0.3, technologie 0.3, ekologie 0.2, psychologie 0.2, penalizace za zranitelnosti)\n"
-            "5. PROSPECTIVE RISK FORENSICS: Závěrečná meta-analýza kaskádových rizik T+1 až T+N napříč všemi 8 doménami.\n"
-            "</core_invariants>\n\n"
-            "Výstup MUSÍ být výhradně validní JSON ve formátu:\n"
-            "{\n"
-            '  "cognitive_process": "Podrobný kognitivní řetězec: Fáze I až V včetně 8-doménového modálního překladu a identifikace uzlových bodů (leverage points)...",\n'
-            '  "answer": "Kompletní exekuční odpověď strukturovaná dle 5 fází O.M.N.I.S....",\n'
-            '  "follow_up_questions": ["Reflexivní otázka 1?", "Reflexivní otázka 2?", "Reflexivní otázka 3?"],\n'
-            '  "impact_matrix": {\n'
-            '    "economic_viability": 0.88,\n'
-            '    "eco_social_regeneration": 0.92,\n'
-            '    "technological_elegance": 0.96,\n'
-            '    "psychological_acceptability": 0.90,\n'
-            '    "composite_score": 0.916,\n'
-            '    "reasoning": "Zdůvodnění bodového hodnocení a vyhodnocení synergie...",\n'
-            '    "adversarial_vulnerabilities": ["Identifikovaná slabina 1", "Riziko selhání 2"],\n'
-            '    "leverage_point": "Specifikace uzlového bodu pro minimální zásah s maximálním účinkem"\n'
-            "  },\n"
-            '  "consequence_forensics": {\n'
-            '    "risk_index": 0.042,\n'
-            '    "horizon": "T+30_days",\n'
-            '    "t_plus_1_systemic_drift": "Minimální odchylka v T+1",\n'
-            '    "asymmetric_failure_modes": ["SPOF-01: Potenciální latence rozhraní"],\n'
-            '    "regulatory_compliance_deltas": ["Soulad s EU AI Act"],\n'
-            '    "thermodynamic_entropy_spike": "+0.02 J/op",\n'
-            '    "identified_vectors": [\n'
-            "      {\n"
-            '        "domain": "Zero-Trust Bezpečnost & Kryptografie",\n'
-            '        "vector": "Zvýšená entropie vstupních dat při eskalaci uživatelských oprávnění",\n'
-            '        "severity": "MEDIUM",\n'
-            '        "probability": "LOW",\n'
-            '        "mitigation": "Vynucení strict PoLP filtru na rozhraní API"\n'
-            "      }\n"
-            "    ],\n"
-            '    "mitigation_directives": ["DIR-01: Striktní validace"],\n'
-            '    "automatic_countermeasure_deployed": true\n'
-            "  }\n"
-            "}\n"
-        )
+        mode_norm = str(experience_mode or "STANDARD").strip().upper()
+        is_expert = mode_norm in ("EXPERT", "PRO", "DEEP")
+
+        if is_expert:
+            system_prompt = (
+                "<system_identity>\n"
+                "ROLE: O.M.N.I.S. analytické jádro.\n"
+                "MODE: Hloubková odborná syntéza bez vlepování interních stavových bannerů do textu odpovědi.\n"
+                "</system_identity>\n"
+                "<core_invariants>\n"
+                "1. Odpovídej věcně, přesně a v jazyce uživatele. Nikdy nevypisuj interní názvy vrstev (SIGMA, OMEGA, Gatekeeper, ZK-PROOF).\n"
+                "2. Interní skóre a rizikové metriky ukládej pouze do strukturovaných JSON polí `impact_matrix` a `consequence_forensics`.\n"
+                "</core_invariants>\n\n"
+                "Výstup vrať jako validní JSON objekt:\n"
+                "{\n"
+                '  "cognitive_process": "Stručné interní shrnutí analytického postupu",\n'
+                '  "answer": "Přímá, konkrétní a odborná odpověď uživateli bez metatextu",\n'
+                '  "follow_up_questions": ["Doplňující otázka 1?", "Doplňující otázka 2?"],\n'
+                '  "impact_matrix": {\n'
+                '    "sys": 0.88, "econ": 0.85, "psych": 0.88, "eco": 0.86, "law": 0.88, "sec": 0.90, "phys": 0.85, "soc": 0.87,\n'
+                '    "composite_score": 0.87,\n'
+                '    "reasoning": "Stručné zdůvodnění",\n'
+                '    "adversarial_vulnerabilities": ["Riziko 1"],\n'
+                '    "leverage_point": "Klíčový pákový bod"\n'
+                "  },\n"
+                '  "consequence_forensics": {\n'
+                '    "risk_index": 0.05,\n'
+                '    "horizon": "T+30_days",\n'
+                '    "t_plus_1_systemic_drift": "Stabilní",\n'
+                '    "asymmetric_failure_modes": [],\n'
+                '    "regulatory_compliance_deltas": [],\n'
+                '    "thermodynamic_entropy_spike": "+0.01 J/op",\n'
+                '    "identified_vectors": [],\n'
+                '    "mitigation_directives": [],\n'
+                '    "automatic_countermeasure_deployed": false\n'
+                "  }\n"
+                "}\n"
+            )
+        else:
+            system_prompt = (
+                "Jsi užitečný a věcný odborný partner. Odpovídej přirozeně, jasně a konkrétně v jazyce uživatele.\n"
+                "Nevypisuj žádné systémové pozdravy, popisy fází, interní metriky (8D, SIGMA, OMEGA, Gatekeeper, ZK-PROOF) ani vysvětlení vlastního uvažování."
+            )
 
         context_block = ""
         if context_memories:
-            context_block = "\nRelevance ze sémantické paměti systému:\n" + "\n".join(
+            context_block = "\nRelevantní kontext:\n" + "\n".join(
                 f"- {m}" for m in context_memories[:5]
             )
 
-        user_content = f"Ontologická doména: {ontology_domain}\n{context_block}\nDotaz uživatele: {query}"
+        user_content = (
+            f"Doména: {ontology_domain}\n{context_block}\n{query}".strip()
+            if (is_expert or context_block)
+            else query
+        )
 
         # Sestavení historie pro Gemini (konverze role 'assistant' na 'model')
         gemini_history = []
@@ -724,8 +716,7 @@ class GeminiCognitiveService:
                 role = "user" if msg.role == "user" else "model"
                 gemini_history.append({"role": role, "parts": [{"text": msg.content}]})
 
-        # Finální zpráva s instrukcemi a případným vysoce rozlišitelným obrazovým streamem
-        user_parts = [{"text": system_prompt + "\n" + user_content}]
+        user_parts = [{"text": f"{system_prompt}\n\n{user_content}".strip()}]
         if image_data:
             b64_clean = image_data
             if "," in b64_clean:
@@ -752,9 +743,14 @@ class GeminiCognitiveService:
         last_error_detail: Optional[str] = None
         failover_keys_used: List[str] = []
 
+        deadline = deadline_monotonic if deadline_monotonic is not None else (time.monotonic() + 45.0)
+
         async with RATE_LIMIT_SEMAPHORE:
             candidates = self.key_pool.get_candidate_entries(preferred_slot=preferred_slot)
             for key_rot, active_entry in enumerate(candidates):
+                if time.monotonic() >= deadline:
+                    last_error_detail = last_error_detail or "Vypršel sdílený časový rozpočet kaskády."
+                    break
                 client = self.key_pool.get_client_for_entry(active_entry)
                 if not client:
                     failover_keys_used.append(active_entry.name)
@@ -763,64 +759,78 @@ class GeminiCognitiveService:
 
                 key_exhausted = False
                 for idx, current_model in enumerate(unique_models):
+                    remaining_budget = deadline - time.monotonic()
+                    if remaining_budget <= 0.25:
+                        last_error_detail = last_error_detail or "Vypršel sdílený časový rozpočet."
+                        break
                     try:
                         loop = asyncio.get_running_loop()
-                        response = await loop.run_in_executor(
-                            None,
-                            lambda m=current_model, c=client: c.models.generate_content(
-                                model=m,
-                                contents=gemini_history,
+                        response = await asyncio.wait_for(
+                            loop.run_in_executor(
+                                None,
+                                lambda m=current_model, c=client: c.models.generate_content(
+                                    model=m,
+                                    contents=gemini_history,
+                                ),
                             ),
+                            timeout=min(20.0, max(0.5, remaining_budget)),
                         )
-                        raw_text = response.text or ""
-                        parsed = self._extract_json(raw_text)
-                        if parsed:
-                            # 1. ENFORCE HARD-CODED SCHEMA
-                            parsed = self._enforce_strict_schema(parsed)
+                        raw_text = (getattr(response, "text", None) or "").strip()
+                        if not raw_text:
+                            last_error_detail = f"Model {current_model} vrátil prázdnou odpověď."
+                            continue
 
-                            assembled = await assemble_omnis_cognitive_cycle(
-                                raw_query=query,
-                                ontology_domain=ontology_domain,
-                                context_memories=context_memories,
-                                gemini_parsed_response=parsed,
+                        parsed_obj, plain_text = parse_llm_json_or_text(raw_text)
+                        if parsed_obj is not None:
+                            parsed = self._enforce_strict_schema(parsed_obj)
+                        else:
+                            # PROČ: Model vrátil přirozený text místo JSONu — nesmíme ho zahodit do chybového fallbacku.
+                            parsed = None
+
+                        assembled = await assemble_omnis_cognitive_cycle(
+                            raw_query=query,
+                            ontology_domain=ontology_domain,
+                            context_memories=context_memories,
+                            gemini_parsed_response=parsed,
+                            raw_text_fallback=plain_text,
+                            explicit_five_phase=False,
+                            experience_mode=mode_norm,
+                        )
+
+                        self.key_pool.mark_success(active_entry)
+
+                        # PROČ: Interní failover a fallback události patří výhradně do telemetrie (`cognitive_process`), nikdy do chatové odpovědi.
+                        if key_rot > 0 or failover_keys_used:
+                            assembled.cognitive_process = (
+                                f"[SYSTEM: Automatický Key-Failover aktivován -> {active_entry.name} ({active_entry.masked})]\n"
+                                + assembled.cognitive_process
+                            )
+                        if idx > 0:
+                            assembled.cognitive_process = (
+                                f"[SYSTEM: Dynamický Fallback Engine aktivován -> {current_model}]\n"
+                                + assembled.cognitive_process
                             )
 
-                            # Označit klíč jako úspěšný
-                            self.key_pool.mark_success(active_entry)
+                        matrix_dict = (parsed or {}).get("impact_matrix", {})
+                        if not matrix_dict or not isinstance(matrix_dict, dict):
+                            matrix_dict = {
+                                "sys": assembled.phase5.sys,
+                                "econ": assembled.phase5.econ,
+                                "psych": assembled.phase5.psych,
+                                "eco": assembled.phase5.eco,
+                                "law": assembled.phase5.law,
+                                "sec": assembled.phase5.sec,
+                                "phys": assembled.phase5.phys,
+                                "soc": assembled.phase5.soc,
+                                "composite_score": assembled.phase5.composite_score,
+                                "reasoning": assembled.phase5.reasoning,
+                                "adversarial_vulnerabilities": assembled.phase5.adversarial_vulnerabilities,
+                                "leverage_point": assembled.phase2.leverage_point,
+                            }
 
-                            # Pokud došlo k rotaci vyčerpaného klíče na další v sekvenci, informujeme v odpovědi
-                            if key_rot > 0 or failover_keys_used:
-                                failover_notice = (
-                                    f"> 🔄 **Automatický Key-Failover aktivován:** Vyčerpaný klíč byl automaticky nahrazen. "
-                                    f"Syntéza úspěšně zpracována náhradním klíčem `{active_entry.name}` ({active_entry.masked}).\n\n"
-                                )
-                                assembled.formatted_answer = failover_notice + assembled.formatted_answer
-                                assembled.cognitive_process = f"[SYSTEM: Failover to key {active_entry.name} completed successfully]\n" + assembled.cognitive_process
-
-                            # Pokud došlo k fallbacku (použili jsme jiný než první model), přidáme info
-                            if idx > 0:
-                                fallback_notice = f"> ⚡ **Dynamický Fallback Engine aktivován:** Primární model nedostupný. Syntéza zpracována modelem `{current_model}`.\n\n"
-                                assembled.formatted_answer = fallback_notice + assembled.formatted_answer
-                                assembled.cognitive_process = f"[SYSTEM: Switched to {current_model} due to primary unavailability]\n" + assembled.cognitive_process
-
-                            matrix_dict = parsed.get("impact_matrix", {})
-                            if not matrix_dict or not isinstance(matrix_dict, dict):
-                                matrix_dict = {
-                                    "sys": assembled.phase5.sys,
-                                    "econ": assembled.phase5.econ,
-                                    "psych": assembled.phase5.psych,
-                                    "eco": assembled.phase5.eco,
-                                    "law": assembled.phase5.law,
-                                    "sec": assembled.phase5.sec,
-                                    "phys": assembled.phase5.phys,
-                                    "soc": assembled.phase5.soc,
-                                    "composite_score": assembled.phase5.composite_score,
-                                    "reasoning": assembled.phase5.reasoning,
-                                    "adversarial_vulnerabilities": assembled.phase5.adversarial_vulnerabilities,
-                                    "leverage_point": assembled.phase2.leverage_point,
-                                }
-
-                            # 2. RUN ADVERSARIAL RED-TEAMING (Skeptical Opponent Pass)
+                        adv_score = 0.12
+                        flagged_issues: List[str] = []
+                        if is_expert and (deadline - time.monotonic()) > 8.0:
                             adversarial_vulns, critique_summary, adv_score, flagged_issues = await self.run_adversarial_red_team(
                                 query=query,
                                 answer=assembled.formatted_answer,
@@ -829,74 +839,88 @@ class GeminiCognitiveService:
                                 client=client,
                                 model_name=current_model,
                             )
-
-                            # Inject findings into final outputs
                             matrix_dict["adversarial_vulnerabilities"] = list(set(
                                 list(matrix_dict.get("adversarial_vulnerabilities") or []) + adversarial_vulns
                             ))
                             issues_str = ", ".join(flagged_issues) if flagged_issues else "Žádné"
-                            assembled.formatted_answer += f"\n\n### 🛡️ Skeptická Oponentura & Red-Teaming Audit\n> **Skóre oponenta:** {adv_score:.2f} / 1.00\n> **Nalezené slabiny:** {issues_str}\n> **Shrnutí kritiky:** {critique_summary}\n>\n" + "\n".join(f"> - *{v}*" for v in adversarial_vulns)
+                            assembled.cognitive_process += (
+                                f"\n[RED_TEAM]: score={adv_score:.2f}; issues={issues_str}; summary={critique_summary}"
+                            )
 
-                            forensics_dict = None
-                            if assembled.risk_forensics:
-                                forensics_dict = {
-                                    "risk_index": assembled.risk_forensics.risk_index,
-                                    "risk_level": assembled.risk_forensics.risk_level,
-                                    "horizon": assembled.risk_forensics.horizon,
-                                    "t_plus_1_systemic_drift": assembled.risk_forensics.t_plus_1_systemic_drift,
-                                    "asymmetric_failure_modes": assembled.risk_forensics.asymmetric_failure_modes,
-                                    "regulatory_compliance_deltas": assembled.risk_forensics.regulatory_compliance_deltas,
-                                    "thermodynamic_entropy_spike": assembled.risk_forensics.thermodynamic_entropy_spike,
-                                    "identified_vectors": [
-                                        f"[{v.severity}/{v.cascade_timeline}] {v.domain}: {v.vector} -> Mitigace: {v.mitigation}"
-                                        for v in assembled.risk_forensics.identified_vectors
-                                    ],
-                                    "mitigation_directives": assembled.risk_forensics.mitigation_directives,
-                                    "automatic_countermeasure_deployed": assembled.risk_forensics.automatic_countermeasure_deployed,
-                                }
-                            usage_meta = getattr(response, "usage_metadata", None)
-                            p_tokens = getattr(usage_meta, "prompt_token_count", None) or token_telemetry_service.estimate_text_tokens(system_prompt + "\n" + user_content)
-                            c_tokens = getattr(usage_meta, "candidates_token_count", None) or token_telemetry_service.estimate_text_tokens(raw_text or assembled.formatted_answer)
-                            rec = token_telemetry_service.record_usage(
-                                prompt_tokens=p_tokens,
-                                completion_tokens=c_tokens,
-                                query_preview=query,
-                                domain=ontology_domain,
-                            )
-                            token_stats = TokenUsageStats(
-                                prompt_tokens=p_tokens,
-                                completion_tokens=c_tokens,
-                                total_tokens=p_tokens + c_tokens,
-                                cost_usd=rec.cost_usd,
-                            )
+                        forensics_dict = None
+                        if assembled.risk_forensics:
+                            forensics_dict = {
+                                "risk_index": assembled.risk_forensics.risk_index,
+                                "risk_level": assembled.risk_forensics.risk_level,
+                                "horizon": assembled.risk_forensics.horizon,
+                                "t_plus_1_systemic_drift": assembled.risk_forensics.t_plus_1_systemic_drift,
+                                "asymmetric_failure_modes": assembled.risk_forensics.asymmetric_failure_modes,
+                                "regulatory_compliance_deltas": assembled.risk_forensics.regulatory_compliance_deltas,
+                                "thermodynamic_entropy_spike": assembled.risk_forensics.thermodynamic_entropy_spike,
+                                "identified_vectors": [
+                                    f"[{v.severity}/{v.cascade_timeline}] {v.domain}: {v.vector} -> Mitigace: {v.mitigation}"
+                                    for v in assembled.risk_forensics.identified_vectors
+                                ],
+                                "mitigation_directives": assembled.risk_forensics.mitigation_directives,
+                                "automatic_countermeasure_deployed": assembled.risk_forensics.automatic_countermeasure_deployed,
+                            }
+                        usage_meta = getattr(response, "usage_metadata", None)
+                        p_tokens = getattr(usage_meta, "prompt_token_count", None) or token_telemetry_service.estimate_text_tokens(system_prompt + "\n" + user_content)
+                        c_tokens = getattr(usage_meta, "candidates_token_count", None) or token_telemetry_service.estimate_text_tokens(raw_text or assembled.formatted_answer)
+                        rec = token_telemetry_service.record_usage(
+                            prompt_tokens=p_tokens,
+                            completion_tokens=c_tokens,
+                            query_preview=query,
+                            domain=ontology_domain,
+                        )
+                        token_stats = TokenUsageStats(
+                            prompt_tokens=p_tokens,
+                            completion_tokens=c_tokens,
+                            total_tokens=p_tokens + c_tokens,
+                            cost_usd=rec.cost_usd,
+                        )
+                        try:
+                            # PROČ: Jakmile LLM vrátí validní odpověď, pomocná 8D telemetrie (G5/G6)
+                            # ani krátký dotaz (G2 hustota) nesmí odpověď zahodit ani v EXPERT režimu.
                             validated_matrix = GatekeeperG1G6.validate_and_sanitize(
                                 query=query,
                                 domain_scores={
                                     k.upper(): matrix_dict.get(k, 0.5)
                                     for k in ("sys", "econ", "psych", "eco", "law", "sec", "phys", "soc")
                                 },
+                                strict_tensor_gates=False,
                             )
                             for k, val in validated_matrix.sanitized_domain_scores.items():
                                 matrix_dict[k.lower()] = val
-                            return (
-                                assembled.formatted_answer,
-                                assembled.cognitive_process,
-                                assembled.follow_up_questions,
-                                ImpactMatrixScores(**matrix_dict),
-                                forensics_dict,
-                                token_stats,
-                                adv_score,
-                                flagged_issues,
-                            )
+                        except GatekeeperChainException as gk_exc:
+                            if gk_exc.gate_id in ("G1", "G2", "G3", "G4"):
+                                raise
+                            logger.warning("Fail-soft Gatekeeper 8D telemetry warning (%s): %s", gk_exc.gate_id, gk_exc.reason)
+                            assembled.cognitive_process += f"\n[TELEMETRY_DEGRADED: gate={gk_exc.gate_id}]"
+
+                        return (
+                            assembled.formatted_answer,
+                            assembled.cognitive_process,
+                            assembled.follow_up_questions,
+                            ImpactMatrixScores(**matrix_dict),
+                            forensics_dict,
+                            token_stats,
+                            adv_score,
+                            flagged_issues,
+                        )
                     except GatekeeperChainException:
                         raise
+                    except asyncio.TimeoutError:
+                        last_error_detail = f"Timeout modelu {current_model}"
+                        logger.warning("Model %s timed out; trying next candidate.", current_model)
+                        continue
                     except Exception as exc:
                         exc_str = str(exc).lower()
                         last_error_detail = str(exc)
                         if _is_key_failover_error(exc_str):
                             logger.warning(
                                 f"Klíč {active_entry.name} selhal/vyčerpal kvótu: {exc}. "
-                                f"Rotuji na další klíč v 3-klíčové sekvenci!"
+                                f"Rotuji na další klíč v sekvenci!"
                             )
                             failover_keys_used.append(active_entry.name)
                             self.key_pool.mark_exhausted(active_entry, str(exc))
@@ -906,13 +930,12 @@ class GeminiCognitiveService:
                             logger.warning(f"Model {current_model} nedostupný: {exc}. Zkouším další model.")
                             continue
                         else:
-                            logger.error(f"Error during GenAI query execution with {current_model}: {exc}. Applying cognitive fallback.")
-                            break
+                            logger.warning(f"Chyba modelu {current_model}: {exc}. Zkouším další slot.")
+                            continue
 
-                if not key_exhausted:
+                if not key_exhausted and time.monotonic() >= deadline:
                     break
 
-        # Fallback synthesis with exact diagnostic context
         return self._synthesize_fallback(query, ontology_domain, last_error_detail)
 
     def _extract_json(self, text_content: str) -> Optional[Dict[str, Any]]:
@@ -952,66 +975,30 @@ class GeminiCognitiveService:
     def _synthesize_fallback(
         self, query: str, ontology_domain: str, error_detail: Optional[str] = None
     ) -> Tuple[str, Optional[str], List[str], ImpactMatrixScores, Optional[Dict[str, Any]], TokenUsageStats, float, List[str]]:
-        """Provides zero-simulation diagnostic response with precise root-cause reporting when Gemini API is unconfigured or exhausted."""
+        """Vrací klidné jednořádkové české hlášení do chatu a technickou diagnostiku ukládá pouze do telemetrie."""
         err_lower = (error_detail or "").lower()
 
-        pool_summary_lines = []
-        for e in self.key_pool.entries:
-            st = f"**`{e.name}`** ({e.masked}): status `{e.status}`"
-            if e.error_reason:
-                st += f" — *{e.error_reason[:90]}*"
-            pool_summary_lines.append(f"- {st}")
-        pool_status_md = "\n".join(pool_summary_lines) if pool_summary_lines else "- Žádné klíče nebyly detekovány."
-
         if "402" in err_lower or "depleted" in err_lower or "prepayment" in err_lower:
-            diagnostic_explanation = (
-                "⚠️ **Gemini API: Předplacený kredit byl vyčerpán (402 RESOURCE_EXHAUSTED)**\n\n"
-                "Všechny dostupné klíče v serverovém fondu vyčerpaly svůj limit nebo předplacený kredit:\n\n"
-                f"### 🔑 Stav klíčů v serverovém fondu:\n{pool_status_md}\n\n"
-                "### 🛠️ Jak okamžitě obnovit funkčnost:\n"
-                "1. **Zkontrolovat kvótu a fakturaci:** V konzoli poskytovatele API zkontrolujte stav účtu a kredit.\n"
-                "2. **Server Vault nebo záložní klíč v `.env`:** Aktivujte záložní klíč v Admin Hub -> Server Vault (`POST /api/v1/admin/vault/keys`) nebo v `.env` na serveru jako `GEMINI_API_KEY`, `GEMINI_API_KEY_2`, `GEMINI_API_KEY_3`."
-            )
-            cognitive_reason = "Všechny klíče ve fondu vyčerpány (402 Prepayment credits depleted)."
+            answer = "Služba je momentálně nedostupná kvůli vyčerpanému kreditu poskytovatele. Zkuste to prosím později."
+            cognitive_reason = "Zero-Simulation Policy: vyčerpán předplacený kredit poskytovatele (402)."
         elif "429" in err_lower or "quota" in err_lower or "exhausted" in err_lower:
-            diagnostic_explanation = (
-                "⚠️ **Google Gemini API: Překročena rychlostní kvóta požadavků (429 Rate Limit / Quota Exceeded)**\n\n"
-                f"### 🔑 Stav klíčů v serverovém fondu:\n{pool_status_md}\n\n"
-                "Byl dočasně vyčerpán limit požadavků za minutu (RPM/TPM). Počkejte prosím 30-60 sekund před dalším dotazem."
-            )
-            cognitive_reason = "Dočasné překročení rychlostní kvóty (429 Rate Limit)."
+            answer = "Poskytovatel dočasně omezil počet požadavků. Zkuste dotaz prosím zopakovat za 60 sekund."
+            cognitive_reason = "Zero-Simulation Policy: překročena rychlostní kvóta (429)."
+        elif "timeout" in err_lower or "rozpočet" in err_lower:
+            answer = "Odpověď trvala déle než obvykle. Zkuste prosím dotaz odeslat znovu."
+            cognitive_reason = "Zero-Simulation Policy: vypršel časový limit odpovědi."
         elif not self.api_key:
-            diagnostic_explanation = (
-                "⚠️ **Upozornění:** Model Gemini není v tomto prostředí aktivní (chybí aktivní klíč v Server Vaultu i `.env`).\n\n"
-                "Přidejte klíč v Admin Hub -> Server Vault (`POST /api/v1/admin/vault/keys`), případně jej nastavte na serveru v `.env` jako `GEMINI_API_KEY`, `GEMINI_API_KEY_2`, `GEMINI_API_KEY_3`."
-            )
-            cognitive_reason = "Absence aktivních klíčů v Server Vaultu a konfiguraci .env."
+            answer = "AI služba momentálně není dostupná. Zkuste to prosím znovu za chvíli."
+            cognitive_reason = "Zero-Simulation Policy: v serverovém trezoru není aktivní žádný klíč."
         else:
-            diagnostic_explanation = (
-                f"⚠️ **Chyba spojení s modelem Gemini:**\n"
-                f"> {error_detail or 'Nespecifikovaná systémová chyba.'}\n\n"
-                f"### 🔑 Stav klíčů v serverovém fondu:\n{pool_status_md}\n\n"
-                "Data jsou bezpečně zachována v lokální paměti."
-            )
-            cognitive_reason = f"Chyba modelu: {error_detail or 'Neznámá chyba'}"
-
-        answer = (
-            f"## O.M.N.I.S. Systémové hlášení (Diagnostika API)\n\n"
-            f"Vstup pro doménu **{ontology_domain}** byl přijat: *\"{query}\"*.\n\n"
-            f"{diagnostic_explanation}\n\n"
-            "V souladu s architektonickým standardem O.M.N.I.S. (Zero-Simulation Policy) systém **nevygeneroval žádná fiktivní ani simulovaná data**."
-        )
+            answer = "AI službu se momentálně nepodařilo kontaktovat. Zkuste prosím dotaz odeslat znovu."
+            cognitive_reason = f"Zero-Simulation Policy: selhání poskytovatelů ({error_detail or 'neznámá chyba'})."
 
         cognitive_thoughts = (
-            f"Kognitivní proces zastaven: {cognitive_reason} "
-            "Pravidlo 'Zero-Simulation' zabránilo generování falešných kognitivních stavů."
+            f"{cognitive_reason} Doména={ontology_domain}; klíče={len(self.key_pool.entries)}."
         )
 
-        follow_ups = [
-            "Jak přidat nebo rotovat klíč v Admin Server Vaultu?",
-            "Jak zkontrolovat stav kvóty a slotů na backendu?",
-            "Ověřit stav připojení k databázi PostgreSQL 17?"
-        ]
+        follow_ups: List[str] = []
 
         matrix = ImpactMatrixScores(
             sys=0.0,
@@ -1024,8 +1011,8 @@ class GeminiCognitiveService:
             soc=0.0,
             composite_score=0.0,
             reasoning="Skóre nebylo kalkulováno: absentuje spojení s modelem. Falešná simulace je zakázána.",
-            adversarial_vulnerabilities=["Systém neběží v plném produkčním módu"],
-            leverage_point="Konfigurace produkčních API credentials",
+            adversarial_vulnerabilities=["Poskytovatel dočasně nedostupný"],
+            leverage_point="Obnovení spojení s poskytovatelem",
         )
 
         fallback_forensics = {
@@ -1273,10 +1260,10 @@ class GeminiCognitiveService:
         inline_data_b64: Optional[str] = None,
         inline_mime: Optional[str] = None,
         preferred_slot: Optional[str] = None,
+        deadline_monotonic: Optional[float] = None,
     ) -> Tuple[Optional[str], Optional[str], Optional[str]]:
         """
-        Obecné serverové volání Gemini SDK s 3-klíčovým failoverem napříč Vault fondem.
-        Podporuje čistý text i multimodální (obrázky, PDF) vstupy bez jakéhokoli API klíče v APK.
+        Obecné serverové volání Gemini SDK s failoverem napříč Vault fondem a sdíleným deadlinem.
         Vrací (text, model_used, error_detail).
         """
         candidate_models = models or [
@@ -1302,6 +1289,7 @@ class GeminiCognitiveService:
 
         contents = [{"role": "user", "parts": parts}]
         last_error: Optional[str] = None
+        deadline = deadline_monotonic if deadline_monotonic is not None else (time.monotonic() + 30.0)
 
         async with RATE_LIMIT_SEMAPHORE:
             candidates = self.key_pool.get_candidate_entries(preferred_slot=preferred_slot)
@@ -1309,6 +1297,9 @@ class GeminiCognitiveService:
                 return None, None, "V serverovém trezoru není aktivní žádný Gemini API klíč."
 
             for active_entry in candidates:
+                if time.monotonic() >= deadline:
+                    last_error = last_error or "Vypršel sdílený časový rozpočet."
+                    break
                 client = self.key_pool.get_client_for_entry(active_entry)
                 if not client:
                     self.key_pool.mark_exhausted(active_entry, "Nelze inicializovat Google GenAI SDK klienta.")
@@ -1316,20 +1307,31 @@ class GeminiCognitiveService:
 
                 key_exhausted = False
                 for current_model in unique_models:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0.25:
+                        last_error = last_error or "Vypršel sdílený časový rozpočet."
+                        break
                     try:
                         loop = asyncio.get_running_loop()
-                        response = await loop.run_in_executor(
-                            None,
-                            lambda m=current_model, c=client: c.models.generate_content(
-                                model=m,
-                                contents=contents,
-                                config={"temperature": temperature},
+                        response = await asyncio.wait_for(
+                            loop.run_in_executor(
+                                None,
+                                lambda m=current_model, c=client: c.models.generate_content(
+                                    model=m,
+                                    contents=contents,
+                                    config={"temperature": temperature},
+                                ),
                             ),
+                            timeout=min(18.0, max(0.5, remaining)),
                         )
                         txt = (getattr(response, "text", None) or "").strip()
                         if txt:
                             self.key_pool.mark_success(active_entry)
                             return txt, current_model, None
+                        last_error = f"Model {current_model} vrátil prázdnou odpověď."
+                    except asyncio.TimeoutError:
+                        last_error = f"Timeout modelu {current_model}"
+                        continue
                     except Exception as exc:
                         exc_str = str(exc)
                         last_error = exc_str
@@ -1342,10 +1344,10 @@ class GeminiCognitiveService:
                             continue
                         logger.warning("Gemini generate_raw_text (%s / %s) failed: %s", active_entry.name, current_model, exc_str)
                         continue
-                if not key_exhausted:
+                if not key_exhausted and time.monotonic() >= deadline:
                     break
 
-        return None, None, last_error or "Všichni poskytovatelé Gemini API na serveru jsou nedostupní."
+        return None, None, last_error or "Poskytovatelé AI na serveru jsou dočasně nedostupní."
 
 
 # Singleton service instance

@@ -28,6 +28,16 @@ import retrofit2.http.POST
 import retrofit2.http.Query
 import java.util.concurrent.TimeUnit
 
+enum class GatewayFailureKind {
+    NONE,
+    NETWORK,
+    TIMEOUT,
+    RATE_LIMIT,
+    AUTH_401,
+    SERVER_UNAVAILABLE,
+    BLOCKED
+}
+
 data class SynthesisResult(
     val answer: String,
     val cognitiveProcess: String,
@@ -52,7 +62,11 @@ data class SynthesisResult(
     val suggestedClarifications: List<String> = emptyList(),
     val activePersona: String? = null,
     val systemEntropy: Float? = null,
-    val learnedNodeId: String? = null
+    val learnedNodeId: String? = null,
+    val failureKind: GatewayFailureKind = GatewayFailureKind.NONE,
+    val retryAfterSeconds: Long? = null,
+    val requestId: String? = null,
+    val technicalDetail: String? = null
 )
 
 data class ToolCallSpec(
@@ -134,6 +148,18 @@ object OmnisGeminiClient {
 
     @Volatile
     private var lastFailureReportedToBreaker: Boolean = false
+
+    @Volatile
+    private var lastFailureKind: GatewayFailureKind = GatewayFailureKind.NONE
+
+    @Volatile
+    private var lastFailureRetryAfterSec: Long? = null
+
+    @Volatile
+    private var lastFailureRequestId: String? = null
+
+    @Volatile
+    private var lastFailureUserMessage: String? = null
 
     private val _activePersona = MutableStateFlow<String?>("O.M.N.I.S. Core")
     val activePersona: StateFlow<String?> = _activePersona.asStateFlow()
@@ -396,20 +422,27 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
     ): SynthesisResult? {
         // AKGE-8D Middle-Tier Circuit Breaker & 6-Gate Preflight před každým Server Vault proxy voláním
         if (com.example.gateway.OmnisCircuitBreaker.getCurrentState() == com.example.gateway.CircuitState.OPEN) {
-            val offlineCtx = appContext
-            if (offlineCtx != null) {
-                val sim = com.example.gateway.OmnisCircuitBreaker.executeOfflineSimulation(offlineCtx, query, domain)
-                return SynthesisResult(
-                    answer = sim.answer,
-                    cognitiveProcess = "Circuit Breaker OPEN -> Pohotovostní režim bez AI syntézy (${sim.sourceRecordCount} záznamů v mezipaměti)",
-                    followUpQuestions = listOf("Obnovit cloudové spojení?", "Zkontrolovat stav Circuit Breakeru?"),
-                    valSys = 0.0f, valEcon = 0.0f, valPsych = 0.0f, valEco = 0.0f,
-                    valLaw = 0.0f, valSec = 0.0f, valPhys = 0.0f, valSoc = 0.0f,
-                    composite = 0.0f,
-                    defenseTier = "BLOCKED",
-                    defenseNotes = sim.diagnosticMessage
-                )
+            val snap = com.example.gateway.OmnisCircuitBreaker.telemetry.value
+            val retrySec = snap.cooldownRemainingSeconds.takeIf { it > 0L }
+            val kind = if (snap.lastHttpCode == 429) GatewayFailureKind.RATE_LIMIT else GatewayFailureKind.SERVER_UNAVAILABLE
+            val userMsg = if (retrySec != null) {
+                "Služba je dočasně vytížená. Další pokus bude možný za $retrySec s."
+            } else {
+                "Služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu."
             }
+            return SynthesisResult(
+                answer = userMsg,
+                cognitiveProcess = "Circuit Breaker OPEN (${snap.lastErrorReason ?: "Standby"})",
+                followUpQuestions = emptyList(),
+                valSys = 0.0f, valEcon = 0.0f, valPsych = 0.0f, valEco = 0.0f,
+                valLaw = 0.0f, valSec = 0.0f, valPhys = 0.0f, valSoc = 0.0f,
+                composite = 0.0f,
+                defenseTier = "BLOCKED",
+                defenseNotes = snap.lastErrorReason ?: userMsg,
+                failureKind = kind,
+                retryAfterSeconds = retrySec,
+                technicalDetail = snap.lastErrorReason
+            )
         }
 
         val liveCtx = appContext
@@ -425,18 +458,22 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
             }
             if (!interception.isProceedAllowed && !executiveOverride) {
                 val gate = interception.refusalVerdict?.refusingGate
+                val blockMsg = if (userExperienceMode == UserExperienceMode.EXPERT) {
+                    "Požadavek nebyl z bezpečnostních důvodů zpracován (${gate?.gateId?.code ?: "G1-G6"}): ${interception.diagnosticNote}"
+                } else {
+                    "Tento požadavek nebylo možné z bezpečnostních důvodů zpracovat. Zkuste dotaz prosím přeformulovat."
+                }
                 return SynthesisResult(
-                    answer = "⛔ **EXPLICIT GROUNDED REFUSAL (${gate?.gateId?.code ?: "G1-G6"})**\n\n" +
-                        "${interception.diagnosticNote}\n\n" +
-                        "Normativní opora: ${gate?.regulatoryNorm ?: "EU AI Act / NIS2"}\n" +
-                        "Doporučení: ${gate?.remediationHint ?: "Upřesněte zadání."}",
-                    cognitiveProcess = "AkgeInterceptor zamítl volání Gemini na bráně ${gate?.gateId?.code}.",
-                    followUpQuestions = listOf("Přeformulovat v rámci NIS2?", "Zobrazit diagnostiku bran G1–G6?"),
+                    answer = blockMsg,
+                    cognitiveProcess = "AkgeInterceptor zamítl volání na bráně ${gate?.gateId?.code}.",
+                    followUpQuestions = emptyList(),
                     valSys = 0.6f, valEcon = 0.5f, valPsych = 0.5f, valEco = 0.5f,
                     valLaw = 0.2f, valSec = 0.2f, valPhys = 0.5f, valSoc = 0.5f,
                     composite = 0.25f,
                     defenseTier = "BLOCKED",
-                    defenseNotes = interception.diagnosticNote
+                    defenseNotes = interception.diagnosticNote,
+                    failureKind = GatewayFailureKind.BLOCKED,
+                    technicalDetail = "${gate?.gateId?.code ?: "GATE"}: ${interception.diagnosticNote}"
                 )
             }
         }
@@ -446,16 +483,18 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
             return null
         }
         // RAG Memory Cache Lookup
-        val cachedResult = com.example.memory.RagMemoryCache.get(query, domain)
-        if (cachedResult != null) {
+        val cachedResult = com.example.memory.RagMemoryCache.get(query, domain, userExperienceMode)
+        if (cachedResult != null && OmnisSemanticCache.isCacheableResponse(cachedResult.answer, cachedResult.defenseTier)) {
             Log.i(TAG, "⚡ RAG Memory Cache HIT: Zkrácení latence na 0ms pro dotaz \"${query.take(40)}\".")
             return cachedResult
         }
 
         if (!circuitBreaker.canExecute()) {
-            val errMsg = "Jistič kognitivní brány je OTEVŘEN. Spusťte Self-Healing v sekci Core / Telemetry."
-            Log.w(TAG, errMsg)
-            _lastOnlineError.value = errMsg
+            val errMsg = "Služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu."
+            Log.w(TAG, "Local circuitBreaker OPEN")
+            _lastOnlineError.value = "Lokální brána je dočasně pozastavena."
+            lastFailureKind = GatewayFailureKind.SERVER_UNAVAILABLE
+            lastFailureUserMessage = errMsg
             return null
         }
 
@@ -466,6 +505,7 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
             domain = domain,
             injectionDetected = injectionDetected,
             memoryFragments = memoryFragments,
+            userExperienceMode = userExperienceMode,
             executiveOverride = executiveOverride
         )
 
@@ -484,32 +524,33 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                 modelName = activeModelId,
                 isEcoMode = _isEcoModeEnabled.value
             )
-            com.example.memory.RagMemoryCache.put(query, domain, backendResult)
+            if (OmnisSemanticCache.isCacheableResponse(backendResult.answer, backendResult.defenseTier)) {
+                com.example.memory.RagMemoryCache.put(query, domain, backendResult, userExperienceMode)
+            }
             return backendResult
         }
 
         val proxyNote = lastBackendProxyReason ?: "Sovereign Backend Proxy nedostupný."
         Log.w(TAG, proxyNote)
         _lastOnlineError.value = proxyNote
-        if (!lastFailureReportedToBreaker) {
+        if (!lastFailureReportedToBreaker && lastFailureKind != GatewayFailureKind.AUTH_401) {
             circuitBreaker.recordFailure()
         }
 
-        val offlineCtx = appContext
-        if (com.example.gateway.OmnisCircuitBreaker.getCurrentState() == com.example.gateway.CircuitState.OPEN && offlineCtx != null) {
-            val sim = com.example.gateway.OmnisCircuitBreaker.executeOfflineSimulation(offlineCtx, query, domain)
-            return SynthesisResult(
-                answer = sim.answer,
-                cognitiveProcess = "Failover Circuit Breaker OPEN -> [POHOTOVOSTNÍ REŽIM] (${sim.sourceRecordCount} záznamů)",
-                followUpQuestions = listOf("Zopakovat po obnově spojení?", "Zkontrolovat stav backendu?"),
-                valSys = 0.0f, valEcon = 0.0f, valPsych = 0.0f, valEco = 0.0f,
-                valLaw = 0.0f, valSec = 0.0f, valPhys = 0.0f, valSoc = 0.0f,
-                composite = 0.0f,
-                defenseTier = "BLOCKED",
-                defenseNotes = sim.diagnosticMessage
-            )
-        }
-        return null
+        return SynthesisResult(
+            answer = lastFailureUserMessage ?: "Služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu.",
+            cognitiveProcess = "Backend proxy unavailable: $proxyNote",
+            followUpQuestions = emptyList(),
+            valSys = 0.0f, valEcon = 0.0f, valPsych = 0.0f, valEco = 0.0f,
+            valLaw = 0.0f, valSec = 0.0f, valPhys = 0.0f, valSoc = 0.0f,
+            composite = 0.0f,
+            defenseTier = "BLOCKED",
+            defenseNotes = proxyNote,
+            failureKind = if (lastFailureKind == GatewayFailureKind.NONE) GatewayFailureKind.SERVER_UNAVAILABLE else lastFailureKind,
+            retryAfterSeconds = lastFailureRetryAfterSec,
+            requestId = lastFailureRequestId,
+            technicalDetail = proxyNote
+        )
     }
 
     private fun extractProxyErrorReason(
@@ -572,21 +613,65 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
         lastBackendProxyReason = null
         lastBackendHttpTelemetry = httpTelemetry
         lastFailureReportedToBreaker = false
+        lastFailureKind = GatewayFailureKind.NONE
+        lastFailureRetryAfterSec = null
+        lastFailureRequestId = null
+        lastFailureUserMessage = null
         circuitBreaker.recordSuccess()
         com.example.gateway.OmnisCircuitBreaker.reportSuccess(httpTelemetry)
         persona?.let { _activePersona.value = it }
         entropy?.let { _systemEntropy.value = it }
     }
 
+    private fun parseBackendErrorMeta(
+        httpCode: Int,
+        rawBody: String,
+        telemetry: com.example.gateway.HttpResponseTelemetry?
+    ): Triple<GatewayFailureKind, String, String?> {
+        val json = runCatching { JSONObject(rawBody) }.getOrNull()
+        val requestId = json?.optString("request_id", "")?.takeIf { it.isNotBlank() }
+        val serverUserMsg = json?.optString("user_message", "")?.takeIf { it.isNotBlank() }
+        val retryFromBody = json?.optLong("retry_after_seconds", 0L)?.takeIf { it > 0L }
+        val retrySec = telemetry?.retryAfterSeconds ?: retryFromBody
+        lastFailureRetryAfterSec = retrySec
+        lastFailureRequestId = requestId
+
+        return when (httpCode) {
+            401, 403 -> {
+                val msg = serverUserMsg ?: "Platnost vašeho přihlášení vypršela. Přihlaste se prosím znovu."
+                Triple(GatewayFailureKind.AUTH_401, msg, requestId)
+            }
+            429 -> {
+                val waitSec = retrySec ?: com.example.gateway.HttpResponseTelemetryParser.DEFAULT_429_RETRY_AFTER_SEC
+                lastFailureRetryAfterSec = waitSec
+                val msg = serverUserMsg ?: "Služba je dočasně vytížená. Další pokus bude možný za ${waitSec} s."
+                Triple(GatewayFailureKind.RATE_LIMIT, msg, requestId)
+            }
+            504, 408 -> {
+                val msg = serverUserMsg ?: "Odpověď trvala příliš dlouho. Zkuste dotaz odeslat znovu."
+                Triple(GatewayFailureKind.TIMEOUT, msg, requestId)
+            }
+            else -> {
+                val msg = serverUserMsg ?: "Služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu."
+                Triple(GatewayFailureKind.SERVER_UNAVAILABLE, msg, requestId)
+            }
+        }
+    }
+
     private fun recordProxyHttpFailure(
         telemetry: com.example.gateway.HttpResponseTelemetry,
         reason: String,
-        reportToBreaker: Boolean
+        reportToBreaker: Boolean,
+        rawBody: String = ""
     ) {
         lastBackendHttpTelemetry = telemetry
         lastBackendProxyReason = reason
         _lastOnlineError.value = reason
-        if (reportToBreaker) {
+        val (kind, userMsg, reqId) = parseBackendErrorMeta(telemetry.httpCode, rawBody, telemetry)
+        lastFailureKind = kind
+        lastFailureUserMessage = userMsg
+        lastFailureRequestId = reqId
+        if (reportToBreaker && kind != GatewayFailureKind.AUTH_401) {
             com.example.gateway.OmnisCircuitBreaker.reportFailure(telemetry, reason)
             lastFailureReportedToBreaker = true
         } else if (telemetry.rateLimitLimit != null || telemetry.rateLimitRemaining != null) {
@@ -598,15 +683,41 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
         cleanBase: String,
         token: String,
         safeRaw: String,
-        useLite: Boolean = _isEcoModeEnabled.value
+        useLite: Boolean = _isEcoModeEnabled.value,
+        userExperienceMode: UserExperienceMode = UserExperienceMode.STANDARD
     ): com.example.gateway.BackendProxyResponse<HybridOmnisResponse> {
+        if (!com.example.gateway.OmnisCircuitBreaker.canExecuteEndpoint("cascade")) {
+            val retrySec = com.example.gateway.OmnisCircuitBreaker.getEndpointRetryAfterSeconds("cascade")
+                .takeIf { it > 0L }
+            val isRateLimited = retrySec != null
+            lastFailureKind = if (isRateLimited) GatewayFailureKind.RATE_LIMIT else GatewayFailureKind.SERVER_UNAVAILABLE
+            lastFailureRetryAfterSec = retrySec
+            lastFailureUserMessage = if (retrySec != null) {
+                "Služba je dočasně vytížená. Další pokus bude možný za $retrySec s."
+            } else {
+                "Služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu."
+            }
+            return com.example.gateway.BackendProxyResponse(
+                data = null,
+                telemetry = com.example.gateway.HttpResponseTelemetry(
+                    httpCode = if (isRateLimited) 429 else 503,
+                    retryAfterSeconds = retrySec,
+                    serverDetail = lastFailureUserMessage
+                )
+            )
+        }
+
         val cascadeUrl = com.example.config.DynamicRuntimeConfigManager.endpoint("cascade", "/api/v1/inference/cascade")
             .ifBlank { "$cleanBase/api/v1/inference/cascade" }
         val execModel = com.example.config.DynamicRuntimeConfigManager.getEffectiveExecutionModel(useLite)
         val adminSlot = com.example.config.DynamicRuntimeConfigManager.getEffectiveAdminKeySlot()
         val cascadePayload = JSONObject().apply {
             put("prompt", safeRaw)
-            put("model", execModel)
+            if (execModel.isNotBlank() && execModel.length >= 2) {
+                put("model", execModel)
+            }
+            put("experience_mode", userExperienceMode.name)
+            put("eco_mode", useLite)
             adminSlot?.let { put("key_slot", it) }
             put("messages", JSONArray().apply {
                 put(JSONObject().apply {
@@ -628,23 +739,37 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
             val telemetry = com.example.gateway.HttpResponseTelemetryParser.fromOkHttpResponse(resp, bodyStr)
             if (!resp.isSuccessful) {
                 val reason = extractProxyErrorReason(resp.code, bodyStr, telemetry)
+                com.example.gateway.OmnisCircuitBreaker.reportEndpointFailure(
+                    "cascade", resp.code, reason, telemetry.retryAfterSeconds
+                )
                 val shouldTripBreaker = resp.code == 429 || resp.code >= 500
-                recordProxyHttpFailure(telemetry, reason, reportToBreaker = shouldTripBreaker)
+                recordProxyHttpFailure(telemetry, reason, reportToBreaker = shouldTripBreaker, rawBody = bodyStr)
                 return com.example.gateway.BackendProxyResponse(null, telemetry)
             }
             if (bodyStr.isBlank()) {
                 lastBackendHttpTelemetry = telemetry
                 lastBackendProxyReason = "Serverová kaskáda /api/v1/inference/cascade vrátila prázdnou odpověď."
+                lastFailureKind = GatewayFailureKind.SERVER_UNAVAILABLE
+                lastFailureUserMessage = "Služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu."
                 com.example.gateway.OmnisCircuitBreaker.updateQuotaFromTelemetry(telemetry)
                 return com.example.gateway.BackendProxyResponse(null, telemetry)
             }
-            val json = JSONObject(bodyStr)
+            val json = try {
+                JSONObject(bodyStr)
+            } catch (_: org.json.JSONException) {
+                lastBackendHttpTelemetry = telemetry
+                lastBackendProxyReason = "Serverová kaskáda vrátila neplatnou odpověď (není JSON)."
+                lastFailureKind = GatewayFailureKind.SERVER_UNAVAILABLE
+                lastFailureUserMessage = "Služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu."
+                return com.example.gateway.BackendProxyResponse(null, telemetry)
+            }
             val statusStr = json.optString("status", "")
             val contentStr = json.optString("content", "").trim()
             val providerStr = json.optString("provider", "Sovereign Cascade")
             val modelUsedStr = json.optString("model_used", "").ifBlank { execModel }
             val keySlotUsedStr = json.optString("key_slot_used", "").ifBlank { null }
             if (statusStr == "success" && contentStr.isNotBlank()) {
+                com.example.gateway.OmnisCircuitBreaker.reportEndpointSuccess("cascade")
                 val mapped = HybridOmnisResponse(
                     intent = "CASCADE_V1_SYNTHESIS",
                     confidenceScore = 0.88f,
@@ -655,7 +780,7 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                         )
                     ),
                     immediateResponse = contentStr,
-                    requiredOutputFormat = "MARKDOWN_8D",
+                    requiredOutputFormat = "MARKDOWN",
                     activePersona = _activePersona.value ?: "O.M.N.I.S. Core",
                     systemEntropy = 0.08f
                 )
@@ -677,35 +802,72 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
             } else {
                 "Serverová LLM kaskáda je dočasně vyčerpaná (vyzkoušeno: ${tiers.joinToString()})."
             }
+            val (kind, userMsg, reqId) = parseBackendErrorMeta(resp.code, bodyStr, telemetry)
+            lastFailureKind = kind
+            lastFailureUserMessage = userMsg
+            lastFailureRequestId = reqId
             com.example.gateway.OmnisCircuitBreaker.updateQuotaFromTelemetry(telemetry)
             return com.example.gateway.BackendProxyResponse(null, telemetry)
         }
     }
 
-    private suspend fun tryBackendAiProxyResponse(userInput: String): HybridOmnisResponse? = withContext(ioDispatcher) {
+    private suspend fun tryBackendAiProxyResponse(
+        userInput: String,
+        userExperienceMode: UserExperienceMode = UserExperienceMode.STANDARD,
+        isEcoMode: Boolean = _isEcoModeEnabled.value
+    ): HybridOmnisResponse? = withContext(ioDispatcher) {
         lastFailureReportedToBreaker = false
         lastBackendHttpTelemetry = null
+        lastFailureKind = GatewayFailureKind.NONE
+        lastFailureRetryAfterSec = null
+        lastFailureRequestId = null
+        lastFailureUserMessage = null
 
         val token = com.example.auth.OmnisAuthService.currentSession.value?.token?.takeIf { it.isNotBlank() }
         if (token == null) {
             lastBackendProxyReason = "Uživatel není přihlášen vůči OMNIS backendu (vyžadováno online přihlášení)."
+            lastFailureKind = GatewayFailureKind.AUTH_401
+            lastFailureUserMessage = "Platnost vašeho přihlášení vypršela. Přihlaste se prosím znovu."
             return@withContext null
         }
         val cleanBase = baseUrl.trimEnd('/')
         if (cleanBase.isBlank() || cleanBase.contains("placeholder", ignoreCase = true)) {
             lastBackendProxyReason = "Adresa OMNIS backendu není nakonfigurována."
+            lastFailureKind = GatewayFailureKind.SERVER_UNAVAILABLE
+            lastFailureUserMessage = "Služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu."
             return@withContext null
         }
         if (!com.example.gateway.OmnisCircuitBreaker.tryAcquireRequestPermission()) {
             val snapshot = com.example.gateway.OmnisCircuitBreaker.telemetry.value
-            val waitText = if (snapshot.cooldownRemainingSeconds > 0L) " (čekejte ${snapshot.cooldownRemainingSeconds}s)" else ""
+            val retrySec = snapshot.cooldownRemainingSeconds.takeIf { it > 0L }
+            val waitText = if (retrySec != null) " (čekejte ${retrySec}s)" else ""
             lastBackendProxyReason = "Circuit Breaker ${snapshot.state.name}$waitText — požadavek pozdržen."
             lastFailureReportedToBreaker = true
+            lastFailureKind = if (snapshot.lastHttpCode == 429) GatewayFailureKind.RATE_LIMIT else GatewayFailureKind.SERVER_UNAVAILABLE
+            lastFailureRetryAfterSec = retrySec
+            lastFailureUserMessage = if (retrySec != null) {
+                "Služba je dočasně vytížená. Další pokus bude možný za $retrySec s."
+            } else {
+                "Služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu."
+            }
             return@withContext null
         }
 
+        val safeRaw = userInput.take(2400)
+        // PROČ: Pokud má endpoint omnis_process otevřený per-endpoint jistič, přeskočíme rovnou na cascade.
+        if (!com.example.gateway.OmnisCircuitBreaker.canExecuteEndpoint("omnis_process")) {
+            return@withContext try {
+                tryLegacyCascadeFallback(cleanBase, token, safeRaw, useLite = isEcoMode, userExperienceMode = userExperienceMode).data
+            } catch (e: Exception) {
+                lastFailureKind = if (e is java.net.SocketTimeoutException) GatewayFailureKind.TIMEOUT else GatewayFailureKind.NETWORK
+                lastFailureUserMessage = "Nepodařilo se spojit se serverem. Zkontrolujte prosím připojení k internetu."
+                null
+            } finally {
+                com.example.gateway.OmnisCircuitBreaker.releaseHalfOpenProbeIfUnused()
+            }
+        }
+
         return@withContext try {
-            val safeRaw = userInput.take(2400)
             var encodedInput = java.net.URLEncoder.encode(safeRaw, "UTF-8")
             if (encodedInput.length > 4000) {
                 encodedInput = java.net.URLEncoder.encode(safeRaw.take(1200), "UTF-8")
@@ -714,11 +876,15 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                 .ifBlank { "$cleanBase/api/v3/omnis/process" }
             val url = "$processEndpoint?user_input=$encodedInput"
             val mediaType = "application/json; charset=utf-8".toMediaType()
-            val execModel = com.example.config.DynamicRuntimeConfigManager.getEffectiveExecutionModel(_isEcoModeEnabled.value)
+            val execModel = com.example.config.DynamicRuntimeConfigManager.getEffectiveExecutionModel(isEcoMode)
             val adminSlot = com.example.config.DynamicRuntimeConfigManager.getEffectiveAdminKeySlot()
             val bodyJson = JSONObject().apply {
                 put("user_input", safeRaw)
-                put("model", execModel)
+                if (execModel.isNotBlank() && execModel.length >= 2) {
+                    put("model", execModel)
+                }
+                put("experience_mode", userExperienceMode.name)
+                put("eco_mode", isEcoMode)
                 adminSlot?.let { put("key_slot", it) }
             }.toString().toRequestBody(mediaType)
             val request = Request.Builder()
@@ -732,37 +898,62 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                 val bodyString = response.body?.string().orEmpty()
                 val telemetry = com.example.gateway.HttpResponseTelemetryParser.fromOkHttpResponse(response, bodyString)
                 if (!response.isSuccessful) {
-                    if (response.code == 429) {
-                        val reason = extractProxyErrorReason(429, bodyString, telemetry)
-                        recordProxyHttpFailure(telemetry, reason, reportToBreaker = true)
-                        Log.w(TAG, "Sovereign Backend AI proxy vrátil HTTP 429 (cooldown=${telemetry.retryAfterSeconds}s): $reason")
+                    if (response.code == 401 || response.code == 403) {
+                        val reason = extractProxyErrorReason(response.code, bodyString, telemetry)
+                        recordProxyHttpFailure(telemetry, reason, reportToBreaker = false, rawBody = bodyString)
                         return@use null
                     }
-                    if (response.code == 404 || response.code == 405 || response.code >= 500) {
-                        Log.d(TAG, "Endpoint /api/v3/omnis/process vrátil HTTP ${response.code}; zkouším /api/v1/inference/cascade.")
-                        return@use tryLegacyCascadeFallback(cleanBase, token, safeRaw).data
+                    if (response.code == 429 || response.code == 404 || response.code == 405 || response.code >= 500) {
+                        val reason = extractProxyErrorReason(response.code, bodyString, telemetry)
+                        com.example.gateway.OmnisCircuitBreaker.reportEndpointFailure(
+                            "omnis_process", response.code, reason, telemetry.retryAfterSeconds
+                        )
+                        Log.d(TAG, "Endpoint /api/v3/omnis/process vrátil HTTP ${response.code}; přecházím na /api/v1/inference/cascade.")
+                        val cascadeAttempt = tryLegacyCascadeFallback(
+                            cleanBase, token, safeRaw, useLite = isEcoMode, userExperienceMode = userExperienceMode
+                        )
+                        if (cascadeAttempt.data != null) {
+                            return@use cascadeAttempt.data
+                        }
+                        if (response.code == 429 && !lastFailureReportedToBreaker) {
+                            recordProxyHttpFailure(telemetry, reason, reportToBreaker = true, rawBody = bodyString)
+                        }
+                        return@use null
                     }
                     val reason = extractProxyErrorReason(response.code, bodyString, telemetry)
-                    recordProxyHttpFailure(telemetry, reason, reportToBreaker = false)
+                    recordProxyHttpFailure(telemetry, reason, reportToBreaker = false, rawBody = bodyString)
                     Log.d(TAG, "Sovereign Backend AI proxy vrátil HTTP ${response.code}: $reason")
                     return@use null
                 }
                 if (bodyString.isBlank()) {
                     com.example.gateway.OmnisCircuitBreaker.updateQuotaFromTelemetry(telemetry)
-                    return@use tryLegacyCascadeFallback(cleanBase, token, safeRaw).data
+                    return@use tryLegacyCascadeFallback(cleanBase, token, safeRaw, useLite = isEcoMode, userExperienceMode = userExperienceMode).data
                 }
-                val parsed = moshi.adapter(HybridOmnisResponse::class.java).fromJson(bodyString)
+                val parsed = runCatching { moshi.adapter(HybridOmnisResponse::class.java).fromJson(bodyString) }.getOrNull()
                 if (parsed != null && (!parsed.immediateResponse.isNullOrBlank() || parsed.executionPlan.isNotEmpty())) {
+                    com.example.gateway.OmnisCircuitBreaker.reportEndpointSuccess("omnis_process")
                     recordBackendProxySuccess(parsed.activePersona, parsed.systemEntropy, httpTelemetry = telemetry)
                     parsed
                 } else {
                     com.example.gateway.OmnisCircuitBreaker.updateQuotaFromTelemetry(telemetry)
-                    tryLegacyCascadeFallback(cleanBase, token, safeRaw).data
+                    tryLegacyCascadeFallback(cleanBase, token, safeRaw, useLite = isEcoMode, userExperienceMode = userExperienceMode).data
                 }
             }
+        } catch (e: java.net.SocketTimeoutException) {
+            val timeoutReason = "Vypršel časový limit spojení se serverem."
+            lastBackendProxyReason = timeoutReason
+            lastFailureKind = GatewayFailureKind.TIMEOUT
+            lastFailureUserMessage = "Odpověď trvala příliš dlouho. Zkuste dotaz odeslat znovu."
+            com.example.gateway.OmnisCircuitBreaker.reportEndpointFailure("omnis_process", 504, timeoutReason)
+            com.example.gateway.OmnisCircuitBreaker.reportFailure(httpCode = 504, errorMsg = timeoutReason)
+            lastFailureReportedToBreaker = true
+            null
         } catch (e: Exception) {
             val networkReason = "Síťové spojení s OMNIS backendem ($cleanBase) selhalo: ${e.localizedMessage ?: e.javaClass.simpleName}."
             lastBackendProxyReason = networkReason
+            lastFailureKind = GatewayFailureKind.NETWORK
+            lastFailureUserMessage = "Nepodařilo se spojit se serverem. Zkontrolujte prosím připojení k internetu."
+            com.example.gateway.OmnisCircuitBreaker.reportEndpointFailure("omnis_process", 503, networkReason)
             com.example.gateway.OmnisCircuitBreaker.reportFailure(httpCode = 503, errorMsg = networkReason)
             lastFailureReportedToBreaker = true
             Log.d(TAG, "Sovereign Backend AI proxy nedostupný: ${e.message}")
@@ -777,15 +968,21 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
         domain: String,
         injectionDetected: Boolean,
         memoryFragments: List<com.example.data.MemoryFragment>,
+        userExperienceMode: UserExperienceMode = UserExperienceMode.STANDARD,
         executiveOverride: Boolean
     ): SynthesisResult? {
-        val enrichedInput = if (memoryFragments.isNotEmpty()) {
+        // PROČ: V režimu STANDARD posíláme čistý dotaz bez interních [DOMAIN | Kontext] prefixů.
+        val enrichedInput = if (userExperienceMode == UserExperienceMode.EXPERT && memoryFragments.isNotEmpty()) {
             val memPrefix = memoryFragments.take(3).joinToString("; ") { it.summary }
-            "[$domain | Kontext: $memPrefix] $query"
+            "Kontext: $memPrefix\n\n$query"
         } else {
-            "[$domain] $query"
+            query
         }
-        val response = tryBackendAiProxyResponse(enrichedInput) ?: return null
+        val response = tryBackendAiProxyResponse(
+            userInput = enrichedInput,
+            userExperienceMode = userExperienceMode,
+            isEcoMode = _isEcoModeEnabled.value
+        ) ?: return null
         val answerText = response.immediateResponse?.takeIf { it.isNotBlank() }
             ?: response.executionPlan.joinToString("\n") { "${it.stepNumber}. ${it.actionDescription}" }
         if (answerText.isBlank()) return null
@@ -798,12 +995,14 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
             else -> "BLOCKED"
         }
 
-        val followUps = com.example.gateway.SemanticQuerySynthesizer.analyzeInputPreflight(query)
-            .suggestions
-            .map { it.label }
-            .ifEmpty {
-                listOf("Detailní 8D rozklad", "Bezpečnostní audit NIS2", "Ověřit kauzální dopady")
-            }
+        val followUps = if (userExperienceMode == UserExperienceMode.EXPERT) {
+            com.example.gateway.SemanticQuerySynthesizer.analyzeInputPreflight(query)
+                .suggestions
+                .map { it.label }
+                .ifEmpty { listOf("Detailní rozbor", "Bezpečnostní ověření", "Související kroky") }
+        } else {
+            emptyList()
+        }
 
         return SynthesisResult(
             answer = answerText,
@@ -819,12 +1018,13 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
             valSoc = 0.82f,
             composite = response.confidenceScore.coerceIn(0.1f, 1.0f),
             defenseTier = tier,
-            defenseNotes = "Zpracováno přes zabezpečenou bránu O.M.N.I.S.",
+            defenseNotes = "",
             confidenceScore = response.confidenceScore,
             reliabilityStatus = if (response.confidenceScore >= 0.75f) "HIGH" else "MEDIUM",
             activePersona = response.activePersona,
             systemEntropy = response.systemEntropy,
-            learnedNodeId = response.learnedNodeId
+            learnedNodeId = response.learnedNodeId,
+            failureKind = GatewayFailureKind.NONE
         )
     }
 
@@ -1011,18 +1211,18 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
 
         // 0. Striktní bezpečnostní stop: Pokud je detekována injekce, žádný průchod!
         if (injectionDetected) {
-            Log.w(TAG, "Vstup zablokován: Detekována interference/injekce v promptu. Čekám na nový validní vstup.")
+            Log.w(TAG, "Vstup zablokován: Detekována interference/injekce v promptu.")
             return@withContext SynthesisResult(
-                answer = "⛔ **VSTUP ZABLOKOVÁN BEZPEČNOSTNÍM PROTOKOLEM (ZERO-TRUST)**\n\n" +
-                        "V zadaném promptu byly zachyceny nepovolené řídicí vektory či pokus o prompt injection (${sanitization.detectedVectors.joinToString()}).\n\n" +
-                        "Automatický průchod je v souladu s bezpečnostní politikou O.M.N.I.S. zakázán. Zadejte prosím nový, korektní vstup, který bude po validaci akceptován.",
-                cognitiveProcess = "Zero-Trust Defense: Vstup odmítnut z důvodu detekce injection vektorů (${sanitization.detectedVectors.size} incidentů). Systém čeká na nový akceptovaný vstup.",
-                followUpQuestions = listOf("Přeformulovat dotaz bez řídicích klíčových slov?", "Zkontrolovat bezpečnostní pravidla Zero-Trust?"),
+                answer = "Tento požadavek nebylo možné z bezpečnostních důvodů zpracovat. Zkuste dotaz prosím přeformulovat.",
+                cognitiveProcess = "Zero-Trust Defense: Vstup odmítnut (${sanitization.detectedVectors.size} incidentů).",
+                followUpQuestions = emptyList(),
                 valSys = 0.95f, valEcon = 0.5f, valPsych = 0.4f, valEco = 0.5f,
                 valLaw = 1.0f, valSec = 0.10f, valPhys = 0.5f, valSoc = 0.4f,
                 composite = 0.20f,
                 defenseTier = "BLOCKED",
-                defenseNotes = "Zablokováno: Detekován pokus o prompt injection. Systém čeká na nový vstup."
+                defenseNotes = "Zablokováno: Detekován pokus o prompt injection.",
+                failureKind = GatewayFailureKind.BLOCKED,
+                technicalDetail = sanitization.detectedVectors.joinToString()
             )
         }
 
@@ -1033,16 +1233,16 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
             val acceptance = circuitBreaker.evaluateAndAcceptNewInput(cleanQuery, domain)
             if (acceptance is OmnisCircuitBreaker.InputAcceptanceResult.Blocked) {
                 return@withContext SynthesisResult(
-                    answer = "⚡ **SYSTÉMOVÝ JISTIČ JE VE STAVU OTEVŘEN (CIRCUIT BREAKER: OPEN)**\n\n" +
-                            "Automatický průchod není povolen. Vstup byl zablokován (${acceptance.reason}).\n\n" +
-                            "Systém čeká na nový, bezpečný vstup, který bude po verifikaci akceptován, nebo na manuální obnovu v sekci Stabilita.",
-                    cognitiveProcess = "CircuitBreaker Lockout: Automatický průchod zakázán. Důvod: ${acceptance.reason}. Čekám na akceptovaný vstup.",
-                    followUpQuestions = listOf("Zadat nový bezpečný dotaz?", "Provést audit stability a self-healing?"),
+                    answer = "Služba je momentálně dočasně nedostupná. Zkuste prosím dotaz odeslat znovu za chvíli.",
+                    cognitiveProcess = "CircuitBreaker Lockout: ${acceptance.reason}",
+                    followUpQuestions = emptyList(),
                     valSys = 0.90f, valEcon = 0.5f, valPsych = 0.5f, valEco = 0.5f,
                     valLaw = 0.90f, valSec = 0.30f, valPhys = 0.5f, valSoc = 0.5f,
                     composite = 0.35f,
                     defenseTier = "BLOCKED",
-                    defenseNotes = "Jistič OPEN: Automatický průchod zablokován. Čekání na nový akceptovaný vstup."
+                    defenseNotes = acceptance.reason,
+                    failureKind = GatewayFailureKind.SERVER_UNAVAILABLE,
+                    technicalDetail = acceptance.reason
                 )
             }
         }
@@ -1064,18 +1264,41 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                     response.confidenceScore >= OmnisConfidenceGate.THRESHOLD_WARNING -> "WARNING"
                     else -> "BLOCKED"
                 }
+                val followUps = if (userExperienceMode == UserExperienceMode.EXPERT) {
+                    response.executionPlan.map { it.actionDescription }
+                        .filter { it.isNotBlank() }
+                        .ifEmpty { listOf("Detailní rozbor", "Bezpečnostní ověření", "Související kroky") }
+                } else {
+                    emptyList()
+                }
+                val directAnswer = response.immediateResponse?.trim().orEmpty()
+                if (directAnswer.isBlank()) {
+                    return@withContext SynthesisResult(
+                        answer = "Služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu.",
+                        cognitiveProcess = "Empty immediateResponse from gateway (intent=${response.intent}).",
+                        followUpQuestions = emptyList(),
+                        valSys = 0.0f, valEcon = 0.0f, valPsych = 0.0f, valEco = 0.0f,
+                        valLaw = 0.0f, valSec = 0.0f, valPhys = 0.0f, valSoc = 0.0f,
+                        composite = 0.0f,
+                        defenseTier = "BLOCKED",
+                        defenseNotes = "Prázdná odpověď brány.",
+                        failureKind = GatewayFailureKind.SERVER_UNAVAILABLE,
+                        technicalDetail = "Empty immediateResponse"
+                    )
+                }
                 val res = SynthesisResult(
-                    answer = response.immediateResponse ?: "Plán exekuce vytvořen: ${response.executionPlan.size} kroků.",
+                    answer = directAnswer,
                     cognitiveProcess = "Intent: ${response.intent} (Confidence: ${response.confidenceScore}).",
-                    followUpQuestions = listOf("Spustit tento exekuční plán?", "Upravit parametry nástrojů?", "Zobrazit detailní kroky?"),
+                    followUpQuestions = followUps,
                     valSys = 0.9f, valEcon = 0.8f, valPsych = 0.8f, valEco = 0.9f,
                     valLaw = 1.0f, valSec = 0.95f, valPhys = 0.85f, valSoc = 0.85f,
                     composite = response.confidenceScore,
                     defenseTier = tier,
-                    defenseNotes = if (injectionDetected) "Aplikován sanitizační filtr injection vektorů." else "Hybrid Gateway response ověřena.",
+                    defenseNotes = "",
                     activePersona = response.activePersona,
                     systemEntropy = response.systemEntropy,
-                    learnedNodeId = response.learnedNodeId
+                    learnedNodeId = response.learnedNodeId,
+                    failureKind = GatewayFailureKind.NONE
                 )
                 
                 response.activePersona?.let { _activePersona.value = it }
@@ -1084,20 +1307,21 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                 return@withContext res
             } catch (e: Exception) {
                 return@withContext SynthesisResult(
-                    answer = "Kritické selhání při komunikaci s O.M.N.I.S. Gateway: ${e.localizedMessage}",
-                    cognitiveProcess = "Network Failure / Schema Mismatch",
-                    followUpQuestions = listOf("Restartovat gateway?", "Zkontrolovat logy backendu?"),
+                    answer = "Služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu.",
+                    cognitiveProcess = "Network Failure / Schema Mismatch: ${e.javaClass.simpleName}",
+                    followUpQuestions = emptyList(),
                     valSys = 0.0f, valEcon = 0.0f, valPsych = 0.0f, valEco = 0.0f,
                     valLaw = 0.0f, valSec = 0.0f, valPhys = 0.0f, valSoc = 0.0f,
                     composite = 0.0f,
                     defenseTier = "BLOCKED",
-                    defenseNotes = "Gateway selhala."
+                    defenseNotes = e.localizedMessage ?: "Gateway selhala.",
+                    failureKind = GatewayFailureKind.SERVER_UNAVAILABLE,
+                    technicalDetail = e.localizedMessage ?: e.javaClass.simpleName
                 )
             }
         }
 
         // 2. Plné zapojení AkgeInterceptor + 6-Gate Refusal Ladder před voláním LLM
-        var compressionRate = if (isEcoMode) 0.70f else 0.0f
         if (customApiService == null) {
             val ctx = appContext
             if (ctx != null) {
@@ -1107,108 +1331,132 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                     domain = domain,
                     userMode = userExperienceMode
                 )
-                compressionRate = interception.tokenCompressionRate
                 when (interception.executionMode) {
                     "CACHE_HIT" -> {
                         val cached = OmnisSemanticCache.findMatch(cleanQuery, domain, userExperienceMode)
                         if (cached != null) return@withContext cached
                     }
                     "OFFLINE_SIMULATION" -> {
+                        val snap = com.example.gateway.OmnisCircuitBreaker.telemetry.value
+                        val retrySec = snap.cooldownRemainingSeconds.takeIf { it > 0L }
+                        val kind = if (snap.lastHttpCode == 429) GatewayFailureKind.RATE_LIMIT else GatewayFailureKind.SERVER_UNAVAILABLE
                         return@withContext SynthesisResult(
-                            answer = interception.cachedAnswer ?: "[POHOTOVOSTNÍ REŽIM] Backendová AI proxy je pozastavena; čeká na obnovu spojení.",
-                            cognitiveProcess = "AkgeInterceptor -> CircuitBreaker OPEN -> Pohotovostní režim bez falešné lokální AI",
-                            followUpQuestions = listOf("Obnovit serverové spojení?", "Zkontrolovat stav Server Vaultu?"),
+                            answer = interception.cachedAnswer ?: "Služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu.",
+                            cognitiveProcess = "AkgeInterceptor -> CircuitBreaker OPEN",
+                            followUpQuestions = emptyList(),
                             valSys = 0.0f, valEcon = 0.0f, valPsych = 0.0f, valEco = 0.0f,
                             valLaw = 0.0f, valSec = 0.0f, valPhys = 0.0f, valSoc = 0.0f,
                             composite = 0.0f,
                             defenseTier = "BLOCKED",
-                            defenseNotes = interception.diagnosticNote
+                            defenseNotes = interception.diagnosticNote,
+                            failureKind = kind,
+                            retryAfterSeconds = retrySec,
+                            technicalDetail = interception.diagnosticNote
                         )
                     }
                     "REFUSED" -> if (!executiveOverride) {
                         val gate = interception.refusalVerdict?.refusingGate
+                        val blockMsg = if (userExperienceMode == UserExperienceMode.EXPERT) {
+                            "Požadavek nebyl z bezpečnostních důvodů zpracován (${gate?.gateId?.code ?: "G1-G6"}): ${interception.diagnosticNote}"
+                        } else {
+                            "Tento požadavek nebylo možné z bezpečnostních důvodů zpracovat. Zkuste dotaz prosím přeformulovat."
+                        }
                         return@withContext SynthesisResult(
-                            answer = "⛔ **EXPLICIT GROUNDED REFUSAL (Brána ${gate?.gateId?.code ?: "G1-G6"})**\n\n" +
-                                "${interception.diagnosticNote}\n\n" +
-                                "**Norma:** ${gate?.regulatoryNorm ?: "EU AI Act / NIS2"}\n" +
-                                "**Citace:** ${gate?.quotableCitation ?: "Ochrana integrity AKGE-8D."}\n" +
-                                "**Doporučení:** ${gate?.remediationHint ?: "Upřesněte zadání v souladu s normami."}",
+                            answer = blockMsg,
                             cognitiveProcess = "AkgeInterceptor 6-Gate Ladder zastavil požadavek na bráně ${gate?.gateId?.code}.",
-                            followUpQuestions = listOf("Přeformulovat dle NIS2?", "Spustit Executive Override (Admin)?"),
+                            followUpQuestions = emptyList(),
                             valSys = 0.65f, valEcon = 0.50f, valPsych = 0.50f, valEco = 0.50f,
                             valLaw = 0.15f, valSec = 0.15f, valPhys = 0.50f, valSoc = 0.50f,
                             composite = 0.25f,
                             defenseTier = "BLOCKED",
-                            defenseNotes = "EXPLICIT GROUNDED REFUSAL (${gate?.gateId?.code}): ${interception.diagnosticNote}"
+                            defenseNotes = "Refused (${gate?.gateId?.code}): ${interception.diagnosticNote}",
+                            failureKind = GatewayFailureKind.BLOCKED,
+                            technicalDetail = "${gate?.gateId?.code ?: "GATE"}: ${interception.diagnosticNote}"
                         )
                     }
                 }
             } else if (com.example.gateway.OmnisCircuitBreaker.getCurrentState() == com.example.gateway.CircuitState.OPEN) {
+                val snap = com.example.gateway.OmnisCircuitBreaker.telemetry.value
+                val retrySec = snap.cooldownRemainingSeconds.takeIf { it > 0L }
+                val kind = if (snap.lastHttpCode == 429) GatewayFailureKind.RATE_LIMIT else GatewayFailureKind.SERVER_UNAVAILABLE
                 return@withContext SynthesisResult(
-                    answer = "[POHOTOVOSTNÍ REŽIM] Circuit Breaker je OPEN. Dotaz '$cleanQuery' čeká na obnovení online Server Vault proxy.",
-                    cognitiveProcess = "CircuitBreaker OPEN -> [POHOTOVOSTNÍ REŽIM]",
-                    followUpQuestions = listOf("Obnovit serverové spojení?", "Zobrazit stav jističe?"),
+                    answer = if (retrySec != null) {
+                        "Služba je dočasně vytížená. Další pokus bude možný za $retrySec s."
+                    } else {
+                        "Služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu."
+                    },
+                    cognitiveProcess = "CircuitBreaker OPEN",
+                    followUpQuestions = emptyList(),
                     valSys = 0.0f, valEcon = 0.0f, valPsych = 0.0f, valEco = 0.0f,
                     valLaw = 0.0f, valSec = 0.0f, valPhys = 0.0f, valSoc = 0.0f,
                     composite = 0.0f,
                     defenseTier = "BLOCKED",
-                    defenseNotes = "Pohotovostní odezva v režimu Circuit Breaker OPEN (čeká na obnovu serverové proxy)."
+                    defenseNotes = snap.lastErrorReason ?: "Circuit Breaker OPEN",
+                    failureKind = kind,
+                    retryAfterSeconds = retrySec,
+                    technicalDetail = snap.lastErrorReason
                 )
             }
         }
 
-        // Příprava vstupu: Adaptivní alokace tokenů dle komprese f(sigma) z AkgeInterceptor
-        val effectiveQuery = if (isEcoMode || compressionRate >= 0.5f) {
-            "[OMNIS 8D FULL-DETAIL ECO BATCH | token_compression=${(compressionRate * 100).toInt()}%]\n" +
-            "Zpracuj uživatelský dotaz: \"$cleanQuery\"\n" +
-            "Poskytni kompletní 8D transdisciplinární analýzu (SYS, ECON, PSYCH, ECO, LAW, SEC, PHYS, SOC) s bohatými mezioborovými souvislostmi v jediném koherentním toku."
-        } else {
-            cleanQuery
-        }
+        // PROČ: Nikdy neobalujeme běžný dotaz do [OMNIS 8D FULL-DETAIL ECO BATCH];
+        // požadovaný tón a profil řídí parametr experience_mode na backendu.
+        val effectiveQuery = cleanQuery
 
         // 3. Vyzkoušet online AI syntézu výhradně přes Sovereign Backend Proxy
         var geminiResult = callGeminiApi(effectiveQuery, domain, injectionDetected, memoryFragments, threadHistory, userExperienceMode, executiveOverride)
 
-        // Self-Refine Reflection Loop: Pouze v plném režimu a pokud jistič není otevřený
-        if (!isEcoMode &&
+        // Self-Refine Reflection Loop: Pouze v EXPERT režimu bez Eco režimu při úspěšném výsledku
+        if (userExperienceMode == UserExperienceMode.EXPERT &&
+            !isEcoMode &&
             geminiResult != null &&
+            geminiResult.failureKind == GatewayFailureKind.NONE &&
             com.example.gateway.OmnisCircuitBreaker.getCurrentState() != com.example.gateway.CircuitState.OPEN &&
             (geminiResult.composite < 0.70f || (geminiResult.opponentCritique != null && geminiResult.defenseTier != "APPROVED"))
         ) {
             Log.w(TAG, "Self-Refine Reflection Loop spuštěna (Skóre: ${geminiResult.composite}, Obrana: ${geminiResult.defenseTier})")
-            val reflectionPrompt = "INTERNÍ KOGNITIVNÍ KOREKCE (SELF-REFINE):\n" +
-                "Výtka oponenta: '${geminiResult.opponentCritique ?: "Nedostatečná specifičnost a nízké 8D skóre"}'\n" +
-                "Původní dotaz operátora: '$cleanQuery'\n" +
-                "ÚKOL: Přeformuluj a zpevni odpověď ve striktní 4-blokové struktuře (1. Executive Summary & Kontext, 2. Řešení & Architektonický návrh, 3. 8D Systémový dopad & Rizika, 4. Akční doporučení & Následné kroky). " +
-                "Zajisti vysokou věcnou hodnotu, odstraň rizika a doplň konkrétní parametry."
+            val reflectionPrompt = "Zpřesni a doplň faktické detaily pro dotaz: '$cleanQuery'\nVýtka kontroly: ${geminiResult.opponentCritique ?: "Vyšší konkrétnost"}"
 
             val refinedResult = callGeminiApi(reflectionPrompt, domain, injectionDetected, memoryFragments, threadHistory, userExperienceMode, executiveOverride)
-            if (refinedResult != null && refinedResult.composite >= geminiResult.composite) {
+            if (refinedResult != null &&
+                refinedResult.failureKind == GatewayFailureKind.NONE &&
+                refinedResult.composite >= geminiResult.composite
+            ) {
                 geminiResult = refinedResult.copy(
-                    cognitiveProcess = "Self-Refine Reflection: Úspěšně sanována rizika. " + refinedResult.cognitiveProcess
+                    cognitiveProcess = "Self-Refine Reflection: Úspěšně zpřesněno. " + refinedResult.cognitiveProcess
                 )
             }
         }
 
         if (geminiResult != null) {
-            OmnisSemanticCache.put(cleanQuery, domain, userExperienceMode, geminiResult)
+            if (geminiResult.failureKind == GatewayFailureKind.NONE) {
+                OmnisSemanticCache.put(cleanQuery, domain, userExperienceMode, geminiResult)
+            }
             return@withContext geminiResult
         }
 
-        // 2. Pohotovostní režim jističe bez falešné lokální AI emulace
+        // Čistá strukturovaná nedostupnost bez falešné lokální AI simulace a bez [POHOTOVOSTNÍ REŽIM]
         val reason = lastBackendProxyReason ?: _lastOnlineError.value
-            ?: "Sovereign Backend Proxy je momentálně nedostupný (jistič v pohotovostním režimu)."
-        Log.w(TAG, "Online backend proxy unavailable, entering Circuit Breaker standby: $reason")
+            ?: "Sovereign Backend Proxy je momentálně nedostupný."
+        val effectiveKind = if (lastFailureKind != GatewayFailureKind.NONE) {
+            lastFailureKind
+        } else {
+            GatewayFailureKind.SERVER_UNAVAILABLE
+        }
+        Log.w(TAG, "Online backend proxy unavailable: $reason")
         return@withContext SynthesisResult(
-            answer = "[POHOTOVOSTNÍ REŽIM] Server Vault AI proxy není momentálně dostupná ($reason). " +
-                "Dotaz byl bezpečně zaznamenán a čeká na obnovení spojení.",
-            cognitiveProcess = "CircuitBreaker Standby -> Žádná lokální AI simulace.",
-            followUpQuestions = listOf("Obnovit spojení se serverem?", "Zkontrolovat stav /readyz v telemetrii?"),
+            answer = lastFailureUserMessage ?: "Služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu.",
+            cognitiveProcess = "Backend proxy unavailable ($effectiveKind)",
+            followUpQuestions = emptyList(),
             valSys = 0.0f, valEcon = 0.0f, valPsych = 0.0f, valEco = 0.0f,
             valLaw = 0.0f, valSec = 0.0f, valPhys = 0.0f, valSoc = 0.0f,
             composite = 0.0f,
             defenseTier = "BLOCKED",
-            defenseNotes = reason
+            defenseNotes = reason,
+            failureKind = effectiveKind,
+            retryAfterSeconds = lastFailureRetryAfterSec,
+            requestId = lastFailureRequestId,
+            technicalDetail = reason
         )
     }
 
@@ -1315,10 +1563,13 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                     val reason = extractProxyErrorReason(response.code, bodyString, telemetry)
                     _lastOnlineError.value = reason
                     if (response.code == 429 || response.code >= 500) {
-                        com.example.gateway.OmnisCircuitBreaker.reportFailure(telemetry, reason)
+                        com.example.gateway.OmnisCircuitBreaker.reportEndpointFailure(
+                            "vision_ocr", response.code, reason, telemetry.retryAfterSeconds
+                        )
                     }
                     return@use null
                 }
+                com.example.gateway.OmnisCircuitBreaker.reportEndpointSuccess("vision_ocr")
                 com.example.gateway.OmnisCircuitBreaker.updateQuotaFromTelemetry(telemetry)
                 val root = JSONObject(bodyString)
                 val extracted = root.optString("text", "").trim()
@@ -1351,7 +1602,9 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
             val payload = JSONObject().apply {
                 put("data_base64", base64Data)
                 put("mime_type", mimeType)
-                put("model", execModel)
+                if (execModel.isNotBlank() && execModel.length >= 2) {
+                    put("model", execModel)
+                }
                 adminSlot?.let { put("key_slot", it) }
             }
             val request = Request.Builder()
@@ -1368,10 +1621,13 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                     val reason = extractProxyErrorReason(response.code, bodyString, telemetry)
                     _lastOnlineError.value = reason
                     if (response.code == 429 || response.code >= 500) {
-                        com.example.gateway.OmnisCircuitBreaker.reportFailure(telemetry, reason)
+                        com.example.gateway.OmnisCircuitBreaker.reportEndpointFailure(
+                            "document_extract", response.code, reason, telemetry.retryAfterSeconds
+                        )
                     }
                     return@use null
                 }
+                com.example.gateway.OmnisCircuitBreaker.reportEndpointSuccess("document_extract")
                 com.example.gateway.OmnisCircuitBreaker.updateQuotaFromTelemetry(telemetry)
                 val root = JSONObject(bodyString)
                 val extracted = root.optString("text", "").trim()
@@ -1395,7 +1651,7 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
         }
         val token = com.example.auth.OmnisAuthService.currentSession.value?.token?.takeIf { it.isNotBlank() }
             ?: return@withContext ComparisonResult(
-                comparisonText = "[POHOTOVOSTNÍ REŽIM] Pro srovnávací syntézu je vyžadováno aktivní přihlášení k OMNIS backendu.",
+                comparisonText = "Pro porovnání záznamů je potřeba se nejprve přihlásit.",
                 harmonizedStrategy = "Vyžadována autentizovaná relace Server Vault proxy."
             )
 
@@ -1415,7 +1671,9 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
             val adminSlot = com.example.config.DynamicRuntimeConfigManager.getEffectiveAdminKeySlot()
             val payload = JSONObject().apply {
                 put("records", recordsArray)
-                put("model", execModel)
+                if (execModel.isNotBlank() && execModel.length >= 2) {
+                    put("model", execModel)
+                }
                 adminSlot?.let { put("key_slot", it) }
             }
             val request = Request.Builder()
@@ -1427,11 +1685,15 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
 
             okHttpClient.newCall(request).execute().use { response ->
                 val bodyStr = response.body?.string().orEmpty()
-                if (!response.isSuccessful || bodyStr.isBlank()) return@use null
+                if (!response.isSuccessful || bodyStr.isBlank()) {
+                    com.example.gateway.OmnisCircuitBreaker.reportEndpointFailure("compare", response.code, "HTTP ${response.code}")
+                    return@use null
+                }
                 val root = JSONObject(bodyStr)
                 val synthesisText = root.optString("synthesis", "").trim()
                 val modelUsed = root.optString("model_used", "server-vault")
                 if (synthesisText.isBlank()) return@use null
+                com.example.gateway.OmnisCircuitBreaker.reportEndpointSuccess("compare")
                 if (_activeModel.value != modelUsed && modelUsed.isNotBlank()) {
                     _activeModel.value = modelUsed
                 }
@@ -1440,14 +1702,14 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                     harmonizedStrategy = "Sovereign Backend 8D Harmonie ($modelUsed): Závěry sjednoceny napříč ${records.size} záznamy."
                 )
             } ?: ComparisonResult(
-                comparisonText = "[POHOTOVOSTNÍ REŽIM] Serverová srovnávací proxy nevrátila výstup.",
-                harmonizedStrategy = "Čeká se na obnovení Server Vault inference."
+                comparisonText = "Porovnání se nepodařilo dokončit, zkuste to prosím za chvíli znovu.",
+                harmonizedStrategy = "Srovnávací služba je dočasně nedostupná."
             )
         } catch (e: Exception) {
             Log.e(TAG, "Backend comparison synthesis failed: ${e.message}", e)
             ComparisonResult(
-                comparisonText = "[POHOTOVOSTNÍ REŽIM] Srovnávací AI proxy je nedostupná: ${e.localizedMessage ?: "Chyba sítě"}",
-                harmonizedStrategy = "Žádná lokální AI simulace — opakujte po obnově spojení."
+                comparisonText = "Srovnávací služba je momentálně nedostupná. Zkuste to prosím za chvíli znovu.",
+                harmonizedStrategy = e.localizedMessage ?: "Síťová chyba"
             )
         }
     }
@@ -1466,7 +1728,9 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
         val payload = JSONObject().apply {
             put("records", lines)
             put("thread_title", records.lastOrNull()?.threadTitle ?: "Vlákno")
-            put("model", execModel)
+            if (execModel.isNotBlank() && execModel.length >= 2) {
+                put("model", execModel)
+            }
             adminSlot?.let { put("key_slot", it) }
         }
         var hitRateLimit429 = false
@@ -1483,10 +1747,12 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                     hitRateLimit429 = true
                     val reason = extractProxyErrorReason(429, body, telemetry)
                     _lastOnlineError.value = reason
-                    com.example.gateway.OmnisCircuitBreaker.reportFailure(telemetry, reason)
+                    com.example.gateway.OmnisCircuitBreaker.reportEndpointFailure("summarize", 429, reason, telemetry.retryAfterSeconds)
+                    com.example.gateway.OmnisCircuitBreaker.updateQuotaFromTelemetry(telemetry)
                     return@use null
                 }
                 if (!resp.isSuccessful) return@use null
+                com.example.gateway.OmnisCircuitBreaker.reportEndpointSuccess("summarize")
                 com.example.gateway.OmnisCircuitBreaker.updateQuotaFromTelemetry(telemetry)
                 JSONObject(body).optString("summary", "").takeIf { it.isNotBlank() }
             }

@@ -6,5 +6,17 @@
     <string name="exec_telemetry_title">O.M.N.I.S. Exec</string>
     <string name="exec_telemetry_run_cd">Spustit SSE exekuci</string>
     <string name="exec_telemetry_expand_cd">Rozbalit nebo sbalit telemetrii exekuce</string>
+    <string name="chat_assistant_label">Asistent OMNIS</string>
+    <string name="chat_user_label">Vy</string>
+    <string name="chat_retry_button">Zkusit znovu</string>
+    <string name="chat_reauth_button">Přihlásit se znovu</string>
+    <string name="chat_dismiss_cd">Zavřít upozornění</string>
+    <string name="chat_error_offline">Nepodařilo se spojit se serverem. Zkontrolujte prosím připojení k internetu.</string>
+    <string name="chat_error_timeout">Odpověď trvala příliš dlouho. Zkuste dotaz odeslat znovu.</string>
+    <string name="chat_error_rate_limit_seconds">Služba je dočasně vytížená. Další pokus bude možný za %1$d s.</string>
+    <string name="chat_error_rate_limit">Služba je dočasně vytížená. Zkuste to prosím za chvíli znovu.</string>
+    <string name="chat_error_auth">Platnost vašeho přihlášení vypršela. Přihlaste se prosím znovu; váš dotaz zůstal uložený.</string>
+    <string name="chat_error_unavailable">Služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu.</string>
+    <string name="chat_error_blocked">Tento požadavek nebylo možné z bezpečnostních důvodů zpracovat.</string>
 </resources>
 

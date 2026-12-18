@@ -86,12 +86,14 @@ object AkgeInterceptor {
             )
         }
 
-        // 4. Vyhodnocení 6-Gate Refusal Ladderu
+        // 4. Vyhodnocení 6-Gate Refusal Ladderu (tvrdé bezpečnostní brány zůstávají aktivní;
+        // tenzorová G5/G6 omezení a hustota tokenů nesmí blokovat běžný ani odborný chat)
         val verdict = RefusalLadderEngine.evaluatePrompt(
             rawPrompt = prompt,
             currentSigma = sigma,
             currentEntropy = entropy,
-            forceEntropySpike = false
+            forceEntropySpike = false,
+            strictTensorGates = false
         )
 
         if (!verdict.isApproved) {

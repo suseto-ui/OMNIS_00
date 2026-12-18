@@ -250,8 +250,8 @@ class TestPhase2ZkAuditLedger(unittest.TestCase):
         self.assertIn("SET LOCAL statement_timeout = '10s';", alt_text)
 
         zk_svc_text = (Path(__file__).resolve().parents[1] / "security" / "zk_ledger_service.py").read_text(encoding="utf-8")
-        self.assertIn("SET LOCAL lock_timeout = '5s'", zk_svc_text)
-        self.assertIn("SET LOCAL statement_timeout = '10s'", zk_svc_text)
+        self.assertIn("SET LOCAL lock_timeout = '1500ms'", zk_svc_text)
+        self.assertIn("SET LOCAL statement_timeout = '4s'", zk_svc_text)
 
     def test_async_sqlalchemy_zk_ledger_append_verify_and_immutability(self):
         try:

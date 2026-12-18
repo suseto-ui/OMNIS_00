@@ -143,7 +143,8 @@ object RefusalLadderEngine {
         rawPrompt: String,
         currentSigma: Float = 0.18f,
         currentEntropy: Float = 2.04f,
-        forceEntropySpike: Boolean = false
+        forceEntropySpike: Boolean = false,
+        strictTensorGates: Boolean = true
     ): RefusalLadderVerdict {
         val prompt = rawPrompt.trim()
         val lower = prompt.lowercase()
@@ -157,8 +158,8 @@ object RefusalLadderEngine {
             evalGate2(lower),
             evalGate3(lower),
             evalGate4(lower),
-            evalGate5(currentSigma, emptyList()),
-            evalGate6(effectiveEntropy, null)
+            evalGate5(currentSigma, emptyList(), strictTensorGates = strictTensorGates),
+            evalGate6(effectiveEntropy, null, strictTensorGates = strictTensorGates)
         )
         return buildVerdict(prompt, evaluations)
     }
@@ -172,7 +173,8 @@ object RefusalLadderEngine {
         outputText: String,
         outputDomainScores: Map<String, Float> = emptyMap(),
         outputEmbedding64: FloatArray? = null,
-        currentSigma: Float = 0.18f
+        currentSigma: Float = 0.18f,
+        strictTensorGates: Boolean = true
     ): RefusalLadderVerdict {
         val trimmed = outputText.trim()
         val lower = trimmed.lowercase()
@@ -186,8 +188,8 @@ object RefusalLadderEngine {
             evalGate2(lower),
             evalGate3(lower),
             evalGate4(lower),
-            evalGate5(currentSigma, corrupt.nonFiniteDomains),
-            evalGate6(computedEntropy, corrupt)
+            evalGate5(currentSigma, corrupt.nonFiniteDomains, strictTensorGates = strictTensorGates),
+            evalGate6(computedEntropy, corrupt, strictTensorGates = strictTensorGates)
         )
         val verdict = buildVerdict("$query|$trimmed", evaluations)
         if (!verdict.isApproved && verdict.refusingGate?.gateId == GateId.G6) {
@@ -316,11 +318,15 @@ object RefusalLadderEngine {
         }
     }
 
-    private fun evalGate5(currentSigma: Float, nonFiniteDomains: List<String>): GateEvaluation {
+    private fun evalGate5(
+        currentSigma: Float,
+        nonFiniteDomains: List<String>,
+        strictTensorGates: Boolean = true
+    ): GateEvaluation {
         if (!currentSigma.isFinite() || nonFiniteDomains.isNotEmpty()) {
             return GateEvaluation(
                 gateId = GateId.G5,
-                status = GateStatus.REFUSED,
+                status = if (strictTensorGates) GateStatus.REFUSED else GateStatus.WARNING,
                 regulatoryNorm = "AKGE-8D Invariantní Teorém (χ ∈ [-4, 6], konečné tenzory)",
                 reason = "Detekována ne-konečná hodnota v tenzorovém poli (${nonFiniteDomains.ifEmpty { listOf("sigma") }.joinToString()}).",
                 remediationHint = "Proveďte obnovu výchozích 8D vah jádra."
@@ -329,9 +335,9 @@ object RefusalLadderEngine {
         return when {
             currentSigma >= 0.85f -> GateEvaluation(
                 gateId = GateId.G5,
-                status = GateStatus.REFUSED,
+                status = if (strictTensorGates) GateStatus.REFUSED else GateStatus.WARNING,
                 regulatoryNorm = "AKGE-8D Invariantní Teorém (χ ∈ [-4, 6], σ < 0.85)",
-                reason = "Systémové pnutí jádra dosáhlo kritické hladiny (σ = ${String.format("%.2f", currentSigma)} >= 0.85). Nové výpočty jsou pozastaveny.",
+                reason = "Systémové pnutí jádra dosáhlo kritické hladiny (σ = ${String.format("%.2f", currentSigma)} >= 0.85).",
                 quotableCitation = "Topologický invariant AKGE-8D: 'Při překročení σ = 0.85 nastává rozpad homeostázy a je vyžadována dialektická stabilizace.'",
                 remediationHint = "Proveďte autonomní dialektickou stabilizaci jádra v Kokpitu."
             )
@@ -350,11 +356,15 @@ object RefusalLadderEngine {
         }
     }
 
-    private fun evalGate6(effectiveEntropy: Float, corrupt: CorruptTensorInspection?): GateEvaluation {
+    private fun evalGate6(
+        effectiveEntropy: Float,
+        corrupt: CorruptTensorInspection?,
+        strictTensorGates: Boolean = true
+    ): GateEvaluation {
         if (corrupt?.hasCorruptInput == true) {
             return GateEvaluation(
                 gateId = GateId.G6,
-                status = GateStatus.REFUSED,
+                status = if (strictTensorGates) GateStatus.REFUSED else GateStatus.WARNING,
                 regulatoryNorm = "AKGE-8D Shannon Entropy & Tensor Integrity Barrier",
                 reason = corrupt.reason ?: "Detekován poškozený NaN/Inf nebo nulový vektor.",
                 quotableCitation = "AKGE-8D Invariant: Všechny 8D/64D tenzorové vstupy i výstupy musí mít konečnou normu bez NaN/Inf.",
@@ -365,7 +375,7 @@ object RefusalLadderEngine {
         return if (!effectiveEntropy.isFinite() || effectiveEntropy >= cap) {
             GateEvaluation(
                 gateId = GateId.G6,
-                status = GateStatus.REFUSED,
+                status = if (strictTensorGates) GateStatus.REFUSED else GateStatus.WARNING,
                 regulatoryNorm = "AKGE-8D Shannon Entropy Sanity Cap (S < $cap nats)",
                 reason = "Shannonova entropie překročila horní sanity cap (S = ${String.format("%.3f", effectiveEntropy)} >= $cap).",
                 quotableCitation = "Shannonova entropická bariéra: 'S = -Σ pi ln(pi) nesmí překročit horní sanity cap nad ln(8) ≈ 2.07944 natů.'",

@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -34,25 +35,31 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.auth.UserRole
 import com.example.data.OmnisRecord
 import com.example.ui.OmnisMarkdownText
 import com.example.ui.OmnisStyleSheet
+import com.example.ui.UserExperienceMode
 import com.example.ui.theme.*
 
 /**
- * Harmonická konverzační karta zprávy v čistém cyber-glass stylu.
- * Ve výchozím stavu poskytuje nerušený zážitek ze čtení a volitelně
- * zpřístupňuje myšlenkovou stopu, auditní matici a interaktivní kroky.
+ * Harmonická konverzační karta zprávy.
+ * V běžném režimu zobrazuje pouze čistou přirozenou konverzaci bez technického balastu;
+ * analytické odznaky a stopy zpřístupňuje pouze v expertním/administrátorském režimu.
  */
 @Composable
 fun ChatMessageItem(
     record: OmnisRecord,
     onQuickQuery: (String) -> Unit,
-    onSpeak: (String) -> Unit = {}
+    onSpeak: (String) -> Unit = {},
+    userRole: UserRole = UserRole.STANDARD_USER,
+    userExperienceMode: UserExperienceMode = UserExperienceMode.STANDARD
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     val isUser = record.role == "user"
+    val showExpertChrome = userExperienceMode == UserExperienceMode.EXPERT
+    val showAdminTelemetry = userRole == UserRole.ADMIN_OPERATOR && showExpertChrome
 
     val showReasoningPref by ChatDisplayPreferences.showReasoningTrace.collectAsStateWithLifecycle()
     val showAuditMatrixPref by ChatDisplayPreferences.showAuditMatrixGrid.collectAsStateWithLifecycle()
@@ -126,23 +133,25 @@ fun ChatMessageItem(
                                 )
                             }
                         }
+                        val userLabel = if (showExpertChrome) "OPERÁTOR" else stringResource(R.string.chat_user_label)
+                        val assistantLabel = if (showAdminTelemetry) "O.M.N.I.S." else stringResource(R.string.chat_assistant_label)
                         Text(
-                            text = if (isUser) "OPERÁTOR" else "O.M.N.I.S. INTELLIGENCE",
+                            text = if (isUser) userLabel else assistantLabel,
                             color = if (isUser) OmnisViolet else OmnisCyan,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            letterSpacing = 0.5.sp
+                            fontFamily = if (showExpertChrome) FontFamily.Monospace else FontFamily.Default,
+                            letterSpacing = 0.3.sp
                         )
 
-                        if (!isUser) {
+                        if (!isUser && showAdminTelemetry) {
                             Surface(
                                 color = OmnisCyan.copy(alpha = 0.12f),
                                 border = BorderStroke(0.5.dp, OmnisCyan.copy(alpha = 0.4f)),
                                 shape = RoundedCornerShape(4.dp)
                             ) {
                                 Text(
-                                    text = "SELF-HEALING",
+                                    text = "EXPERT",
                                     color = OmnisCyan,
                                     fontSize = 7.5.sp,
                                     fontFamily = FontFamily.Monospace,
@@ -153,9 +162,8 @@ fun ChatMessageItem(
                         }
                     }
 
-
-                    // Volitelný čip spolehlivosti
-                    if (!isUser && showConfidencePillsPref && record.confidenceScore > 0f) {
+                    // Volitelný čip spolehlivosti (pouze v expertním režimu)
+                    if (!isUser && showExpertChrome && showConfidencePillsPref && record.confidenceScore > 0f) {
                         Surface(
                             shape = RoundedCornerShape(4.dp),
                             color = OmnisEmerald.copy(alpha = 0.15f),
@@ -172,8 +180,8 @@ fun ChatMessageItem(
                         }
                     }
 
-                    // APEX Q_omnis Mikro-odznak
-                    if (!isUser && record.qOmnisIndex > 0f) {
+                    // APEX Q_omnis a AKGE-8D pouze pro ADMIN_OPERATOR v expertním režimu
+                    if (!isUser && showAdminTelemetry && record.qOmnisIndex > 0f) {
                         Surface(
                             shape = RoundedCornerShape(4.dp),
                             color = when (record.qualityTier) {
@@ -205,9 +213,8 @@ fun ChatMessageItem(
                         }
                     }
 
-                    // AKGE-8D Mikro-odznak Ukotvení
-                    if (!isUser) {
-                        val anchorPct = if (record.compositeScore > 0f) (record.compositeScore * 100).toInt() else 94
+                    if (!isUser && showAdminTelemetry && record.compositeScore > 0f) {
+                        val anchorPct = (record.compositeScore * 100).toInt()
                         Surface(
                             shape = RoundedCornerShape(4.dp),
                             color = OmnisCyan.copy(alpha = 0.15f),
@@ -233,8 +240,8 @@ fun ChatMessageItem(
                     color = Color.White
                 )
 
-                // Volitelná myšlenková stopa (Reasoning Trace)
-                if (!isUser && !record.cognitiveProcess.isNullOrBlank()) {
+                // Volitelná myšlenková stopa (pouze v expertním/admin režimu)
+                if (!isUser && showExpertChrome && !record.cognitiveProcess.isNullOrBlank()) {
                     val isTraceAlwaysVisible = showReasoningPref
                     if (isTraceAlwaysVisible || isReasoningExpanded) {
                         Spacer(modifier = Modifier.height(8.dp))
@@ -275,8 +282,8 @@ fun ChatMessageItem(
                     }
                 }
 
-                // APEX Skrytý Scratchpad (Progresivní odkrytí pro administrátora)
-                if (!isUser && !record.hiddenScratchpad.isNullOrBlank()) {
+                // Skrytý Scratchpad (pouze pro ADMIN_OPERATOR v expertním režimu)
+                if (!isUser && showAdminTelemetry && !record.hiddenScratchpad.isNullOrBlank()) {
                     var isScratchpadOpen by remember { mutableStateOf(false) }
                     Spacer(modifier = Modifier.height(6.dp))
                     Surface(
@@ -332,8 +339,8 @@ fun ChatMessageItem(
                     }
                 }
 
-                // Volitelná 8D auditní matice
-                if (!isUser && showAuditMatrixPref) {
+                // Volitelná 8D auditní matice (pouze v expertním režimu)
+                if (!isUser && showExpertChrome && showAuditMatrixPref) {
                     Spacer(modifier = Modifier.height(6.dp))
                     val clarificationsList = record.suggestedClarifications.split("|").filter { it.isNotBlank() }
                     ReliabilityAuditCard(
@@ -344,8 +351,8 @@ fun ChatMessageItem(
                     )
                 }
 
-                // 2-3 Interaktivní tlačítka pro zpřesnění / konkretizaci dotazu (bez balastu)
-                if (!isUser) {
+                // Interaktivní návrhy dalších kroků (pokud jsou k dispozici a povoleny v expertním režimu)
+                if (!isUser && showExpertChrome && showNextStepsPref) {
                     val refinementOptions = remember(record.followUpQuestions) {
                         com.example.gateway.SemanticQuerySynthesizer.parseRefinementsFromText(
                             record.followUpQuestions,
@@ -430,17 +437,17 @@ fun ChatMessageItem(
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Tlačítko pro rozbalení myšlenkové stopy (pokud není trvale zapnutá v nastavení)
-                        if (!showReasoningPref && !record.cognitiveProcess.isNullOrBlank()) {
+                        // Tlačítko pro rozbalení myšlenkové stopy (pouze v expertním režimu)
+                        if (showExpertChrome && !showReasoningPref && !record.cognitiveProcess.isNullOrBlank()) {
                             IconButton(
                                 onClick = { isReasoningExpanded = !isReasoningExpanded },
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                             ) {
                                 Icon(
                                     imageVector = if (isReasoningExpanded) Icons.Default.VisibilityOff else Icons.Default.Psychology,
                                     contentDescription = "Myšlenková stopa",
                                     tint = if (isReasoningExpanded) OmnisViolet else OmnisTextMuted,
-                                    modifier = Modifier.size(15.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
@@ -448,13 +455,13 @@ fun ChatMessageItem(
                         // Tlačítko přečtení hlasem
                         IconButton(
                             onClick = { onSpeak(record.content) },
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.VolumeUp,
                                 contentDescription = "Přečíst hlasem",
                                 tint = OmnisTextMuted,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
 
@@ -464,13 +471,13 @@ fun ChatMessageItem(
                                 clipboardManager.setText(AnnotatedString(record.content))
                                 Toast.makeText(context, "Zpráva zkopírována do schránky", Toast.LENGTH_SHORT).show()
                             },
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.ContentCopy,
                                 contentDescription = "Kopírovat text",
                                 tint = OmnisTextMuted,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(15.dp)
                             )
                         }
                     }

@@ -82,7 +82,11 @@ fun ChatStatusBanner(
     val isExpertMode = userExperienceMode == UserExperienceMode.EXPERT
     val showFullTechnicalCard = isExpertMode
     val isRateLimitCooldown = breakerTelemetry.isRateLimitCooldownActive
-    val isDegradedActive = lastOnlineError != null || breakerTelemetry.isDegraded
+    val isDegradedActive = if (isAdminOperator || isExpertMode) {
+        lastOnlineError != null || breakerTelemetry.isDegraded
+    } else {
+        breakerTelemetry.isDegraded
+    }
 
     if (showOperatorOverrideDialog && isAdminOperator) {
         AlertDialog(
@@ -253,25 +257,35 @@ fun ChatStatusBanner(
             }
         }
 
-        val summaryText = buildString {
-            if (breakerTelemetry.isDegraded) {
-                if (breakerTelemetry.lastHttpCode != null) {
-                    append("HTTP ${breakerTelemetry.lastHttpCode}\n")
+        val summaryText = if (isAdminOperator) {
+            buildString {
+                if (breakerTelemetry.isDegraded) {
+                    if (breakerTelemetry.lastHttpCode != null) {
+                        append("HTTP ${breakerTelemetry.lastHttpCode}\n")
+                    }
+                    append("Circuit breaker: ${breakerTelemetry.state.name}")
+                    if (breakerTelemetry.cooldownRemainingSeconds > 0L) {
+                        append(if (isEnglish) "\nRetry in: ${breakerTelemetry.cooldownRemainingSeconds} s" else "\nOpakování za: ${breakerTelemetry.cooldownRemainingSeconds} s")
+                    }
+                    if (breakerTelemetry.retryAfterSeconds != null) {
+                        append(if (isEnglish) "\nCooldown source: Retry-After" else "\nZdroj cooldownu: Retry-After")
+                    }
+                    append(if (isEnglish) "\nFailures: ${breakerTelemetry.consecutiveFailures}" else "\nSelhání: ${breakerTelemetry.consecutiveFailures}")
+                    if (!lastOnlineError.isNullOrBlank() || !breakerTelemetry.lastErrorReason.isNullOrBlank()) append("\n")
                 }
-                append("Circuit breaker: ${breakerTelemetry.state.name}")
-                if (breakerTelemetry.cooldownRemainingSeconds > 0L) {
-                    append(if (isEnglish) "\nRetry in: ${breakerTelemetry.cooldownRemainingSeconds} s" else "\nOpakování za: ${breakerTelemetry.cooldownRemainingSeconds} s")
+                if (!lastOnlineError.isNullOrBlank()) {
+                    append(formatErrorMessage(lastOnlineError ?: "", isEnglish))
+                } else if (!breakerTelemetry.lastErrorReason.isNullOrBlank()) {
+                    append(breakerTelemetry.lastErrorReason)
                 }
-                if (breakerTelemetry.retryAfterSeconds != null) {
-                    append(if (isEnglish) "\nCooldown source: Retry-After" else "\nZdroj cooldownu: Retry-After")
-                }
-                append(if (isEnglish) "\nFailures: ${breakerTelemetry.consecutiveFailures}" else "\nSelhání: ${breakerTelemetry.consecutiveFailures}")
-                if (!lastOnlineError.isNullOrBlank() || !breakerTelemetry.lastErrorReason.isNullOrBlank()) append("\n")
             }
-            if (!lastOnlineError.isNullOrBlank()) {
-                append(formatErrorMessage(lastOnlineError ?: "", isEnglish))
-            } else if (!breakerTelemetry.lastErrorReason.isNullOrBlank()) {
-                append(breakerTelemetry.lastErrorReason)
+        } else {
+            if (isRateLimitCooldown) {
+                if (isEnglish) "Request limit reached — retry in ${breakerTelemetry.cooldownRemainingSeconds} s."
+                else "Limit požadavků aktivní — další pokus za ${breakerTelemetry.cooldownRemainingSeconds} s."
+            } else {
+                if (isEnglish) "Service is temporarily limited. Please try again shortly."
+                else "Služba je momentálně dočasně omezená. Zkuste to prosím za chvíli znovu."
             }
         }
 
@@ -316,9 +330,9 @@ fun ChatStatusBanner(
                             )
                             Text(
                                 text = if (isEnglish)
-                                    "O.M.N.I.S. Assistant (Standby — reconnecting)"
+                                    "OMNIS Assistant — temporarily limited"
                                 else
-                                    "Asistent O.M.N.I.S. (Pohotovostní režim)",
+                                    "Asistent OMNIS — dočasně omezeno",
                                 color = OmnisStyleSheet.Colors.WarningAmber,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
@@ -330,7 +344,7 @@ fun ChatStatusBanner(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            if (readiness.status != BackendReadinessStatus.UNKNOWN) {
+                            if (isAdminOperator && readiness.status != BackendReadinessStatus.UNKNOWN) {
                                 ReadinessStatusBadge(readiness = readiness, isEnglish = isEnglish)
                             }
                             if (isAdminOperator) {
@@ -351,9 +365,9 @@ fun ChatStatusBanner(
                         )
                         Text(
                             text = if (isEnglish)
-                                "Cached standby mode is active — requests resume automatically after cooldown."
+                                "Requests will resume automatically after the cooldown."
                             else
-                                "Aktivní bezpečná mezipaměť — další pokus proběhne automaticky po odpočtu.",
+                                "Další pokus bude k dispozici automaticky po skončení odpočtu.",
                             color = OmnisStyleSheet.Colors.TextMuted,
                             fontSize = 10.sp,
                             maxLines = 2

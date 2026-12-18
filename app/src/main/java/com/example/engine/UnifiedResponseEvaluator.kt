@@ -47,9 +47,13 @@ object UnifiedResponseEvaluator {
         val coherence = TensorCoherenceEvaluator.evaluateCoherence(query, response, matches)
         val tensorStab = sanitizeUnit(coherence.overallScore / 100f)
 
-        // 3. Win-Win-Win Impact Matrix (S_impact) chráněná vrstvou Gatekeeper G1-G6
+        // 3. Win-Win-Win Impact Matrix (S_impact) chráněná vrstvou Gatekeeper G1-G6 (fail-soft pro běžný chat)
         val gatekeeperOutcome = try {
-            val impact = OmnisFivePhaseExecutor.evaluateImpactMatrix(query, emptyMap())
+            val impact = OmnisFivePhaseExecutor.evaluateImpactMatrix(
+                query = query,
+                domainWeights = emptyMap(),
+                strictTensorGates = false
+            )
             impact.winWinWinScore to null
         } catch (ex: com.example.gateway.GatekeeperChainException) {
             0.0f to ex.gateId.code

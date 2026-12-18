@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.auth_router import get_current_user
 from backend.database import get_db, is_mock_session, set_pg_rls_context
 from backend.models import User
-from backend.security.defense import GatekeeperChainException, GatekeeperG1G6
+from backend.gateway import GatekeeperChainException, GatekeeperG1G6
 from backend.token_service import token_telemetry_service
 from .dev_router import track_token_usage
 from .omnis_pipeline import assemble_omnis_cognitive_cycle
@@ -38,7 +38,7 @@ async def process_query(
         raise HTTPException(status_code=400, detail="Query cannot be empty")
 
     try:
-        gk_in = GatekeeperG1G6.validate_and_sanitize(query=clean_query)
+        gk_in = GatekeeperG1G6.validate_and_sanitize(query=clean_query, strict_tensor_gates=False)
         clean_query = gk_in.sanitized_query or clean_query
     except GatekeeperChainException as exc:
         raise HTTPException(
@@ -57,7 +57,7 @@ async def process_query(
 
     try:
         GatekeeperG1G6.validate_and_sanitize(
-            query=result.formatted_answer or clean_query,
+            query=clean_query,
             domain_scores={
                 "SYS": result.phase5.sys,
                 "ECON": result.phase5.econ,
@@ -68,14 +68,16 @@ async def process_query(
                 "PHYS": result.phase5.phys,
                 "SOC": result.phase5.soc,
             },
+            strict_tensor_gates=True,
         )
     except GatekeeperChainException as exc:
-        if not is_mock_session(db):
-            await db.rollback()
-        raise HTTPException(
-            status_code=exc.status_code,
-            detail={"gate_id": exc.gate_id, "reason": exc.reason, "audit_hash": exc.audit_hash},
-        ) from exc
+        if exc.gate_id in ("G1", "G2", "G3", "G4"):
+            if not is_mock_session(db):
+                await db.rollback()
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail={"gate_id": exc.gate_id, "reason": exc.reason, "audit_hash": exc.audit_hash},
+            ) from exc
 
     if not is_mock_session(db):
         try:

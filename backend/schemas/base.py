@@ -287,11 +287,21 @@ class QueryRequest(BaseModel):
     ontology_domain: Optional[str] = Field(default="SYSTEMS_INTELLIGENCE", max_length=64)
     enable_thinking: Optional[bool] = False
     user_role: Optional[str] = Field(default="STANDARD_USER", max_length=32)
+    experience_mode: Optional[str] = Field(default="STANDARD", max_length=32)
+    eco_mode: Optional[bool] = False
     history: Optional[List[ChatMessage]] = Field(default=None, max_length=40)
     image_data: Optional[str] = Field(default=None, max_length=22_000_000)
     image_mime: Optional[str] = Field(default="image/jpeg", max_length=128)
     model: Optional[str] = Field(default=None, max_length=128)
     key_slot: Optional[str] = Field(default=None, max_length=80)
+
+    @field_validator("model", "key_slot", "conversation_id", mode="before")
+    @classmethod
+    def _coerce_blank_to_none(cls, v: Any) -> Any:
+        if v is None:
+            return None
+        cleaned = str(v).strip()
+        return cleaned or None
 
 
 class ImpactMatrixScores(BaseModel):

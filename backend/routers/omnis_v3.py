@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import inspect
 import logging
+import time
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.llm_cascade import get_llm_cascade
@@ -55,6 +56,16 @@ class HybridOmnisProcessRequest(BaseModel):
     mode: Optional[Literal["groq", "gemini", "openrouter", "all"]] = None
     model: Optional[str] = Field(default=None, min_length=2, max_length=128)
     key_slot: Optional[str] = Field(default=None, min_length=2, max_length=80)
+    experience_mode: Optional[str] = Field(default="STANDARD", max_length=32)
+    eco_mode: Optional[bool] = None
+
+    @field_validator("domain", "model", "key_slot", "experience_mode", mode="before")
+    @classmethod
+    def _coerce_blank_optional(cls, v: Any) -> Any:
+        if v is None:
+            return None
+        cleaned = str(v).strip()
+        return cleaned or None
 
 
 class HybridOmnisResponse(BaseModel):
@@ -62,10 +73,11 @@ class HybridOmnisResponse(BaseModel):
     confidence_score: float
     execution_plan: List[HybridExecutionPlanStep] = Field(default_factory=list)
     immediate_response: Optional[str] = None
-    required_output_format: str = "MARKDOWN_8D"
+    required_output_format: str = "PLAIN_TEXT"
     active_persona: Optional[str] = None
     system_entropy: Optional[float] = None
     learned_node_id: Optional[str] = None
+    meta: Dict[str, Any] = Field(default_factory=dict)
 
 
 def _resolve_persona_and_domain(clean_text: str, explicit_domain: Optional[str]) -> tuple[str, str]:
@@ -87,7 +99,6 @@ async def process_hybrid_omnis_intent(
 ) -> HybridOmnisResponse:
     """
     Sovereign AI Gateway Proxy endpoint pro mobilního klienta O.M.N.I.S.
-    Přijímá dotaz v query parametru `user_input` nebo v JSON těle a směruje jej do serverové LLM kaskády.
     """
     raw_input = (payload.user_input if payload and payload.user_input else None) or user_input or ""
     trimmed_input = raw_input.strip()
@@ -103,6 +114,8 @@ async def process_hybrid_omnis_intent(
         clean_input,
         payload.domain if payload else None,
     )
+    exp_mode = str((payload.experience_mode if payload and payload.experience_mode else None) or "STANDARD").strip().upper()
+    is_expert = exp_mode in ("EXPERT", "PRO", "DEEP")
 
     if not sanitized.is_safe:
         return HybridOmnisResponse(
@@ -111,34 +124,45 @@ async def process_hybrid_omnis_intent(
             execution_plan=[
                 HybridExecutionPlanStep(
                     step_number=1,
-                    action_description="Zero-Trust filtr zachytil nepovolený řídicí vektor v dotazu.",
+                    action_description="Bezpečnostní filtr zachytil nepovolený řídicí vzorec v dotazu.",
                 )
             ],
-            immediate_response=(
-                "⛔ **VSTUP ZABLOKOVÁN (ZERO-TRUST GATEWAY)**\n\n"
-                "Vstupní text obsahuje potenciální manipulační vzorec a byl z bezpečnostních důvodů odmítnut."
-            ),
-            required_output_format="MARKDOWN_8D",
+            immediate_response="Tento požadavek nebylo možné zpracovat z bezpečnostních důvodů. Upravte prosím jeho znění.",
+            required_output_format="PLAIN_TEXT",
             active_persona=persona_name,
             system_entropy=0.25,
+            meta={"blocked": True, "gate_id": "G1"},
         )
 
+    gk_redacted = False
     try:
-        GatekeeperG1G6.validate_and_sanitize(query=clean_input)
+        # PROČ: /api/v3/omnis/process zpracovává textové dotazy (bez 8D numerických tenzorů);
+        # krátký odborný dotaz v EXPERT režimu nesmí být blokován striktní tenzorovou bránou G2.
+        gk_res = GatekeeperG1G6.validate_and_sanitize(
+            query=clean_input,
+            strict_tensor_gates=False,
+        )
+        clean_input = gk_res.sanitized_query or clean_input
+        gk_redacted = bool(getattr(gk_res, "redacted", False))
     except GatekeeperChainException as exc:
+        calm_refusal = (
+            "Tento požadavek nebylo možné z bezpečnostních důvodů zpracovat. "
+            "Upravte prosím jeho znění."
+        )
         return HybridOmnisResponse(
             intent=f"REFUSED_{exc.gate_id}",
             confidence_score=0.25,
             execution_plan=[
                 HybridExecutionPlanStep(
                     step_number=1,
-                    action_description=f"Brána {exc.gate_id} zamítla požadavek: {exc.reason}",
+                    action_description=f"Brána {exc.gate_id}: {exc.reason}",
                 )
             ],
-            immediate_response=f"⛔ **EXPLICIT GROUNDED REFUSAL ({exc.gate_id})**\n\n{exc.reason}",
-            required_output_format="MARKDOWN_8D",
+            immediate_response=calm_refusal,
+            required_output_format="PLAIN_TEXT",
             active_persona=persona_name,
             system_entropy=0.22,
+            meta={"blocked": True, "gate_id": exc.gate_id, "gate_reason": exc.reason},
         )
 
     effective_model, effective_slot = await resolve_execution_preferences(
@@ -148,14 +172,20 @@ async def process_hybrid_omnis_intent(
         db=db,
     )
 
-    master_policy = await get_active_prompt_policy("master_system_prompt", db)
-    master_prompt_text = str(master_policy.get("content_text") or "").strip()
+    policy_key = "master_system_prompt" if is_expert else "standard_chat_prompt"
+    active_policy = await get_active_prompt_policy(policy_key, db)
+    sys_prompt_text = str(active_policy.get("content_text") or "").strip()
+    if not sys_prompt_text and not is_expert:
+        sys_prompt_text = (
+            "Jsi užitečný odborný partner. Odpovídej přirozeně, jasně a věcně v jazyce uživatele "
+            "bez vypisování systémových stavů, fází nebo interních metrik."
+        )
 
     cascade = get_llm_cascade()
     override_mode = payload.mode if payload else None
     cascade_messages: List[Dict[str, str]] = []
-    if master_prompt_text:
-        cascade_messages.append({"role": "system", "content": master_prompt_text})
+    if sys_prompt_text:
+        cascade_messages.append({"role": "system", "content": sys_prompt_text})
     cascade_messages.append({"role": "user", "content": clean_input})
 
     est_in = estimate_messages_tokens(cascade_messages)
@@ -168,7 +198,9 @@ async def process_hybrid_omnis_intent(
     response.headers["X-RateLimit-Limit"] = str(ticket.limit)
     response.headers["X-RateLimit-Remaining"] = str(ticket.remaining)
 
-    timeout_s = get_inference_timeout_seconds()
+    timeout_s = min(45.0, float(get_inference_timeout_seconds()))
+    deadline_monotonic = time.monotonic() + timeout_s
+
     gen_fn = cascade.generate_completion
     gen_params = inspect.signature(gen_fn).parameters
     gen_kwargs: Dict[str, Any] = {"override_mode": override_mode}
@@ -176,10 +208,12 @@ async def process_hybrid_omnis_intent(
         gen_kwargs["preferred_model"] = effective_model
     if "preferred_key_slot" in gen_params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in gen_params.values()):
         gen_kwargs["preferred_key_slot"] = effective_slot
+    if "deadline_monotonic" in gen_params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in gen_params.values()):
+        gen_kwargs["deadline_monotonic"] = deadline_monotonic
 
     cascade_result = await run_with_timeout(
         gen_fn(cascade_messages, **gen_kwargs),
-        timeout_seconds=timeout_s,
+        timeout_seconds=max(1.0, deadline_monotonic - time.monotonic()),
         operation_name="omnis_v3_process",
     )
 
@@ -204,13 +238,20 @@ async def process_hybrid_omnis_intent(
                 )
             ],
             immediate_response=content_text,
-            required_output_format="MARKDOWN_8D",
+            required_output_format="MARKDOWN_8D" if is_expert else "PLAIN_TEXT",
             active_persona=persona_name,
             system_entropy=0.08,
+            meta={
+                "model_used": provider_label,
+                "provider": cascade_result.get("provider"),
+                "experience_mode": exp_mode,
+                "redacted": gk_redacted,
+            },
         )
 
-    # Sekundární backendový fallback přes GeminiKeyPool (pokud jsou v prostředí klíče GEMINI_API_KEY2/3 nebo secrets)
-    if cognitive_service.api_key:
+    # Sekundární backendový fallback přes GeminiKeyPool pouze pokud zbývá časový rozpočet
+    remaining_after_cascade = deadline_monotonic - time.monotonic()
+    if cognitive_service.api_key and remaining_after_cascade > 4.0:
         try:
             answer, _thoughts, _followups, matrix, _forensics, _tokens, _adv, _flags = await run_with_timeout(
                 cognitive_service.process_query(
@@ -218,8 +259,10 @@ async def process_hybrid_omnis_intent(
                     ontology_domain=domain_name,
                     preferred_model=effective_model,
                     preferred_slot=effective_slot,
+                    experience_mode=exp_mode,
+                    deadline_monotonic=deadline_monotonic,
                 ),
-                timeout_seconds=timeout_s,
+                timeout_seconds=remaining_after_cascade,
                 operation_name="omnis_v3_gemini_fallback",
             )
             if matrix.composite_score > 0.0 and answer.strip():
@@ -242,9 +285,14 @@ async def process_hybrid_omnis_intent(
                         )
                     ],
                     immediate_response=clean_answer,
-                    required_output_format="MARKDOWN_8D",
+                    required_output_format="MARKDOWN_8D" if is_expert else "PLAIN_TEXT",
                     active_persona=persona_name,
                     system_entropy=0.09,
+                    meta={
+                        "model_used": effective_model or "gemini_keypool",
+                        "experience_mode": exp_mode,
+                        "redacted": gk_redacted,
+                    },
                 )
         except HTTPException:
             raise
@@ -253,16 +301,23 @@ async def process_hybrid_omnis_intent(
 
     tiers_tried = cascade_result.get("tiers_tried") or []
     open_breakers = cascade_result.get("open_circuit_breakers") or []
-    detail_msg = (
-        "Sovereign Backend je online, ale nemá dostupného žádného LLM poskytovatele "
-        f"(vyzkoušené vrstvy: {', '.join(tiers_tried) or 'žádný klíč na serveru'}; "
-        f"otevřené jističe: {', '.join(open_breakers) or 'žádné'}). "
-        "Nastavte GROQ_API_KEY, GEMINI_API_KEY nebo OPENROUTER_API_KEY v serverovém trezoru nebo .env."
+    retry_after = int(cascade_result.get("retry_after_seconds") or 0)
+    user_message = str(
+        cascade_result.get("user_message")
+        or (
+            f"Poskytovatelé AI jsou dočasně přetíženi. Zkuste to prosím znovu za {retry_after} s."
+            if retry_after > 0
+            else "AI služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu."
+        )
     )
     raise HTTPException(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         detail={
-            "message": detail_msg,
+            "error_code": str(cascade_result.get("error_code") or "PROVIDERS_UNAVAILABLE"),
+            "user_message": user_message,
+            "message": user_message,
+            "retry_after_seconds": retry_after,
+            "provider_summary": cascade_result.get("provider_summary") or {},
             "tiers_tried": tiers_tried,
             "open_circuit_breakers": open_breakers,
             "degraded_mode": True,

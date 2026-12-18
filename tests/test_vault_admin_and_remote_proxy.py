@@ -431,20 +431,26 @@ def test_remote_inference_proxies_success_cascade_and_fallbacks(
     ).json()["model_used"] == "cascade-stub"
 
     monkeypatch.setattr(remote_router_module, "get_llm_cascade", lambda: _CascadeStub("fallback", ""))
-    d_fb = client.post("/api/v1/inference/dialectic", headers=headers, json={"thesis": "Deterministický fallback"}).json()
-    assert d_fb["status"] == "fallback"
-    c_fb = client.post(
+    r_d_fb = client.post("/api/v1/inference/dialectic", headers=headers, json={"thesis": "Test vyčerpané kaskády"})
+    assert r_d_fb.status_code == 503
+    assert r_d_fb.json()["detail"]["degraded_mode"] is True
+    assert "user_message" in r_d_fb.json()["detail"]
+
+    r_c_fb = client.post(
         "/api/v1/inference/compare",
         headers=headers,
         json={"records": [{"title": "A", "content": "x"}, {"title": "B", "content": "y"}]},
-    ).json()
-    assert c_fb["model_used"] == "deterministic_server_compare"
-    s_fb = client.post(
+    )
+    assert r_c_fb.status_code == 503
+    assert r_c_fb.json()["detail"]["error_code"] == "PROVIDERS_UNAVAILABLE"
+
+    r_s_fb = client.post(
         "/api/v1/inference/summarize",
         headers=headers,
         json={"records": ["Bod 1"]},
-    ).json()
-    assert s_fb["model_used"] == "deterministic_server_summary"
+    )
+    assert r_s_fb.status_code == 503
+    assert "provider_summary" in r_s_fb.json()["detail"]
 
 
 def test_admin_vault_sequence_manual_key_and_execution_model_rbac(

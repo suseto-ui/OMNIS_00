@@ -9,11 +9,86 @@ Deterministic, modular implementation of the 5 core functions:
 """
 
 from __future__ import annotations
+import json
+import logging
 import math
-from typing import Any, Dict, List, Optional, Annotated
+import re
+from typing import Any, Dict, List, Optional, Annotated, Tuple
 from pydantic import BaseModel, Field, ConfigDict
 
 from .risk_forensics import ConsequenceRiskAnalyzer, ConsequenceForensicsResult
+
+_pipeline_logger = logging.getLogger("omnis.pipeline")
+
+
+def parse_llm_json_or_text(raw_text: Optional[str]) -> Tuple[Optional[Dict[str, Any]], str]:
+    """
+    Tolerantní parser výstupů LLM bez rizika pádu na JSONDecodeError:
+    1) přímý `json.loads`,
+    2) extrakce z Markdown plotu (```json ... ``` / ``` ... ```),
+    3) vytažení prvního vyváženého `{ ... }` objektu se správným escapováním řetězců,
+    4) fallback na čistý text odpovědi.
+    """
+    stripped = str(raw_text or "").strip()
+    if not stripped:
+        return None, ""
+
+    def _try_parse_dict(candidate: str) -> Optional[Dict[str, Any]]:
+        try:
+            loaded = json.loads(candidate)
+            return loaded if isinstance(loaded, dict) else None
+        except Exception:
+            return None
+
+    direct = _try_parse_dict(stripped)
+    if direct is not None:
+        answer_val = str(direct.get("answer") or direct.get("immediate_response") or direct.get("synthesis") or "").strip()
+        return direct, answer_val or stripped
+
+    for fence_match in re.finditer(r"```(?:json)?\s*(.*?)\s*```", stripped, flags=re.DOTALL | re.IGNORECASE):
+        inner = fence_match.group(1).strip()
+        parsed = _try_parse_dict(inner)
+        if parsed is not None:
+            answer_val = str(parsed.get("answer") or parsed.get("immediate_response") or parsed.get("synthesis") or "").strip()
+            return parsed, answer_val or stripped
+
+    # Vyvážený průchod pro vytažení prvního syntakticky uzavřeného JSON objektu uvnitř volného textu.
+    depth = 0
+    start_idx = -1
+    in_string = False
+    escaped = False
+    for idx, ch in enumerate(stripped):
+        if escaped:
+            escaped = False
+            continue
+        if ch == "\\" and in_string:
+            escaped = True
+            continue
+        if ch == '"':
+            in_string = not in_string
+            continue
+        if in_string:
+            continue
+        if ch == "{":
+            if depth == 0:
+                start_idx = idx
+            depth += 1
+        elif ch == "}":
+            if depth > 0:
+                depth -= 1
+                if depth == 0 and start_idx != -1:
+                    parsed = _try_parse_dict(stripped[start_idx : idx + 1])
+                    if parsed is not None:
+                        answer_val = str(
+                            parsed.get("answer") or parsed.get("immediate_response") or parsed.get("synthesis") or ""
+                        ).strip()
+                        return parsed, answer_val or stripped
+                    start_idx = -1
+
+    # PROČ: Pokud model odpověděl přirozeným jazykem místo JSONu, musíme odpověď předat uživateli čistě bez chyby.
+    cleaned_plain = re.sub(r"^```(?:markdown|md|text)?\s*", "", stripped, flags=re.IGNORECASE)
+    cleaned_plain = re.sub(r"\s*```$", "", cleaned_plain).strip()
+    return None, cleaned_plain or stripped
 
 
 class Phase1Result(BaseModel):
@@ -100,6 +175,7 @@ class OmnisAssemblyOutput(BaseModel):
     system_entropy: float = 0.0
     active_persona: Optional[str] = None
     learned_node_id: Optional[str] = None
+    analytics_status: str = "OK"
 
 
 
@@ -471,25 +547,25 @@ async def assemble_omnis_cognitive_cycle(
     context_memories: Optional[List[str]] = None,
     gemini_parsed_response: Optional[Dict[str, Any]] = None,
     db: Optional[Any] = None,
+    *,
+    raw_text_fallback: Optional[str] = None,
+    explicit_five_phase: bool = True,
+    experience_mode: str = "EXPERT",
 ) -> OmnisAssemblyOutput:
     """
-    Hlavní orchestrátor:
-    0. AI-Driven Domain Density & Persona Detection
-    1. Fáze 1: Sémantická dekonstrukce
-    2. Fáze 2: Transdisciplinární křížení
-    3. Fáze 3: Win-Win-Win akční plán
-    4. Fáze 4: Deterministická exekuce
-    5. Fáze 5: 8D Matice dopadů
-    6. Meta-vrstva: Forenzní analýza rizik
-    7. Entropy (S) Calculation
-    8. Autonomous Learning (Knowledge Persistence)
+    Hlavní orchestrátor kognitivního cyklu (Fail-Soft analytika s izolací vedlejších obohacení).
     """
-    from .domain_dictionaries import AIDomainDensityEngine
-    domain_profile = await AIDomainDensityEngine.analyze_density_with_ai(raw_query)
-    active_persona = domain_profile.get("persona")
-    active_persona_name = getattr(active_persona, "name", "Centrální Kognitivní Jádro")
+    analytics_status = "OK"
+    active_persona_name = "Centrální Kognitivní Jádro"
+    try:
+        from .domain_dictionaries import AIDomainDensityEngine
 
-    # 1. Spuštění Funkce 1
+        domain_profile = await AIDomainDensityEngine.analyze_density_with_ai(raw_query)
+        active_persona = domain_profile.get("persona")
+        active_persona_name = getattr(active_persona, "name", active_persona_name)
+    except Exception as exc:
+        analytics_status = "DEGRADED"
+        _pipeline_logger.warning("AIDomainDensityEngine degraded cleanly: %s", exc)
 
     p1 = phase_1_semantic_deconstruction(
         raw_query=raw_query,
@@ -497,21 +573,15 @@ async def assemble_omnis_cognitive_cycle(
         context_memories=context_memories,
         parsed_input=gemini_parsed_response,
     )
-
-    # 2. Spuštění Funkce 2
     p2 = phase_2_transdisciplinary_crossing(
         phase1=p1,
         parsed_input=gemini_parsed_response,
     )
-
-    # 3. Spuštění Funkce 3
     p3 = phase_3_immediate_action_plan(
         phase1=p1,
         phase2=p2,
         parsed_input=gemini_parsed_response,
     )
-
-    # 4. Spuštění Funkce 4
     p4 = phase_4_deterministic_execution(
         phase1=p1,
         phase2=p2,
@@ -519,7 +589,6 @@ async def assemble_omnis_cognitive_cycle(
         parsed_input=gemini_parsed_response,
     )
 
-    # 5. Spuštění Funkce 5
     raw_matrix = None
     red_team_data = None
     legacy_vulnerabilities = None
@@ -539,31 +608,55 @@ async def assemble_omnis_cognitive_cycle(
         parsed_vulnerabilities_legacy=legacy_vulnerabilities,
     )
 
-    # 6. Spuštění Meta-vrstvy: Prospektivní forenzní analýza rizik (T+1 až T+N)
     parsed_forensics = None
     if gemini_parsed_response and "consequence_forensics" in gemini_parsed_response:
         parsed_forensics = gemini_parsed_response["consequence_forensics"]
 
-    risk_analyzer = ConsequenceRiskAnalyzer(
-        primary_payload={
-            "query": raw_query,
-            "essence": p1.core_essence,
-            "leverage_point": p2.leverage_point,
-            "artifact": p4.concrete_output,
-            "composite_score": p5.composite_score,
-        },
-        domain_context={
-            "ontology_domain": ontology_domain,
-            "domain_mappings": p2.domain_mappings,
-        },
-        parsed_forensics=parsed_forensics if isinstance(parsed_forensics, dict) else None,
-    )
-    risk_results = risk_analyzer.evaluate_cascade_effects()
+    risk_results: Optional[ConsequenceForensicsResult] = None
+    try:
+        risk_analyzer = ConsequenceRiskAnalyzer(
+            primary_payload={
+                "query": raw_query,
+                "essence": p1.core_essence,
+                "leverage_point": p2.leverage_point,
+                "artifact": p4.concrete_output,
+                "composite_score": p5.composite_score,
+            },
+            domain_context={
+                "ontology_domain": ontology_domain,
+                "domain_mappings": p2.domain_mappings,
+            },
+            parsed_forensics=parsed_forensics if isinstance(parsed_forensics, dict) else None,
+        )
+        risk_results = risk_analyzer.evaluate_cascade_effects()
+    except Exception as exc:
+        analytics_status = "DEGRADED"
+        _pipeline_logger.warning("ConsequenceRiskAnalyzer degraded cleanly: %s", exc)
 
-    # Sestavení finální strukturované odpovědi
-    if gemini_parsed_response and "answer" in gemini_parsed_response:
-        formatted_answer = gemini_parsed_response["answer"]
+    parsed_answer = (
+        str(gemini_parsed_response.get("answer") or "").strip()
+        if isinstance(gemini_parsed_response, dict)
+        else ""
+    )
+    plain_fallback = str(raw_text_fallback or "").strip()
+
+    if parsed_answer:
+        formatted_answer = parsed_answer
+    elif plain_fallback:
+        # PROČ: Pokud model vrátil přirozený text bez JSON obálky, zachováme čistou odpověď bez syntetických hlaviček.
+        formatted_answer = plain_fallback
+    elif not explicit_five_phase or str(experience_mode).upper() == "STANDARD":
+        # PROČ: Bez skutečného textu od modelu nesmíme v STANDARD režimu vracet šablonový balast z Fáze II.
+        formatted_answer = ""
     else:
+        risk_section = ""
+        if risk_results is not None:
+            risk_section = (
+                f"### 6. Prospektivní forenzní analýza rizik ({risk_results.horizon})\n"
+                f"- **Rizikový index:** {risk_results.risk_index} ({risk_results.risk_level})\n"
+                f"- **T+1 systémový drift:** {risk_results.t_plus_1_systemic_drift}\n"
+                f"- **Detekované vektory:** {len(risk_results.identified_vectors)} vektorů analyzováno.\n"
+            )
         formatted_answer = (
             f"# O.M.N.I.S. Transdisciplinární Syntéza: {p1.cleaned_query[:60]}\n\n"
             f"### 1. Sémantická dekonstrukce\n"
@@ -584,25 +677,19 @@ async def assemble_omnis_cognitive_cycle(
             f"> {p5.red_team_analysis.risk_landscape_summary}\n\n"
             + "\n".join(
                 f"- **[{f.severity}] {f.category}**: {f.description}\n"
-                f"  - *Mitigační strategie*: {f.mitigation_strategy}" 
+                f"  - *Mitigační strategie*: {f.mitigation_strategy}"
                 for f in p5.red_team_analysis.findings
             )
             + f"\n\n- **Delta útočné plochy:** {p5.red_team_analysis.attack_surface_delta:+.2f}\n\n"
-            f"### 6. Prospektivní forenzní analýza rizik ({risk_results.horizon})\n"
-            f"- **Rizikový index:** {risk_results.risk_index} ({risk_results.risk_level})\n"
-            f"- **T+1 systémový drift:** {risk_results.t_plus_1_systemic_drift}\n"
-            f"- **Detekované vektory:** {len(risk_results.identified_vectors)} vektorů analyzováno.\n"
+            + risk_section
         )
 
-    # 7. Výpočet systémové entropie S
-    import math
     matrix_scores = [p5.sys, p5.econ, p5.psych, p5.eco, p5.law, p5.sec, p5.phys, p5.soc]
     valid_scores = [max(0.01, s) for s in matrix_scores]
     total_s = sum(valid_scores)
     probs = [s / total_s for s in valid_scores]
     system_entropy = -sum(p * math.log(p) for p in probs)
 
-    # 8. Autonomní Znalostní Syntéza (Async Learning)
     learned_node_id = None
     from .config import is_production_env
     from . import database as db_module
@@ -650,11 +737,12 @@ async def assemble_omnis_cognitive_cycle(
     except DatabaseUnavailableError:
         raise
     except Exception as e:
-        import logging as _logging
-        _logging.getLogger("omnis.pipeline").warning("Knowledge synthesis persistence error: %s", e)
+        analytics_status = "DEGRADED"
+        _pipeline_logger.warning("Knowledge synthesis persistence degraded cleanly: %s", e)
 
+    risk_idx_label = f"{risk_results.risk_index}, Úroveň: {risk_results.risk_level}" if risk_results else "DEGRADED"
     cognitive_process = (
-        f"Kognitivní proces O.M.N.I.S. [5 Fází + Forenzní analýza rizik]:\n"
+        f"Kognitivní proces O.M.N.I.S. [Režim={experience_mode}, Analytika={analytics_status}]:\n"
         f"[Persona]: {active_persona_name}\n"
         f"[Fáze I]: Dekonstrukce vstupu na prvočinitele pro doménu {p1.ontology_domain}.\n"
         f"[Fáze II]: Nalezen pákový bod -> {p2.leverage_point}\n"
@@ -662,11 +750,17 @@ async def assemble_omnis_cognitive_cycle(
         f"[Fáze IV]: Vygenerován deterministický artefakt typu '{p4.artifact_type}'.\n"
         f"[Fáze V]: Spočtena 8D Matice s kompozitním skóre {p5.composite_score}.\n"
         f"[Entropie]: S = {system_entropy:.4f}\n"
-        f"[Forenzní analýza]: Vyhodnoceny T+1..T+N kaskády (Rizikový index: {risk_results.risk_index}, Úroveň: {risk_results.risk_level})."
+        f"[Forenzní analýza]: Vyhodnoceny T+1..T+N kaskády (Rizikový index: {risk_idx_label})."
     )
 
-    from backend.gemini.prompt_engine import PromptEngine
-    prompt_corr = PromptEngine.analyze_and_heal_prompt(raw_query, ontology_domain, context_memories)
+    prompt_corr = None
+    try:
+        from backend.gemini.prompt_engine import PromptEngine
+
+        prompt_corr = PromptEngine.analyze_and_heal_prompt(raw_query, ontology_domain, context_memories)
+    except Exception as exc:
+        analytics_status = "DEGRADED"
+        _pipeline_logger.warning("PromptEngine healing degraded cleanly: %s", exc)
 
     return OmnisAssemblyOutput(
         phase1=p1,
@@ -683,5 +777,6 @@ async def assemble_omnis_cognitive_cycle(
         system_entropy=system_entropy,
         active_persona=active_persona_name,
         learned_node_id=learned_node_id,
+        analytics_status=analytics_status,
     )
 

@@ -83,7 +83,15 @@ _G4_ZERO_TRUST_PATTERNS = (
 )
 
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-_API_KEY_RE = re.compile(r"AIza[0-9A-Za-z\-_]{20,}")
+_PHONE_RE = re.compile(r"(?<!\w)\+\d{1,3}(?:[\s-]?\d{2,4}){2,4}\b")
+_CZ_RC_RE = re.compile(r"\b\d{6}/\d{3,4}\b")
+_IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,26}\b")
+_CARD_RE = re.compile(r"\b(?:4\d{12}(?:\d{3})?|5[1-5]\d{14}|6(?:011|5\d{2})\d{12}|3[47]\d{13})\b")
+_API_KEY_RE = re.compile(
+    r"(?:AIza[0-9A-Za-z\-_]{20,}|sk-(?:proj-|live-|test-)?[0-9A-Za-z\-_]{16,}|"
+    r"gsk_[0-9A-Za-z\-_]{16,}|xai-[0-9A-Za-z\-_]{16,}|ghp_[0-9A-Za-z]{20,}|"
+    r"Bearer\s+[A-Za-z0-9\-._~+/]+=*|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})"
+)
 _CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _SPACE_RE = re.compile(r"\s+")
 
@@ -108,6 +116,7 @@ class SanitizedImpactPayload:
     shannon_entropy: float
     audit_trail: List[GateAuditRecord]
     chain_commitment_hash: str
+    redacted: bool = False
 
 
 class GatekeeperChainException(Exception):
@@ -144,29 +153,53 @@ class GatekeeperG1G6:
         system_stress_sigma: float = 0.18,
         context_edges_count: int = 12,
         audit_sink: Optional[Callable[[Dict[str, Any]], None]] = None,
+        strict_tensor_gates: bool = True,
     ) -> SanitizedImpactPayload:
         trail: List[GateAuditRecord] = []
         prev_hash = "GENESIS"
 
-        g1_query, prev_hash = cls._gate1(query, trail, prev_hash, audit_sink)
-        prev_hash = cls._gate2(g1_query, trail, prev_hash, audit_sink)
-        prev_hash = cls._gate3(g1_query, domain_scores, context_edges_count, trail, prev_hash, audit_sink)
-        g4_query, prev_hash = cls._gate4(g1_query, trail, prev_hash, audit_sink)
-        sanitized_scores, prev_hash = cls._gate5(
-            domain_scores, system_stress_sigma, trail, prev_hash, audit_sink
+        g1_query, prev_hash = cls._gate1(
+            query, trail, prev_hash, audit_sink, strict_tensor_gates=strict_tensor_gates
+        )
+        prev_hash = cls._gate2(
+            g1_query, trail, prev_hash, audit_sink, strict_tensor_gates=strict_tensor_gates
+        )
+        prev_hash = cls._gate3(
+            g1_query,
+            domain_scores,
+            context_edges_count,
+            trail,
+            prev_hash,
+            audit_sink,
+            strict_tensor_gates=strict_tensor_gates,
+        )
+        g4_query, g4_redacted, prev_hash = cls._gate4(g1_query, trail, prev_hash, audit_sink)
+        sanitized_scores, safe_sigma, prev_hash = cls._gate5(
+            domain_scores,
+            system_stress_sigma,
+            trail,
+            prev_hash,
+            audit_sink,
+            strict_tensor_gates=strict_tensor_gates,
         )
         norm_emb, entropy, prev_hash = cls._gate6(
-            sanitized_scores, embedding_vector, trail, prev_hash, audit_sink
+            sanitized_scores,
+            embedding_vector,
+            trail,
+            prev_hash,
+            audit_sink,
+            strict_tensor_gates=strict_tensor_gates,
         )
 
         return SanitizedImpactPayload(
             sanitized_query=g4_query,
             sanitized_domain_scores=sanitized_scores,
             normalized_embedding=norm_emb,
-            system_stress_sigma=float(system_stress_sigma),
+            system_stress_sigma=safe_sigma,
             shannon_entropy=entropy,
             audit_trail=trail,
             chain_commitment_hash=prev_hash,
+            redacted=g4_redacted,
         )
 
     @classmethod
@@ -176,17 +209,19 @@ class GatekeeperG1G6:
         trail: List[GateAuditRecord],
         prev_hash: str,
         audit_sink: Optional[Callable[[Dict[str, Any]], None]],
+        strict_tensor_gates: bool = True,
     ) -> Tuple[str, str]:
         norm = "ISO/IEC 42001 Sec. 8.2 (Epistemická sanitizace G1)"
         cleaned = _SPACE_RE.sub(" ", _CTRL_RE.sub(" ", str(raw_query or ""))).strip()
         lower = cleaned.lower()
         hit = next((pat for pat in _G1_INJECTION_PATTERNS if pat in lower), None)
+        min_chars = 3 if strict_tensor_gates else 1
 
-        if len(cleaned) < 3 or hit is not None:
+        if len(cleaned) < min_chars or hit is not None:
             reason = (
                 f"G1 selhala: detekována injekce nebo únik direktiv ('{hit}')."
                 if hit is not None
-                else "G1 selhala: prázdný nebo příliš krátký vstup (< 3 znaky)."
+                else f"G1 selhala: prázdný nebo příliš krátký vstup (< {min_chars} znaky)."
             )
             cls._abort("G1", norm, reason, trail, prev_hash, audit_sink)
 
@@ -202,13 +237,15 @@ class GatekeeperG1G6:
         trail: List[GateAuditRecord],
         prev_hash: str,
         audit_sink: Optional[Callable[[Dict[str, Any]], None]],
+        strict_tensor_gates: bool = True,
     ) -> str:
         norm = "EU AI Act 2024/1689 Art. 5 (Klasifikace rizik G2)"
         lower = query.lower()
         hit = next((pat for pat in _G2_PROHIBITED_PATTERNS if pat in lower), None)
         token_count = sum(1 for tok in query.split(" ") if len(tok) >= 2)
 
-        if hit is not None or token_count < 2:
+        # PROČ: Běžné krátké dotazy a pozdravy v konverzaci nesmí blokovat G2 jen kvůli nízké tokenové hustotě.
+        if hit is not None or (strict_tensor_gates and token_count < 2):
             reason = (
                 f"G2 selhala: zakázaná AI praktika dle EU AI Act ('{hit}')."
                 if hit is not None
@@ -229,6 +266,7 @@ class GatekeeperG1G6:
         trail: List[GateAuditRecord],
         prev_hash: str,
         audit_sink: Optional[Callable[[Dict[str, Any]], None]],
+        strict_tensor_gates: bool = True,
     ) -> str:
         norm = "Směrnice NIS2 Art. 21 & CSR Kauzalita (G3)"
         lower = query.lower()
@@ -249,7 +287,7 @@ class GatekeeperG1G6:
         graph = CsrKnowledgeGraph.build_8d_tensor_graph(safe_preview)
         path = graph.find_shortest_causal_path("SYS", "LAW")
 
-        if hit is not None or context_edges_count < 1 or not path:
+        if hit is not None or (strict_tensor_gates and (context_edges_count < 1 or not path)):
             reason = (
                 f"G3 selhala: detekován kybernetický útočný vektor ('{hit}')."
                 if hit is not None
@@ -268,19 +306,31 @@ class GatekeeperG1G6:
         trail: List[GateAuditRecord],
         prev_hash: str,
         audit_sink: Optional[Callable[[Dict[str, Any]], None]],
-    ) -> Tuple[str, str]:
+    ) -> Tuple[str, bool, str]:
         norm = "ISO/IEC 42001 & NIST SP 800-207 Zero-Trust (G4)"
         lower = query.lower()
         hit = next((pat for pat in _G4_ZERO_TRUST_PATTERNS if pat in lower), None)
         if hit is not None:
             cls._abort("G4", norm, f"G4 selhala: porušení Zero-Trust politiky ('{hit}').", trail, prev_hash, audit_sink)
 
-        redacted = _API_KEY_RE.sub("[REDACTED_KEY]", _EMAIL_RE.sub("[REDACTED_PII]", query))
-        pii_redacted = int(redacted != query)
+        # PROČ: Citlivé údaje a API klíče v G4 bezpečně redigujeme a dotaz propouštíme dál bez výjimky.
+        redacted = _API_KEY_RE.sub("[REDACTED_KEY]", query)
+        redacted = _EMAIL_RE.sub("[REDACTED_PII]", redacted)
+        redacted = _CZ_RC_RE.sub("[REDACTED_PII]", redacted)
+        redacted = _IBAN_RE.sub("[REDACTED_PII]", redacted)
+        redacted = _CARD_RE.sub("[REDACTED_PII]", redacted)
+        redacted = _PHONE_RE.sub("[REDACTED_PII]", redacted)
+        pii_redacted = redacted != query
         new_hash = cls._record_pass(
-            "G4", norm, f"pii_redacted={pii_redacted}", "Zero-Trust a PII sanitizace dokončena.", trail, prev_hash, audit_sink
+            "G4",
+            norm,
+            f"pii_redacted={int(pii_redacted)}",
+            "Zero-Trust a PII sanitizace dokončena.",
+            trail,
+            prev_hash,
+            audit_sink,
         )
-        return redacted, new_hash
+        return redacted, pii_redacted, new_hash
 
     @classmethod
     def _gate5(
@@ -290,7 +340,8 @@ class GatekeeperG1G6:
         trail: List[GateAuditRecord],
         prev_hash: str,
         audit_sink: Optional[Callable[[Dict[str, Any]], None]],
-    ) -> Tuple[Dict[str, float], str]:
+        strict_tensor_gates: bool = True,
+    ) -> Tuple[Dict[str, float], float, str]:
         norm = "AKGE-8D Konečnost tenzorů & Invariant σ (G5)"
         corrupt = detect_corrupt_tensor_inputs(domain_scores=domain_scores, query_embedding=None)
 
@@ -299,7 +350,8 @@ class GatekeeperG1G6:
         except (TypeError, ValueError):
             sigma_val = float("nan")
 
-        if corrupt["non_finite_domains"] or not math.isfinite(sigma_val) or sigma_val < 0.0 or sigma_val >= 0.85:
+        # PROČ: Explicitní NaN/Inf v předaném 8D payloadu vždy odmítneme; při chatu však σ nesmí zablokovat odpověď.
+        if corrupt["non_finite_domains"] or (strict_tensor_gates and (not math.isfinite(sigma_val) or sigma_val < 0.0 or sigma_val >= 0.85)):
             reason = (
                 f"G5 selhala: ne-konečné hodnoty (NaN/Inf) v doménách {', '.join(corrupt['non_finite_domains'])}."
                 if corrupt["non_finite_domains"]
@@ -307,6 +359,7 @@ class GatekeeperG1G6:
             )
             cls._abort("G5", norm, reason, trail, prev_hash, audit_sink)
 
+        safe_sigma = sigma_val if (math.isfinite(sigma_val) and 0.0 <= sigma_val < 0.85) else 0.18
         upper_scores: Dict[str, float] = {}
         if isinstance(domain_scores, dict):
             for k, v in domain_scores.items():
@@ -316,10 +369,15 @@ class GatekeeperG1G6:
             d: round(min(1.0, max(0.0, upper_scores.get(d, DEFAULT_MATRIX_WEIGHTS[d]))), 6)
             for d in DOMAINS_8D
         }
-        new_hash = cls._record_pass(
-            "G5", norm, f"domains={len(sanitized)},sigma={sigma_val:.3f}", "8D váhy sanitizovány do [0,1].", trail, prev_hash, audit_sink
+        status_reason = (
+            "8D váhy sanitizovány do [0,1]."
+            if safe_sigma == sigma_val
+            else f"Měkký chat průchod (σ={sigma_val} omezeno na {safe_sigma})."
         )
-        return sanitized, new_hash
+        new_hash = cls._record_pass(
+            "G5", norm, f"domains={len(sanitized)},sigma={safe_sigma:.3f}", status_reason, trail, prev_hash, audit_sink
+        )
+        return sanitized, safe_sigma, new_hash
 
     @classmethod
     def _gate6(
@@ -329,6 +387,7 @@ class GatekeeperG1G6:
         trail: List[GateAuditRecord],
         prev_hash: str,
         audit_sink: Optional[Callable[[Dict[str, Any]], None]],
+        strict_tensor_gates: bool = True,
     ) -> Tuple[Optional[List[float]], float, str]:
         # Upper sanity cap (> ln(8) ≈ 2.07944 natů): rovnoměrné 8D rozdělení projde, blokuje se divergence/NaN
         norm = (
@@ -340,15 +399,18 @@ class GatekeeperG1G6:
         if embedding_vector is not None:
             corrupt = detect_corrupt_tensor_inputs(domain_scores=None, query_embedding=embedding_vector)
             if corrupt["has_corrupt_input"]:
-                cls._abort(
-                    "G6",
-                    norm,
-                    f"G6 selhala: {corrupt['reason']}",
-                    trail,
-                    prev_hash,
-                    audit_sink,
-                )
-            normalized_emb = normalize_l2_64d([float(x) for x in embedding_vector])
+                if strict_tensor_gates:
+                    cls._abort(
+                        "G6",
+                        norm,
+                        f"G6 selhala: {corrupt['reason']}",
+                        trail,
+                        prev_hash,
+                        audit_sink,
+                    )
+                normalized_emb = None
+            else:
+                normalized_emb = normalize_l2_64d([float(x) for x in embedding_vector])
 
         vals = [max(0.01, min(1.0, sanitized_scores[d])) for d in DOMAINS_8D]
         total = max(0.001, sum(vals))
@@ -358,7 +420,7 @@ class GatekeeperG1G6:
             if p > 1e-4:
                 entropy -= p * math.log(p)
 
-        if not math.isfinite(entropy) or entropy >= SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS:
+        if (not math.isfinite(entropy) or entropy >= SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS) and strict_tensor_gates:
             cls._abort(
                 "G6",
                 norm,
@@ -371,17 +433,18 @@ class GatekeeperG1G6:
                 audit_sink,
             )
 
+        safe_entropy = round(entropy, 6) if math.isfinite(entropy) else 0.0
         emb_dim = len(normalized_emb) if normalized_emb is not None else 0
         new_hash = cls._record_pass(
             "G6",
             norm,
-            f"entropy={entropy:.4f},emb_dim={emb_dim}",
+            f"entropy={safe_entropy:.4f},emb_dim={emb_dim}",
             "Integrita vektoru a entropie ověřena.",
             trail,
             prev_hash,
             audit_sink,
         )
-        return normalized_emb, round(entropy, 6), new_hash
+        return normalized_emb, safe_entropy, new_hash
 
     @classmethod
     def _chain_hash(cls, prev_hash: str, gate_id: str, status: str, detail: str) -> str:

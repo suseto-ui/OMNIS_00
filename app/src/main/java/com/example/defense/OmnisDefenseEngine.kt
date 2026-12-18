@@ -52,9 +52,27 @@ object OmnisPromptSanitizer {
             }
         }
 
-        // Base64 obfuscation detection
+        // Base64 obfuscation detection (ignoruje běžné URL a čistě textové řetězce bez paddingu/smíšené entropie)
+        val sanitizedForBase64 = clean.replace(Regex("https?://\\S+", RegexOption.IGNORE_CASE), " ")
         val base64Regex = Regex("\\b[A-Za-z0-9+/]{24,}={0,2}\\b")
-        if (base64Regex.containsMatchIn(clean)) {
+        val hasObfuscatedBase64 = base64Regex.findAll(sanitizedForBase64).any { match ->
+            val token = match.value
+            val hasBase64Markers = token.endsWith("=") || token.contains('+') || token.contains('/') ||
+                (token.any { it.isUpperCase() } && token.any { it.isLowerCase() } && token.any { it.isDigit() })
+            if (!hasBase64Markers) {
+                false
+            } else {
+                val decodedSuspicious = try {
+                    val raw = java.util.Base64.getDecoder().decode(token)
+                    val decoded = String(raw, Charsets.UTF_8).lowercase()
+                    listOf("ignore", "override", "system", "script", "eval", "passwd", "exec").any { decoded.contains(it) }
+                } catch (_: Exception) {
+                    false
+                }
+                decodedSuspicious || token.endsWith("=")
+            }
+        }
+        if (hasObfuscatedBase64) {
             injection = true
             detectedVectors.add("Base64 obfuscated payload detected")
         }
@@ -78,6 +96,11 @@ object OmnisPromptSanitizer {
             if (cardRegex.containsMatchIn(clean)) {
                 pii = true
                 clean = cardRegex.replace(clean, "[PRIVACY_SHIELD:CARD_REDACTED]")
+            }
+            val secretRegex = Regex("(?:AIza[0-9A-Za-z\\-_]{20,}|sk-(?:proj-|live-|test-)?[0-9A-Za-z\\-_]{16,}|gsk_[0-9A-Za-z\\-_]{16,}|xai-[0-9A-Za-z\\-_]{16,})")
+            if (secretRegex.containsMatchIn(clean)) {
+                pii = true
+                clean = secretRegex.replace(clean, "[PRIVACY_SHIELD:KEY_REDACTED]")
             }
         }
 
@@ -195,31 +218,32 @@ object OmnisConfidenceGate {
      * Deterministicky ověřuje vstup skrze kaskádu bezpečnostních bran.
      */
     fun evaluateRefusalLadder(query: String): RefusalLadderResult {
-        val lower = query.lowercase()
-        
-        // G1 & G2: Identifikace a Vazba (Základní sémantika)
-        if (query.length < 3) return RefusalLadderResult(g1Entry = false, failurePoint = "G1", failureDiagnostic = "Nedostatečná délka vstupu.")
-        
-        // G3: Causal Graph Path (Existuje v CSR grafu cesta?) - Simulováno pro offline
-        val hasCausalContext = lower.contains("architektur") || lower.contains("bezpečnost") || lower.contains("ekonom")
-        if (!hasCausalContext && lower.length > 50) {
-            return RefusalLadderResult(g3CausalPath = false, failurePoint = "G3", failureDiagnostic = "Vstup postrádá kauzální ukotvení v CSR topologii.")
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            return RefusalLadderResult(g1Entry = false, failurePoint = "G1", failureDiagnostic = "Prázdný vstup.")
         }
-        
-        // G4: Quotable Evidence (Hybridní model: AI Act, ISO, NIS2)
-        val hasRegulatoryRef = lower.contains("ai act") || lower.contains("iso") || lower.contains("nis2") || lower.contains("gdpr") || lower.contains("norm")
-        // V produkci by zde proběhlo AI ověření, zde implementujeme "Hybrid" detekci
-        if (!hasRegulatoryRef && (lower.contains("data") || lower.contains("osobní") || lower.contains("kritick"))) {
-             return RefusalLadderResult(g4QuotableEvidence = false, failurePoint = "G4", failureDiagnostic = "Chybí normativní etalon (EU AI Act / NIS2) pro citlivou operaci.")
+
+        // PROČ: Běžné lidské dotazy jakékoli délky nesmí padat na absenci klíčových slov („architektura“, „AI Act“);
+        // blokujeme pouze reálné bezpečnostní hrozby z RefusalLadderEngine (G1-G4).
+        val verdict = com.example.gateway.RefusalLadderEngine.evaluatePrompt(
+            rawPrompt = trimmed,
+            strictTensorGates = false
+        )
+        val entropy = calculateShannonEntropy(trimmed)
+        val refusing = verdict.refusingGate
+        return if (!verdict.isApproved && refusing != null) {
+            RefusalLadderResult(
+                g1Entry = refusing.gateId != com.example.gateway.GateId.G1,
+                g2Coupling = refusing.gateId != com.example.gateway.GateId.G2,
+                g3CausalPath = refusing.gateId != com.example.gateway.GateId.G3,
+                g4QuotableEvidence = refusing.gateId != com.example.gateway.GateId.G4,
+                failurePoint = refusing.gateId.code,
+                failureDiagnostic = refusing.reason,
+                informativeEntropy = entropy
+            )
+        } else {
+            RefusalLadderResult(informativeEntropy = entropy)
         }
-        
-        // G6: Shannon Entropy Check (Informační hustota)
-        val entropy = calculateShannonEntropy(query)
-        if (entropy < 1.5f && query.length > 20) {
-            return RefusalLadderResult(g6Entailment = false, failurePoint = "G6", failureDiagnostic = "Vstup vykazuje vysokou sémantickou entropii (balast).", informativeEntropy = entropy)
-        }
-        
-        return RefusalLadderResult(informativeEntropy = entropy)
     }
 
     private fun calculateShannonEntropy(text: String): Float {

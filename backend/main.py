@@ -511,14 +511,42 @@ async def database_unavailable_exception_handler(request: Request, exc: Database
 @app.exception_handler(SQLAlchemyError)
 async def sqlalchemy_exception_handler(request: Request, exc: SQLAlchemyError):
     """Intercepts and gracefully sanitizes database-level exceptions globally."""
-    logger.exception("CRITICAL: Database exception intercepted across router boundaries: %s", exc)
+    req_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+    logger.exception("CRITICAL: Database exception intercepted (request_id=%s): %s", req_id, exc)
     return JSONResponse(
         status_code=500,
         content={
             "status": "error",
+            "error_code": "DATABASE_ERROR",
             "type": "DatabaseOperationalFailure",
+            "user_message": "Služba databáze narazila na dočasnou chybu. Zkuste to prosím znovu.",
             "message": "A critical storage plane or relational integrity constraint error occurred within O.M.N.I.S.",
+            "request_id": req_id,
         },
+        headers={"X-Request-ID": req_id},
+    )
+
+
+@app.exception_handler(Exception)
+async def global_unhandled_exception_handler(request: Request, exc: Exception):
+    """Centrální záchytný handler nečekaných výjimek bez úniku stack trace ani PII/tajemství."""
+    req_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+    logger.error(
+        "Unhandled API exception on %s %s (request_id=%s): %s",
+        request.method,
+        request.url.path,
+        req_id,
+        type(exc).__name__,
+    )
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={
+            "status": "error",
+            "error_code": "INTERNAL_ERROR",
+            "user_message": "Na serveru došlo k neočekávané chybě. Zkuste to prosím znovu.",
+            "request_id": req_id,
+        },
+        headers={"X-Request-ID": req_id},
     )
 
 
@@ -708,7 +736,19 @@ async def run_unified_llm_cascade(
         requested_key_slot=req.key_slot,
         db=db,
     )
-    messages = req.to_messages()
+    messages = list(req.to_messages())
+    if not any(m.get("role") == "system" for m in messages):
+        try:
+            from backend.vault_config_service import get_active_prompt_policy
+
+            exp_mode = str(req.experience_mode or "STANDARD").strip().upper()
+            policy_key = "master_system_prompt" if exp_mode in ("EXPERT", "PRO", "DEEP") else "standard_chat_prompt"
+            policy = await get_active_prompt_policy(policy_key, db)
+            sys_text = str((policy or {}).get("content_text") or "").strip()
+            if sys_text:
+                messages.insert(0, {"role": "system", "content": sys_text})
+        except Exception as exc:
+            logger.warning("Prompt policy lookup degraded cleanly on /inference/cascade: %s", exc)
     est_in = estimate_messages_tokens(messages)
     ticket = await rate_limiter.check_and_reserve(
         request=request,
@@ -719,6 +759,10 @@ async def run_unified_llm_cascade(
     response.headers["X-RateLimit-Limit"] = str(ticket.limit)
     response.headers["X-RateLimit-Remaining"] = str(ticket.remaining)
 
+    import time as _time
+    timeout_s = min(45.0, float(get_inference_timeout_seconds()))
+    deadline_monotonic = _time.monotonic() + timeout_s
+
     cascade = get_llm_cascade()
     gen_fn = cascade.generate_completion
     gen_params = inspect.signature(gen_fn).parameters
@@ -727,10 +771,12 @@ async def run_unified_llm_cascade(
         gen_kwargs["preferred_model"] = effective_model
     if "preferred_key_slot" in gen_params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in gen_params.values()):
         gen_kwargs["preferred_key_slot"] = effective_slot
+    if "deadline_monotonic" in gen_params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in gen_params.values()):
+        gen_kwargs["deadline_monotonic"] = deadline_monotonic
 
     result = await run_with_timeout(
         gen_fn(messages, **gen_kwargs),
-        timeout_seconds=get_inference_timeout_seconds(),
+        timeout_seconds=timeout_s,
         operation_name="llm_cascade",
     )
     completion_text = str(result.get("content") or "") if isinstance(result, dict) else ""

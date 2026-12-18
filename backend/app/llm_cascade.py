@@ -8,13 +8,15 @@ Tiers (Server Vault Cloud Cascade):
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
+import random
 import time
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 try:
     from backend.config import OmnisSettings as _OmnisSettings
@@ -30,24 +32,19 @@ try:
 except ImportError:  # pragma: no cover
     httpx = None  # type: ignore[assignment]
 
-try:
-    from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
-except ImportError:  # pragma: no cover
-    def retry(*args, **kwargs):
-        def decorator(fn):
-            return fn
-        return decorator
-
-    def stop_after_attempt(*args, **kwargs):
-        return None
-
-    def wait_exponential(*args, **kwargs):
-        return None
-
-    def retry_if_exception_type(*args, **kwargs):
-        return None
-
 logger = logging.getLogger("omnis.llm_cascade")
+
+MODEL_SKIP_TTL_SECONDS = 1800.0
+DEFAULT_CASCADE_DEADLINE_SECONDS = 45.0
+AUTH_SKIP_TTL_SECONDS = 60.0
+
+DEFAULT_GEMINI_FALLBACK_MODELS: Tuple[str, ...] = (
+    "gemini-3.5-flash",
+    "gemini-2.5-flash",
+    "gemini-flash-latest",
+)
+DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"
+DEFAULT_OPENROUTER_MODEL = "openrouter/free"
 
 
 def parse_retry_after_seconds(header_value: Optional[str], default: float = 15.0) -> float:
@@ -71,7 +68,7 @@ class CircuitState(str, Enum):
 
 @dataclass
 class ProviderCircuitBreaker:
-    """Deterministický Circuit Breaker pro externí i lokální LLM poskytovatele."""
+    """Deterministický Circuit Breaker pro externí LLM poskytovatele a jednotlivé modely."""
 
     name: str
     failure_threshold: int = 2
@@ -172,7 +169,7 @@ class ProviderCircuitBreaker:
                 status_code=status_code,
             )
             logger.warning(
-                "CircuitBreaker OPEN provider=%s status_code=%s failures=%s cooldown_s=%.1f",
+                "CircuitBreaker OPEN target=%s status_code=%s failures=%s cooldown_s=%.1f",
                 self.name,
                 status_code,
                 self.failure_count,
@@ -216,6 +213,81 @@ def _resolve_provider_for_model(model_id: Optional[str]) -> Optional[str]:
     return None
 
 
+def _is_model_not_found_error(status_code: Optional[int], error_text: str) -> bool:
+    if status_code == 404:
+        return True
+    lowered = (error_text or "").lower()
+    if status_code == 400 and any(
+        needle in lowered
+        for needle in (
+            "model_not_found",
+            "does not exist",
+            "not found",
+            "not supported for generatecontent",
+            "unknown model",
+        )
+    ):
+        return True
+    return "model_not_found" in lowered
+
+
+def _is_context_overflow_error(status_code: Optional[int], error_text: str) -> bool:
+    if status_code not in (400, 413):
+        return False
+    lowered = (error_text or "").lower()
+    return any(
+        needle in lowered
+        for needle in (
+            "context_length_exceeded",
+            "context length",
+            "maximum context",
+            "too many tokens",
+            "token limit",
+            "prompt is too long",
+            "exceeds the maximum number of tokens",
+            "reduce the length",
+        )
+    )
+
+
+def _is_transient_http_status(status_code: Optional[int]) -> bool:
+    return status_code in (408, 500, 502, 503, 504, 529)
+
+
+def _trim_messages_for_context(messages: List[Dict[str, str]]) -> Optional[List[Dict[str, str]]]:
+    """
+    Ořeže nejstarší tahy historie konverzace při zachování systémové instrukce a posledního dotazu.
+    Vrací None, pokud už není co bezpečně zkrátit.
+    """
+    if len(messages) > 2:
+        system_msgs = [m for m in messages[:-1] if m.get("role") == "system"]
+        non_system_tail = [m for m in messages[:-1] if m.get("role") != "system"]
+        last_msg = messages[-1]
+        if non_system_tail:
+            # Odstraníme nejstarší polovinu historie (minimálně 1 zprávu)
+            drop_count = max(1, len(non_system_tail) // 2)
+            trimmed = system_msgs + non_system_tail[drop_count:] + [last_msg]
+            if len(trimmed) < len(messages):
+                return trimmed
+
+    # Pokud zbývá už jen 1–2 zprávy, zkrátíme extrémně dlouhý obsah posledního vstupu zleva
+    if messages:
+        last = dict(messages[-1])
+        content = str(last.get("content") or "")
+        if len(content) > 4000:
+            last["content"] = content[-3500:]
+            return list(messages[:-1]) + [last]
+    return None
+
+
+def _sanitize_error_snippet(raw_text: str) -> str:
+    """Odstraní potenciální klíče/tokeny z chybové zprávy před uložením do telemetrie."""
+    if not raw_text:
+        return ""
+    cleaned = str(raw_text).replace("\n", " ").replace("\r", " ").strip()
+    return cleaned[:220]
+
+
 class LLMCascadeRouter:
     def __init__(self, agent_config_path: Optional[Path] = None):
         settings = OmnisSettings()
@@ -231,12 +303,79 @@ class LLMCascadeRouter:
         self.openrouter_key = os.getenv("OPENROUTER_API_KEY", "")
         raw_mode = os.getenv("LLM_PROVIDER_MODE", settings.LLM_PROVIDER_MODE).lower()
         self.mode = "all" if raw_mode in ("", "gemma4_local") else raw_mode
+        self.clock: Callable[[], float] = time.monotonic
+
+        # Zpětně kompatibilní globální mapy jističů (např. pro ruční/testové přepnutí)
         self.breakers: Dict[str, ProviderCircuitBreaker] = {
             "groq": ProviderCircuitBreaker(name="groq"),
             "gemini": ProviderCircuitBreaker(name="gemini"),
             "openrouter": ProviderCircuitBreaker(name="openrouter"),
         }
+        # PROČ: Izolace selhání per (provider, model_id) zabrání tomu, aby 429/404 na jednom modelu zablokovalo ostatní modely a poskytovatele.
+        self.model_breakers: Dict[str, ProviderCircuitBreaker] = {}
+        self.skipped_models: Dict[str, Dict[str, Any]] = {}
+        self._provider_auth_blocked_until: Dict[str, float] = {}
+        self.admin_alerts: List[Dict[str, Any]] = []
         self._last_http_failures: Dict[str, Dict[str, Any]] = {}
+
+    def _get_model_breaker(self, provider: str, model_id: str) -> ProviderCircuitBreaker:
+        key = f"{provider}:{model_id}"
+        breaker = self.model_breakers.get(key)
+        if breaker is None:
+            breaker = ProviderCircuitBreaker(
+                name=key,
+                failure_threshold=2,
+                recovery_timeout_seconds=15.0,
+                clock=self.clock,
+            )
+            self.model_breakers[key] = breaker
+        return breaker
+
+    def _is_model_skipped(self, provider: str, model_id: str) -> bool:
+        key = f"{provider}:{model_id}"
+        entry = self.skipped_models.get(key)
+        if not entry:
+            return False
+        if self.clock() >= float(entry.get("until", 0.0)):
+            self.skipped_models.pop(key, None)
+            return False
+        return True
+
+    def _mark_model_skipped(self, provider: str, model_id: str, status_code: Optional[int], reason: str) -> None:
+        key = f"{provider}:{model_id}"
+        now = self.clock()
+        self.skipped_models[key] = {
+            "provider": provider,
+            "model_id": model_id,
+            "status_code": status_code,
+            "reason": reason[:180],
+            "until": now + MODEL_SKIP_TTL_SECONDS,
+        }
+        self._record_admin_alert(
+            provider=provider,
+            model_id=model_id,
+            status_code=status_code,
+            message=f"Model {model_id} označen jako dočasně nedostupný ({MODEL_SKIP_TTL_SECONDS:.0f}s): {reason}",
+        )
+
+    def _record_admin_alert(
+        self,
+        *,
+        provider: str,
+        model_id: Optional[str],
+        status_code: Optional[int],
+        message: str,
+    ) -> None:
+        alert = {
+            "provider": provider,
+            "model_id": model_id,
+            "status_code": status_code,
+            "message": _sanitize_error_snippet(message),
+            "timestamp": time.time(),
+        }
+        self.admin_alerts.append(alert)
+        if len(self.admin_alerts) > 25:
+            self.admin_alerts = self.admin_alerts[-25:]
 
     def _discover_env_gemini_entries(self) -> List[Dict[str, str]]:
         candidates = [
@@ -325,9 +464,13 @@ class LLMCascadeRouter:
         if "allow_failover_on_manual" in vault_config and vault_config["allow_failover_on_manual"] is not None:
             self.allow_failover_on_manual = bool(vault_config["allow_failover_on_manual"])
 
-        for b in self.breakers.values():
-            if vault_config.get("reset_breakers"):
+        if vault_config.get("reset_breakers"):
+            for b in self.breakers.values():
                 b.record_success()
+            for mb in self.model_breakers.values():
+                mb.record_success()
+            self.skipped_models.clear()
+            self._provider_auth_blocked_until.clear()
         logger.info(
             "LLMCascadeRouter reloaded from vault (mode=%s, key_seq=%s, gemini_slots=%d, has_groq=%s, has_openrouter=%s)",
             self.mode,
@@ -388,17 +531,72 @@ class LLMCascadeRouter:
         except Exception:
             pass
 
-    def _record_http_failure_meta(self, provider: str, status_code: int, retry_after_header: Optional[str]) -> None:
+    def _record_http_failure_meta(
+        self,
+        provider: str,
+        status_code: int,
+        retry_after_header: Optional[str],
+        detail: str = "",
+        model_id: Optional[str] = None,
+    ) -> None:
         retry_after = parse_retry_after_seconds(retry_after_header) if status_code == 429 else None
-        self._last_http_failures[provider] = {
+        meta = {
             "status_code": status_code,
             "retry_after_seconds": retry_after,
+            "detail": _sanitize_error_snippet(detail),
+            "model_id": model_id,
+        }
+        self._last_http_failures[provider] = meta
+        if model_id:
+            self._last_http_failures[f"{provider}:{model_id}"] = meta
+
+    def _pop_http_failure_meta(self, provider: str, model_id: Optional[str] = None) -> Dict[str, Any]:
+        if model_id:
+            specific = self._last_http_failures.pop(f"{provider}:{model_id}", None)
+            if specific is not None:
+                self._last_http_failures.pop(provider, None)
+                return specific
+        return self._last_http_failures.pop(provider, {})
+
+    def _classify_exception_meta(self, exc: Exception) -> Dict[str, Any]:
+        msg = str(exc or "")
+        lowered = msg.lower()
+        status_code: Optional[int] = None
+        for code in (429, 404, 403, 401, 400, 504, 503, 502, 500, 529):
+            if f" {code}" in lowered or lowered.startswith(str(code)) or f"http {code}" in lowered or f"status {code}" in lowered:
+                status_code = code
+                break
+        if status_code is None and ("timeout" in lowered or isinstance(exc, asyncio.TimeoutError)):
+            status_code = 504
+        retry_after = 15.0 if status_code == 429 else None
+        return {
+            "status_code": status_code,
+            "retry_after_seconds": retry_after,
+            "detail": _sanitize_error_snippet(msg),
         }
 
     def get_breaker_status(self) -> Dict[str, Any]:
         snapshots = {k: b.snapshot() for k, b in self.breakers.items()}
-        tripped = [k for k, b in self.breakers.items() if b.state != CircuitState.CLOSED]
-        max_cooldown = max((s["cooldown_remaining_seconds"] for s in snapshots.values()), default=0.0)
+        model_snapshots = {k: b.snapshot() for k, b in self.model_breakers.items()}
+        tripped_providers = [k for k, b in self.breakers.items() if b.state != CircuitState.CLOSED]
+        tripped_models = [k for k, b in self.model_breakers.items() if b.state != CircuitState.CLOSED]
+        now = self.clock()
+        active_skips = {
+            k: {
+                "provider": v["provider"],
+                "model_id": v["model_id"],
+                "status_code": v["status_code"],
+                "reason": v["reason"],
+                "remaining_seconds": round(max(0.0, float(v["until"]) - now), 1),
+            }
+            for k, v in self.skipped_models.items()
+            if float(v.get("until", 0.0)) > now
+        }
+        max_cooldown = max(
+            [s["cooldown_remaining_seconds"] for s in snapshots.values()]
+            + [s["cooldown_remaining_seconds"] for s in model_snapshots.values()],
+            default=0.0,
+        )
         return {
             "mode": self.mode,
             "execution_model": self.execution_model,
@@ -407,20 +605,16 @@ class LLMCascadeRouter:
             "active_key_slot": self.active_key_slot,
             "allow_failover_on_manual": self.allow_failover_on_manual,
             "gemini_pool_size": len(self.gemini_entries) or (1 if self.gemini_key else 0),
-            "degraded_mode": len(tripped) > 0,
-            "tripped_providers": tripped,
+            "degraded_mode": len(tripped_providers) > 0 or len(tripped_models) > 0 or len(active_skips) > 0,
+            "tripped_providers": tripped_providers,
+            "tripped_models": tripped_models,
+            "skipped_models": active_skips,
             "max_cooldown_remaining_seconds": max_cooldown,
             "breakers": snapshots,
+            "model_breakers": model_snapshots,
+            "admin_alerts": list(self.admin_alerts[-5:]),
         }
 
-    @retry(
-        stop=stop_after_attempt(2),
-        wait=wait_exponential(multiplier=1, min=1, max=4),
-        retry=retry_if_exception_type(
-            (httpx.RequestError, httpx.TimeoutException) if httpx is not None else (OSError, TimeoutError)
-        ),
-        reraise=False,
-    )
     async def _call_openai_compatible(
         self,
         base_url: str,
@@ -445,26 +639,42 @@ class LLMCascadeRouter:
             "max_tokens": max_tokens,
         }
 
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with httpx.AsyncClient(timeout=max(1.0, float(timeout))) as client:
             resp = await client.post(f"{base_url.rstrip('/')}/chat/completions", json=payload, headers=headers)
             if resp.status_code == 200:
                 if provider_key:
-                    self._last_http_failures.pop(provider_key, None)
+                    self._pop_http_failure_meta(provider_key, model)
                 data = resp.json()
-                return data["choices"][0]["message"]["content"]
+                choices = data.get("choices") or []
+                if not choices:
+                    if provider_key:
+                        self._record_http_failure_meta(provider_key, 502, None, "Empty choices array", model_id=model)
+                    return None
+                msg = (choices[0].get("message") or {})
+                content = msg.get("content")
+                if not isinstance(content, str) or not content.strip():
+                    if provider_key:
+                        self._record_http_failure_meta(provider_key, 502, None, "Blank completion content", model_id=model)
+                    return None
+                return content
+            body_text = ""
+            try:
+                body_text = str(getattr(resp, "text", "") or "")
+                if not body_text and callable(getattr(resp, "json", None)):
+                    body_text = str(resp.json())
+            except Exception:
+                body_text = ""
             if provider_key:
-                self._record_http_failure_meta(provider_key, resp.status_code, resp.headers.get("Retry-After"))
-            logger.warning("Provider at %s returned status %s", base_url, resp.status_code)
+                self._record_http_failure_meta(
+                    provider_key,
+                    resp.status_code,
+                    resp.headers.get("Retry-After"),
+                    detail=body_text,
+                    model_id=model,
+                )
+            logger.warning("Provider at %s (%s) returned status %s", base_url, model, resp.status_code)
         return None
 
-    @retry(
-        stop=stop_after_attempt(2),
-        wait=wait_exponential(multiplier=1, min=1, max=4),
-        retry=retry_if_exception_type(
-            (httpx.RequestError, httpx.TimeoutException) if httpx is not None else (OSError, TimeoutError)
-        ),
-        reraise=False,
-    )
     async def _call_gemini_rest(
         self,
         api_key: str,
@@ -478,48 +688,81 @@ class LLMCascadeRouter:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
 
+        system_parts: List[str] = []
         formatted_contents = []
         for m in messages:
-            role = "user" if m.get("role") == "user" else "model"
-            formatted_contents.append({"role": role, "parts": [{"text": m.get("content", "")}]})
+            msg_role = (m.get("role") or "user").lower()
+            text_val = str(m.get("content") or "")
+            if not text_val.strip():
+                continue
+            if msg_role == "system":
+                system_parts.append(text_val)
+            else:
+                role = "user" if msg_role == "user" else "model"
+                formatted_contents.append({"role": role, "parts": [{"text": text_val}]})
 
-        payload = {
+        if not formatted_contents:
+            formatted_contents.append({"role": "user", "parts": [{"text": "\n".join(system_parts) or "Ahoj"}]})
+
+        payload: Dict[str, Any] = {
             "contents": formatted_contents,
             "generationConfig": {"temperature": 0.2},
         }
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        if system_parts:
+            payload["systemInstruction"] = {"parts": [{"text": "\n\n".join(system_parts)}]}
+
+        async with httpx.AsyncClient(timeout=max(1.0, float(timeout))) as client:
             resp = await client.post(url, json=payload, headers=headers)
             if resp.status_code == 200:
-                self._last_http_failures.pop("gemini", None)
+                self._pop_http_failure_meta("gemini", model)
                 data = resp.json()
                 candidates = data.get("candidates", [])
                 if candidates:
-                    parts = candidates[0].get("content", {}).get("parts", [])
-                    if parts:
-                        return parts[0].get("text", "")
-            self._record_http_failure_meta("gemini", resp.status_code, resp.headers.get("Retry-After"))
+                    first = candidates[0]
+                    parts = first.get("content", {}).get("parts", [])
+                    text_out = "".join(str(p.get("text", "")) for p in parts if isinstance(p, dict))
+                    if text_out.strip():
+                        return text_out
+                    finish_reason = first.get("finishReason") or "EMPTY_CANDIDATE"
+                    self._record_http_failure_meta(
+                        "gemini",
+                        502,
+                        None,
+                        detail=f"Empty candidate ({finish_reason})",
+                        model_id=model,
+                    )
+                    return None
+                self._record_http_failure_meta("gemini", 502, None, detail="No candidates returned", model_id=model)
+                return None
+
+            body_text = ""
+            try:
+                body_text = str(getattr(resp, "text", "") or "")
+                if not body_text and callable(getattr(resp, "json", None)):
+                    body_text = str(resp.json())
+            except Exception:
+                body_text = ""
+            self._record_http_failure_meta(
+                "gemini",
+                resp.status_code,
+                resp.headers.get("Retry-After"),
+                detail=body_text,
+                model_id=model,
+            )
             logger.warning("Gemini REST API (%s) returned status %s", model, resp.status_code)
         return None
 
-    async def generate_completion(
+    def _build_diverse_execution_plan(
         self,
-        messages: List[Dict[str, str]],
-        override_mode: Optional[str] = None,
-        preferred_model: Optional[str] = None,
-        preferred_key_slot: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        *,
+        active_mode: str,
+        target_model: Optional[str],
+        preferred_provider: Optional[str],
+    ) -> List[Tuple[str, str]]:
         """
-        Spustí kaskádové volání LLM poskytovatelů s Circuit Breakerem,
-        výběrem přesného modelu a automatickou/manuální 3-klíčovou sekvencí Gemini.
+        Sestaví plán průchodu tak, aby při selhání primárního modelu/poskytovatele
+        následoval nejdříve jiný nezávislý poskytovatel a teprve poté sekundární modely.
         """
-        active_mode = (override_mode or self.mode).lower()
-        target_model = (preferred_model or "").strip() or None
-        preferred_provider = _resolve_provider_for_model(target_model)
-
-        if preferred_key_slot and (override_mode is None or active_mode == "all"):
-            if not preferred_provider:
-                preferred_provider = "gemini"
-
         default_order = ["groq", "gemini", "openrouter"]
         if active_mode == "all" or not active_mode:
             tier_order = list(default_order)
@@ -531,143 +774,374 @@ class LLMCascadeRouter:
         else:
             tier_order = list(default_order)
 
+        default_gemini = self.gemini_model or os.getenv("GEMINI_MODEL", OmnisSettings().GEMINI_MODEL)
+        gemini_models: List[str] = []
+        for m in (
+            target_model if preferred_provider == "gemini" else None,
+            default_gemini,
+            *DEFAULT_GEMINI_FALLBACK_MODELS,
+        ):
+            if m and m not in gemini_models:
+                gemini_models.append(m)
+
+        provider_models: Dict[str, List[str]] = {
+            "groq": [target_model] if preferred_provider == "groq" and target_model else [DEFAULT_GROQ_MODEL],
+            "gemini": gemini_models,
+            "openrouter": [target_model] if preferred_provider == "openrouter" and target_model else [DEFAULT_OPENROUTER_MODEL],
+        }
+
+        plan: List[Tuple[str, str]] = []
+        max_depth = max(len(provider_models[p]) for p in tier_order)
+        for depth in range(max_depth):
+            for provider in tier_order:
+                models_for_p = provider_models[provider]
+                if depth < len(models_for_p):
+                    plan.append((provider, models_for_p[depth]))
+        return plan
+
+    async def _invoke_slot_with_recovery(
+        self,
+        *,
+        provider: str,
+        model_id: str,
+        messages: List[Dict[str, str]],
+        deadline_monotonic: float,
+        gemini_candidate: Optional[Dict[str, str]] = None,
+    ) -> Tuple[Optional[str], Dict[str, Any]]:
+        """
+        Provede volání konkrétního slotu se sdíleným deadlinem, ořezem kontextu (1x)
+        a maximálně jedním rychlým jitterovaným opakovaním pro dočasné chyby 5xx/síť.
+        """
+        current_messages = list(messages)
+        trimmed_once = False
+        retried_transient = False
+
+        while True:
+            remaining = deadline_monotonic - self.clock()
+            if remaining <= 0.6:
+                return None, {"status_code": 504, "detail": "Cascade deadline exhausted", "timeout": True}
+
+            per_call_timeout = min(15.0 if provider == "openrouter" else 12.0, max(1.5, remaining - 0.3))
+            meta: Dict[str, Any] = {}
+            exc_obj: Optional[Exception] = None
+            raw_res: Optional[str] = None
+
+            try:
+                if provider == "groq":
+                    raw_res = await self._call_openai_compatible(
+                        "https://api.groq.com/openai/v1",
+                        self.groq_key,
+                        model_id,
+                        current_messages,
+                        timeout=per_call_timeout,
+                        provider_key="groq",
+                    )
+                elif provider == "openrouter":
+                    raw_res = await self._call_openai_compatible(
+                        "https://openrouter.ai/api/v1",
+                        self.openrouter_key,
+                        model_id,
+                        current_messages,
+                        timeout=per_call_timeout,
+                        provider_key="openrouter",
+                    )
+                elif provider == "gemini" and gemini_candidate is not None:
+                    raw_res = await self._call_gemini_rest(
+                        gemini_candidate["raw_key"],
+                        current_messages,
+                        timeout=per_call_timeout,
+                        model_override=model_id,
+                    )
+            except Exception as exc:
+                exc_obj = exc
+                meta = self._classify_exception_meta(exc)
+
+            if isinstance(raw_res, str) and raw_res.strip():
+                return raw_res, {}
+
+            if exc_obj is None:
+                meta = self._pop_http_failure_meta(provider, model_id)
+                if not meta:
+                    meta = {"status_code": 502, "detail": "Empty response"}
+
+            status_code = meta.get("status_code")
+            detail_str = str(meta.get("detail") or (str(exc_obj) if exc_obj else ""))
+
+            # 1. Context overflow -> ořež nejstarší tahy a jednorázově zopakuj
+            if not trimmed_once and _is_context_overflow_error(status_code, detail_str):
+                trimmed = _trim_messages_for_context(current_messages)
+                if trimmed is not None and (deadline_monotonic - self.clock()) > 3.0:
+                    trimmed_once = True
+                    current_messages = trimmed
+                    logger.info("Context overflow on %s:%s -> trimmed history and retrying once", provider, model_id)
+                    continue
+
+            # 2. Dočasná chyba (500/502/503/529 nebo síť/timeout) -> max 1 rychlý jitter retry pokud zbývá rozpočet
+            is_transient = (exc_obj is not None and status_code not in (400, 401, 403, 404, 429)) or _is_transient_http_status(status_code)
+            if is_transient and not retried_transient and (deadline_monotonic - self.clock()) > 6.0:
+                retried_transient = True
+                jitter = random.uniform(0.15, 0.45)
+                if (deadline_monotonic - self.clock()) > (jitter + 2.0):
+                    await asyncio.sleep(jitter)
+                    continue
+
+            return None, meta
+
+    async def generate_completion(
+        self,
+        messages: List[Dict[str, str]],
+        override_mode: Optional[str] = None,
+        preferred_model: Optional[str] = None,
+        preferred_key_slot: Optional[str] = None,
+        deadline_monotonic: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """
+        Spustí odolné kaskádové volání LLM poskytovatelů s izolací jističů per (provider, model_id),
+        sdíleným časovým rozpočtem, diverzitou poskytovatelů a 3-klíčovou sekvencí Gemini.
+        """
+        now = self.clock()
+        effective_deadline = (
+            deadline_monotonic
+            if deadline_monotonic is not None
+            else now + DEFAULT_CASCADE_DEADLINE_SECONDS
+        )
+
+        active_mode = (override_mode or self.mode).lower()
+        target_model = (preferred_model or "").strip() or None
+        preferred_provider = _resolve_provider_for_model(target_model)
+
+        if preferred_key_slot and (override_mode is None or active_mode == "all"):
+            if not preferred_provider:
+                preferred_provider = "gemini"
+
+        execution_plan = self._build_diverse_execution_plan(
+            active_mode=active_mode,
+            target_model=target_model,
+            preferred_provider=preferred_provider,
+        )
+
         tiers_tried: List[str] = []
         skipped_open_breakers: List[str] = []
+        provider_auth_failed: set[str] = set()
+        had_rate_limit = False
+        had_auth_error = False
+        had_timeout = False
+        min_retry_after: Optional[float] = None
+        provider_errors: List[str] = []
 
-        for tier in tier_order:
-            if tier == "groq":
-                if not self.groq_key:
-                    continue
-                breaker = self.breakers["groq"]
-                if breaker.allow_request():
-                    tiers_tried.append("Tier 1 (GroqCloud)")
-                    groq_model = target_model if preferred_provider == "groq" else "llama-3.3-70b-versatile"
-                    try:
-                        res = await self._call_openai_compatible(
-                            "https://api.groq.com/openai/v1",
-                            self.groq_key,
-                            groq_model,
-                            messages,
-                            timeout=12.0,
-                            provider_key="groq",
-                        )
-                        if res:
-                            breaker.record_success()
-                            return {
-                                "status": "success",
-                                "provider": "Tier 2: GroqCloud",
-                                "model_used": groq_model,
-                                "key_slot_used": "GROQ_PRIMARY",
-                                "content": res,
-                            }
-                        meta = self._last_http_failures.pop("groq", {})
-                        breaker.record_failure(
-                            "Empty or non-200 response from GroqCloud",
-                            status_code=meta.get("status_code"),
-                            retry_after_seconds=meta.get("retry_after_seconds"),
-                        )
-                    except Exception as exc:
-                        breaker.record_failure(str(exc))
-                        logger.info("Tier 2 GroqCloud failed: %s", exc)
-                else:
-                    skipped_open_breakers.append("groq")
+        tier_labels = {
+            "groq": "Tier 1 (GroqCloud)",
+            "gemini": "Tier 3 (Google Gemini Free Tier)",
+            "openrouter": "Tier 4 (OpenRouter Free)",
+        }
 
-            elif tier == "gemini":
-                candidates = self._ordered_gemini_candidates(preferred_key_slot=preferred_key_slot)
-                if not candidates:
+        for provider, model_id in execution_plan:
+            if (effective_deadline - self.clock()) <= 0.6:
+                had_timeout = True
+                break
+
+            # Přeskoč poskytovatele bez klíče v trezoru
+            if provider == "groq" and not self.groq_key:
+                continue
+            if provider == "openrouter" and not self.openrouter_key:
+                continue
+            gemini_candidates: List[Dict[str, str]] = []
+            if provider == "gemini":
+                gemini_candidates = self._ordered_gemini_candidates(preferred_key_slot=preferred_key_slot)
+                if not gemini_candidates:
                     continue
-                breaker = self.breakers["gemini"]
-                if breaker.allow_request():
-                    tiers_tried.append("Tier 3 (Google Gemini Free Tier)")
-                    gemini_model = target_model if preferred_provider == "gemini" else (
-                        self.gemini_model or os.getenv("GEMINI_MODEL", OmnisSettings().GEMINI_MODEL)
+
+            # Zkontroluj dočasně zneplatněný klíč poskytovatele (401/403)
+            auth_until = self._provider_auth_blocked_until.get(provider, 0.0)
+            if provider in provider_auth_failed or (auth_until > self.clock()):
+                continue
+
+            # Respektuj explicitní/ruční globální přerušení poskytovatele
+            provider_breaker = self.breakers[provider]
+            if not provider_breaker.allow_request():
+                if provider not in skipped_open_breakers:
+                    skipped_open_breakers.append(provider)
+                if provider_breaker.retry_after_seconds:
+                    rem = provider_breaker.cooldown_remaining_seconds()
+                    if rem > 0:
+                        min_retry_after = rem if min_retry_after is None else min(min_retry_after, rem)
+                continue
+
+            # Izolovaný skip & circuit breaker pro konkrétní (provider, model_id)
+            if self._is_model_skipped(provider, model_id):
+                continue
+
+            model_breaker = self._get_model_breaker(provider, model_id)
+            if not model_breaker.allow_request():
+                slot_tag = f"{provider}:{model_id}"
+                if slot_tag not in skipped_open_breakers:
+                    skipped_open_breakers.append(slot_tag)
+                rem = model_breaker.cooldown_remaining_seconds()
+                if rem > 0:
+                    min_retry_after = rem if min_retry_after is None else min(min_retry_after, rem)
+                continue
+
+            label = tier_labels[provider]
+            if label not in tiers_tried:
+                tiers_tried.append(label)
+
+            if provider in ("groq", "openrouter"):
+                res_text, meta = await self._invoke_slot_with_recovery(
+                    provider=provider,
+                    model_id=model_id,
+                    messages=messages,
+                    deadline_monotonic=effective_deadline,
+                )
+                if res_text:
+                    provider_breaker.record_success()
+                    model_breaker.record_success()
+                    return {
+                        "status": "success",
+                        "provider": "Tier 2: GroqCloud" if provider == "groq" else "Tier 4: OpenRouter Free",
+                        "model_used": model_id,
+                        "key_slot_used": "GROQ_PRIMARY" if provider == "groq" else "OPENROUTER_PRIMARY",
+                        "content": res_text,
+                    }
+
+                status_code = meta.get("status_code")
+                detail_str = str(meta.get("detail") or "Provider failure")
+                provider_errors.append(f"{provider}:{model_id}={status_code or 'err'}")
+                if meta.get("timeout") or status_code == 504:
+                    had_timeout = True
+
+                if status_code in (401, 403):
+                    had_auth_error = True
+                    provider_auth_failed.add(provider)
+                    self._provider_auth_blocked_until[provider] = self.clock() + AUTH_SKIP_TTL_SECONDS
+                    self._record_admin_alert(
+                        provider=provider,
+                        model_id=model_id,
+                        status_code=status_code,
+                        message=f"Neplatný nebo odepřený API klíč pro {provider} (HTTP {status_code}).",
                     )
-                    last_meta: Dict[str, Any] = {}
-                    last_exc: Optional[str] = None
-                    for cand in candidates:
-                        slot_name = cand["slot_name"]
-                        raw_key = cand["raw_key"]
-                        try:
-                            res = await self._call_gemini_rest(
-                                raw_key,
-                                messages,
-                                timeout=12.0,
-                                model_override=gemini_model,
-                            )
-                            if res:
-                                self.active_key_slot = slot_name
-                                self.gemini_key = raw_key
-                                self._sync_key_pool_slot(slot_name, success=True)
-                                breaker.record_success()
-                                return {
-                                    "status": "success",
-                                    "provider": "Tier 3: Google Gemini",
-                                    "model_used": gemini_model,
-                                    "key_slot_used": slot_name,
-                                    "key_masked": cand.get("masked", _mask_key_preview(raw_key)),
-                                    "content": res,
-                                }
-                            meta = self._last_http_failures.pop("gemini", {})
-                            last_meta = meta
-                            status_code = meta.get("status_code")
-                            err_desc = f"HTTP {status_code or 'empty'} on slot {slot_name}"
-                            self._sync_key_pool_slot(slot_name, success=False, error_detail=err_desc)
-                            logger.warning("Gemini slot %s failed (%s); trying next slot in 3-key sequence.", slot_name, err_desc)
-                        except Exception as exc:
-                            last_exc = str(exc)
-                            self._sync_key_pool_slot(slot_name, success=False, error_detail=last_exc)
-                            logger.info("Tier 3 Gemini slot %s exception: %s", slot_name, exc)
-
-                    breaker.record_failure(
-                        last_exc or f"All {len(candidates)} Gemini key slots failed",
-                        status_code=last_meta.get("status_code"),
-                        retry_after_seconds=last_meta.get("retry_after_seconds"),
-                    )
-                else:
-                    skipped_open_breakers.append("gemini")
-
-            elif tier == "openrouter":
-                if not self.openrouter_key:
                     continue
-                breaker = self.breakers["openrouter"]
-                if breaker.allow_request():
-                    tiers_tried.append("Tier 4 (OpenRouter Free)")
-                    or_model = target_model if preferred_provider == "openrouter" else "openrouter/free"
-                    try:
-                        res = await self._call_openai_compatible(
-                            "https://openrouter.ai/api/v1",
-                            self.openrouter_key,
-                            or_model,
-                            messages,
-                            timeout=15.0,
-                            provider_key="openrouter",
+
+                if _is_model_not_found_error(status_code, detail_str):
+                    self._mark_model_skipped(provider, model_id, status_code, detail_str)
+                    continue
+
+                retry_sec = meta.get("retry_after_seconds")
+                if status_code == 429:
+                    had_rate_limit = True
+                    eff_retry = retry_sec if retry_sec is not None else 15.0
+                    min_retry_after = eff_retry if min_retry_after is None else min(min_retry_after, eff_retry)
+                model_breaker.record_failure(
+                    detail_str,
+                    status_code=status_code,
+                    retry_after_seconds=retry_sec,
+                )
+            else:
+                # Gemini: projdeme kandidátní sloty klíčů pro vybraný model
+                last_meta: Dict[str, Any] = {}
+                auth_failed_slots = 0
+                for cand in gemini_candidates:
+                    if (effective_deadline - self.clock()) <= 0.6:
+                        had_timeout = True
+                        break
+                    slot_name = cand["slot_name"]
+                    raw_key = cand["raw_key"]
+                    res_text, meta = await self._invoke_slot_with_recovery(
+                        provider="gemini",
+                        model_id=model_id,
+                        messages=messages,
+                        deadline_monotonic=effective_deadline,
+                        gemini_candidate=cand,
+                    )
+                    if res_text:
+                        self.active_key_slot = slot_name
+                        self.gemini_key = raw_key
+                        self._sync_key_pool_slot(slot_name, success=True)
+                        provider_breaker.record_success()
+                        model_breaker.record_success()
+                        return {
+                            "status": "success",
+                            "provider": "Tier 3: Google Gemini",
+                            "model_used": model_id,
+                            "key_slot_used": slot_name,
+                            "key_masked": cand.get("masked", _mask_key_preview(raw_key)),
+                            "content": res_text,
+                        }
+
+                    last_meta = meta
+                    status_code = meta.get("status_code")
+                    detail_str = str(meta.get("detail") or f"HTTP {status_code or 'empty'}")
+                    self._sync_key_pool_slot(slot_name, success=False, error_detail=f"HTTP {status_code or 'empty'}: {detail_str}")
+                    if meta.get("timeout") or status_code == 504:
+                        had_timeout = True
+
+                    if status_code in (401, 403):
+                        had_auth_error = True
+                        auth_failed_slots += 1
+                        self._record_admin_alert(
+                            provider="gemini",
+                            model_id=model_id,
+                            status_code=status_code,
+                            message=f"Gemini slot {slot_name} vrátil HTTP {status_code}.",
                         )
-                        if res:
-                            breaker.record_success()
-                            return {
-                                "status": "success",
-                                "provider": "Tier 4: OpenRouter Free",
-                                "model_used": or_model,
-                                "key_slot_used": "OPENROUTER_PRIMARY",
-                                "content": res,
-                            }
-                        meta = self._last_http_failures.pop("openrouter", {})
-                        breaker.record_failure(
-                            "Empty or non-200 response from OpenRouter",
-                            status_code=meta.get("status_code"),
-                            retry_after_seconds=meta.get("retry_after_seconds"),
-                        )
-                    except Exception as exc:
-                        breaker.record_failure(str(exc))
-                        logger.info("Tier 4 OpenRouter failed: %s", exc)
-                else:
-                    skipped_open_breakers.append("openrouter")
+                        continue
+
+                    if _is_model_not_found_error(status_code, detail_str):
+                        self._mark_model_skipped("gemini", model_id, status_code, detail_str)
+                        break
+
+                last_code = last_meta.get("status_code")
+                last_detail = str(last_meta.get("detail") or f"All {len(gemini_candidates)} Gemini slots failed")
+                if last_code in (401, 403) and auth_failed_slots >= len(gemini_candidates):
+                    provider_auth_failed.add("gemini")
+                    self._provider_auth_blocked_until["gemini"] = self.clock() + AUTH_SKIP_TTL_SECONDS
+                if not self._is_model_skipped("gemini", model_id):
+                    retry_sec = last_meta.get("retry_after_seconds")
+                    if last_code == 429:
+                        had_rate_limit = True
+                        eff_retry = retry_sec if retry_sec is not None else 15.0
+                        min_retry_after = eff_retry if min_retry_after is None else min(min_retry_after, eff_retry)
+                    model_breaker.record_failure(
+                        last_detail,
+                        status_code=last_code,
+                        retry_after_seconds=retry_sec,
+                    )
+                    provider_errors.append(f"gemini:{model_id}={last_code or 'err'}")
 
         breaker_status = self.get_breaker_status()
+        retry_after_final = round(min_retry_after, 1) if min_retry_after is not None else None
+        if not tiers_tried and not skipped_open_breakers:
+            error_code = "NO_PROVIDER_CONFIGURED"
+            user_message = "AI služba není na serveru momentálně nakonfigurována. Kontaktujte prosím správce."
+        elif had_rate_limit or (skipped_open_breakers and min_retry_after is not None):
+            error_code = "RATE_LIMITED"
+            wait_sec = int(max(5, round(min_retry_after or 15)))
+            user_message = f"AI služba je dočasně přetížená. Zkuste to prosím znovu za {wait_sec} sekund."
+            retry_after_final = float(wait_sec)
+        elif had_timeout:
+            error_code = "DEADLINE_EXCEEDED"
+            user_message = "Zpracování dotazu trvalo příliš dlouho. Zkuste prosím dotaz odeslat znovu."
+        elif had_auth_error and not tiers_tried:
+            error_code = "UNAUTHENTICATED_PROVIDER"
+            user_message = "Přístup k AI poskytovateli je dočasně nedostupný. Kontaktujte prosím správce."
+        else:
+            error_code = "PROVIDER_UNAVAILABLE"
+            user_message = "AI služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu."
+
+        provider_summary = {
+            "tiers_tried": tiers_tried,
+            "open_circuit_breakers": skipped_open_breakers,
+            "skipped_models": list(breaker_status.get("skipped_models", {}).keys()),
+            "failures": provider_errors[-10:],
+            "retry_after_seconds": retry_after_final,
+        }
         return {
             "status": "fallback",
             "degraded_mode": True,
             "provider": "CircuitBreaker Standby",
+            "error_code": error_code,
+            "user_message": user_message,
+            "retry_after_seconds": retry_after_final,
+            "provider_summary": provider_summary,
             "tiers_tried": tiers_tried,
             "open_circuit_breakers": skipped_open_breakers,
             "breaker_status": breaker_status,

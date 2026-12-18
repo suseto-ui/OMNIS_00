@@ -101,8 +101,10 @@ def test_gemini_api_outage_zero_simulation_fallback():
 
                 assert response.status_code == 200
                 data = response.json()
-                assert "Zero-Simulation Policy" in data["answer"]
-                assert "⚠️ **Upozornění:**" in data["answer"]
+                assert "nedostupn" in data["answer"].lower()
+                assert "Zero-Simulation Policy" not in data["answer"]
+                assert "⚠️" not in data["answer"]
+                assert "Zero-Simulation Policy" in (data.get("cognitive_process") or "")
                 assert data["impact_matrix"]["composite_score"] == 0.0
                 assert "Falešná simulace je zakázána." in data["impact_matrix"]["reasoning"]
     finally:

@@ -72,6 +72,16 @@ data class OfflineSimulationResult(
     val diagnosticMessage: String
 )
 
+data class EndpointCircuitState(
+    val endpoint: String,
+    val state: CircuitState = CircuitState.CLOSED,
+    val consecutiveFailures: Int = 0,
+    val lastHttpCode: Int? = null,
+    val cooldownExpiresAtMs: Long? = null,
+    val lastErrorReason: String? = null,
+    val halfOpenProbeActive: Boolean = false
+)
+
 /**
  * 3-fázový Circuit Breaker pro odolnost vůči výpadkům backendové kaskády.
  * Při HTTP 429 nebo výpadku sítě přepne do pohotovostního režimu nad šifrovanou
@@ -107,9 +117,97 @@ object OmnisCircuitBreaker {
     private val lastErrorReason = AtomicReference<String?>(null)
     private val activeQuota = AtomicReference<RateLimitQuota?>(null)
     private val halfOpenProbeInFlight = AtomicBoolean(false)
+    private val endpointCircuits = java.util.concurrent.ConcurrentHashMap<String, EndpointCircuitState>()
 
     private val _telemetry = MutableStateFlow(CircuitBreakerTelemetry())
     val telemetry: StateFlow<CircuitBreakerTelemetry> = _telemetry.asStateFlow()
+
+    private fun normalizeEndpointKey(endpoint: String): String =
+        endpoint.trim().lowercase().ifBlank { "default" }
+
+    fun getEndpointState(endpoint: String): CircuitState {
+        val key = normalizeEndpointKey(endpoint)
+        val now = nowProvider()
+        val current = endpointCircuits[key] ?: return CircuitState.CLOSED
+        if (current.state == CircuitState.OPEN && current.cooldownExpiresAtMs != null && now >= current.cooldownExpiresAtMs) {
+            val promoted = current.copy(
+                state = CircuitState.HALF_OPEN,
+                cooldownExpiresAtMs = null,
+                halfOpenProbeActive = false
+            )
+            endpointCircuits[key] = promoted
+            return CircuitState.HALF_OPEN
+        }
+        return current.state
+    }
+
+    fun getEndpointRetryAfterSeconds(endpoint: String): Long {
+        val key = normalizeEndpointKey(endpoint)
+        val current = endpointCircuits[key] ?: return 0L
+        if (current.state != CircuitState.OPEN || current.cooldownExpiresAtMs == null) return 0L
+        return max(0L, (current.cooldownExpiresAtMs - nowProvider() + 999L) / 1000L)
+    }
+
+    fun canExecuteEndpoint(endpoint: String): Boolean {
+        val key = normalizeEndpointKey(endpoint)
+        synchronized(stateLock) {
+            val effectiveState = getEndpointState(key)
+            val current = endpointCircuits[key] ?: return true
+            return when (effectiveState) {
+                CircuitState.CLOSED -> true
+                CircuitState.OPEN -> false
+                CircuitState.HALF_OPEN -> {
+                    if (current.halfOpenProbeActive) {
+                        false
+                    } else {
+                        endpointCircuits[key] = current.copy(halfOpenProbeActive = true)
+                        true
+                    }
+                }
+            }
+        }
+    }
+
+    fun reportEndpointSuccess(endpoint: String) {
+        val key = normalizeEndpointKey(endpoint)
+        synchronized(stateLock) {
+            endpointCircuits.remove(key)
+        }
+    }
+
+    @JvmOverloads
+    fun reportEndpointFailure(
+        endpoint: String,
+        httpCode: Int,
+        reason: String = "",
+        retryAfterSeconds: Long? = null
+    ) {
+        val key = normalizeEndpointKey(endpoint)
+        synchronized(stateLock) {
+            val now = nowProvider()
+            val prev = endpointCircuits[key]
+            val wasHalfOpen = getEndpointState(key) == CircuitState.HALF_OPEN
+            val fails = (prev?.consecutiveFailures ?: 0) + 1
+            val retrySec = retryAfterSeconds?.coerceIn(MIN_RETRY_AFTER_SEC, MAX_RETRY_AFTER_SEC)
+                ?: if (httpCode == 429) (COOLDOWN_PERIOD_MS / 1000L) else null
+            val cooldownMs = (retrySec?.times(1000L)) ?: COOLDOWN_PERIOD_MS
+            val shouldOpen = httpCode == 429 || wasHalfOpen || fails >= FAILURE_THRESHOLD
+            endpointCircuits[key] = EndpointCircuitState(
+                endpoint = key,
+                state = if (shouldOpen) CircuitState.OPEN else CircuitState.CLOSED,
+                consecutiveFailures = fails,
+                lastHttpCode = httpCode,
+                cooldownExpiresAtMs = if (shouldOpen) now + cooldownMs else null,
+                lastErrorReason = reason.take(240).ifBlank { "HTTP $httpCode" },
+                halfOpenProbeActive = false
+            )
+            TelemetryEngine.log(
+                type = "WARNING",
+                component = "CIRCUIT_BREAKER",
+                message = "Endpoint [$key] selhal (HTTP $httpCode, stav=${if (shouldOpen) "OPEN" else "CLOSED"})."
+            )
+        }
+    }
 
     internal fun setClockForTesting(provider: (() -> Long)?) {
         synchronized(stateLock) {
@@ -398,6 +496,7 @@ object OmnisCircuitBreaker {
             cooldownExpiresAtMs.set(null)
             activeQuota.set(null)
             halfOpenProbeInFlight.set(false)
+            endpointCircuits.clear()
             stopTickerLocked()
             state.set(CircuitState.CLOSED)
             lastStateChangeTimestamp.set(now)
@@ -456,8 +555,8 @@ object OmnisCircuitBreaker {
     }
 
     /**
-     * Provede dočasnou pohotovostní odezvu nad šifrovanou Room SQLite v19 mezipamětí
-     * s využitím tabulek omnis_messages a omnis_memory_fragments při rozepnutém jističi.
+     * Při rozepnutém jističi neprovádí žádnou falešnou lokální simulaci AI —
+     * vrací pouze klidnou informaci o dočasné nedostupnosti služby a lokální diagnostiku.
      */
     suspend fun executeOfflineSimulation(
         context: Context,
@@ -468,47 +567,26 @@ object OmnisCircuitBreaker {
             val db = OmnisDatabase.getDatabase(context)
             val dao = db.omnisDao()
 
-            val recentRecords: List<OmnisRecord> = dao.getAllRecords().first().take(10)
+            val recentRecords: List<OmnisRecord> = dao.getAllRecords().first().take(5)
             val recentFragments: List<MemoryFragment> = dao.getAllFragments().first().take(5)
-
-            val matchingFragment = recentFragments.firstOrNull {
-                it.tags.contains(domain, ignoreCase = true) || it.summary.contains(query, ignoreCase = true)
-            }
-
-            val matchingRecord = recentRecords.firstOrNull {
-                it.content.contains(query, ignoreCase = true) || it.domain.equals(domain, ignoreCase = true)
-            }
-
-            val synthesisContent = buildString {
-                append("[POHOTOVOSTNÍ REŽIM] ")
-                if (matchingFragment != null) {
-                    append("Kontext z mezipaměti: ")
-                    append(matchingFragment.summary)
-                    append("\n\n")
-                } else if (matchingRecord != null) {
-                    append("Předchozí odpověď z mezipaměti: ")
-                    append(matchingRecord.content.take(300))
-                    append("...\n\n")
-                } else {
-                    append("Dočasná pohotovostní odezva jističe pro doménu $domain. ")
-                    append("Backendová kaskáda je momentálně pozastavena (Circuit Breaker OPEN); požadavek čeká na obnovení spojení.\n\n")
-                }
-                append("AKGE-8D Invariance: Dotaz '")
-                append(query.take(60))
-                append("' byl bezpečně zaznamenán pro opakování po obnově online proxy.")
+            val retrySec = _telemetry.value.cooldownRemainingSeconds
+            val cleanNotice = if (retrySec > 0L) {
+                "Služba je dočasně vytížená. Další pokus bude možný za $retrySec s."
+            } else {
+                "Služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu."
             }
 
             OfflineSimulationResult(
-                answer = synthesisContent,
-                isSimulated = true,
+                answer = cleanNotice,
+                isSimulated = false,
                 sourceRecordCount = recentRecords.size + recentFragments.size,
-                diagnosticMessage = "Pohotovostní odezva v režimu Circuit Breaker OPEN (čeká na obnovu Server Vault proxy)."
+                diagnosticMessage = "Circuit Breaker OPEN (${domain}, cache records=${recentRecords.size + recentFragments.size})."
             )
         } catch (e: Exception) {
-            Log.e(TAG, "Chyba při pohotovostním režimu: ${e.message}", e)
+            Log.e(TAG, "Chyba při kontrole stavu mezipaměti: ${e.message}", e)
             OfflineSimulationResult(
-                answer = "[POHOTOVOSTNÍ REŽIM] Záložní odezva jističe: Požadavek '$query' byl bezpečně uložen do fronty pro synchronizaci se serverem.",
-                isSimulated = true,
+                answer = "Služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu.",
+                isSimulated = false,
                 sourceRecordCount = 0,
                 diagnosticMessage = "Chyba šifrované mezipaměti: ${e.message}"
             )

@@ -5,13 +5,12 @@ O.M.N.I.S. Remote Config, AI Inference Proxy & Admin Secret Vault Router
 from __future__ import annotations
 
 import inspect
-import json
 import logging
-import re
+import time
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.admin_router import get_current_admin
@@ -20,6 +19,7 @@ from backend.auth_router import get_current_user
 from backend.database import get_db
 from backend.gemini_service import cognitive_service
 from backend.models import User
+from backend.omnis_pipeline import parse_llm_json_or_text
 from backend.security import sanitize_prompt
 from backend.security.rate_limit_guard import (
     ALLOWED_DOCUMENT_MIMES,
@@ -72,6 +72,19 @@ class UserPreferencesPatch(BaseModel):
     tts_enabled: Optional[bool] = None
 
 
+def _coerce_blank_str(v: Any) -> Any:
+    if v is None:
+        return None
+    cleaned = str(v).strip()
+    return cleaned or None
+
+
+def _normalize_mime_before(v: Any) -> Any:
+    if v is None:
+        return v
+    return str(v).split(";", 1)[0].strip().lower()
+
+
 class VisionOcrRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -80,6 +93,16 @@ class VisionOcrRequest(BaseModel):
     mode: Literal["general", "legal_audit"] = Field(default="general")
     model: Optional[str] = Field(default=None, min_length=2, max_length=128)
     key_slot: Optional[str] = Field(default=None, min_length=2, max_length=80)
+
+    @field_validator("model", "key_slot", mode="before")
+    @classmethod
+    def _clean_opt(cls, v: Any) -> Any:
+        return _coerce_blank_str(v)
+
+    @field_validator("mime_type", mode="before")
+    @classmethod
+    def _clean_mime(cls, v: Any) -> Any:
+        return _normalize_mime_before(v)
 
 
 class DocumentExtractRequest(BaseModel):
@@ -95,6 +118,16 @@ class DocumentExtractRequest(BaseModel):
     model: Optional[str] = Field(default=None, min_length=2, max_length=128)
     key_slot: Optional[str] = Field(default=None, min_length=2, max_length=80)
 
+    @field_validator("model", "key_slot", "filename", mode="before")
+    @classmethod
+    def _clean_opt(cls, v: Any) -> Any:
+        return _coerce_blank_str(v)
+
+    @field_validator("mime_type", mode="before")
+    @classmethod
+    def _clean_mime(cls, v: Any) -> Any:
+        return _normalize_mime_before(v)
+
 
 class DialecticRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -104,6 +137,11 @@ class DialecticRequest(BaseModel):
     mode: Optional[Literal["groq", "gemini", "openrouter", "all"]] = None
     model: Optional[str] = Field(default=None, min_length=2, max_length=128)
     key_slot: Optional[str] = Field(default=None, min_length=2, max_length=80)
+
+    @field_validator("model", "key_slot", mode="before")
+    @classmethod
+    def _clean_opt(cls, v: Any) -> Any:
+        return _coerce_blank_str(v)
 
 
 class ComparisonRecordSpec(BaseModel):
@@ -123,6 +161,11 @@ class CompareRecordsRequest(BaseModel):
     model: Optional[str] = Field(default=None, min_length=2, max_length=128)
     key_slot: Optional[str] = Field(default=None, min_length=2, max_length=80)
 
+    @field_validator("model", "key_slot", mode="before")
+    @classmethod
+    def _clean_opt(cls, v: Any) -> Any:
+        return _coerce_blank_str(v)
+
 
 class SummarizeThreadRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -131,6 +174,11 @@ class SummarizeThreadRequest(BaseModel):
     thread_title: Optional[str] = Field(default=None, max_length=200)
     model: Optional[str] = Field(default=None, min_length=2, max_length=128)
     key_slot: Optional[str] = Field(default=None, min_length=2, max_length=80)
+
+    @field_validator("model", "key_slot", "thread_title", mode="before")
+    @classmethod
+    def _clean_opt(cls, v: Any) -> Any:
+        return _coerce_blank_str(v)
 
 
 class VaultKeyUpsertRequest(BaseModel):
@@ -223,15 +271,8 @@ async def put_user_preferences(
 # ==========================================================
 
 def _extract_json_block(text: str) -> Optional[Dict[str, Any]]:
-    cleaned = re.sub(r"```(?:json)?\s*(.*?)\s*```", r"\1", text, flags=re.DOTALL).strip()
-    start = cleaned.find("{")
-    end = cleaned.rfind("}")
-    if start == -1 or end == -1 or end < start:
-        return None
-    try:
-        return json.loads(cleaned[start : end + 1])
-    except Exception:
-        return None
+    parsed, _plain = parse_llm_json_or_text(text)
+    return parsed
 
 
 def _invoke_cascade_safe(
@@ -241,6 +282,7 @@ def _invoke_cascade_safe(
     override_mode: Optional[str] = None,
     preferred_model: Optional[str] = None,
     preferred_key_slot: Optional[str] = None,
+    deadline_monotonic: Optional[float] = None,
 ):
     fn = cascade.generate_completion
     try:
@@ -250,9 +292,51 @@ def _invoke_cascade_safe(
             kwargs["preferred_model"] = preferred_model
         if "preferred_key_slot" in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
             kwargs["preferred_key_slot"] = preferred_key_slot
+        if "deadline_monotonic" in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+            kwargs["deadline_monotonic"] = deadline_monotonic
         return fn(messages, **kwargs)
     except Exception:
         return fn(messages, override_mode=override_mode)
+
+
+def _invoke_generate_raw_safe(**kwargs: Any):
+    fn = cognitive_service.generate_raw_text
+    try:
+        params = inspect.signature(fn).parameters
+        if "deadline_monotonic" not in params and not any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+            kwargs.pop("deadline_monotonic", None)
+    except Exception:
+        kwargs.pop("deadline_monotonic", None)
+    return fn(**kwargs)
+
+
+def _raise_providers_unavailable(
+    *,
+    last_cascade_res: Optional[Dict[str, Any]] = None,
+    err_detail: Optional[str] = None,
+) -> None:
+    retry_after = int((last_cascade_res or {}).get("retry_after_seconds") or 0)
+    user_msg = str(
+        (last_cascade_res or {}).get("user_message")
+        or (
+            f"Poskytovatelé AI jsou dočasně přetíženi. Zkuste to prosím znovu za {retry_after} s."
+            if retry_after > 0
+            else "AI služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu."
+        )
+    )
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail={
+            "error_code": str((last_cascade_res or {}).get("error_code") or "PROVIDERS_UNAVAILABLE"),
+            "user_message": user_msg,
+            "message": user_msg,
+            "retry_after_seconds": retry_after,
+            "provider_summary": (last_cascade_res or {}).get("provider_summary") or (
+                {"detail": err_detail[:180]} if err_detail else {}
+            ),
+            "degraded_mode": True,
+        },
+    )
 
 
 def _gemini_model_candidates(effective_model: Optional[str]) -> Optional[List[str]]:
@@ -297,8 +381,10 @@ async def proxy_vision_ocr(
         keywords = ", ".join((legal_policy.get("config_json") or {}).get("flag_keywords") or [])
         sys_prompt += f"\nProveď i kontrolu rizikových ujednání (klíčové indikátory: {keywords})."
 
+    timeout_s = min(45.0, float(get_inference_timeout_seconds()))
+    deadline = time.monotonic() + timeout_s
     text, model_used, err = await run_with_timeout(
-        cognitive_service.generate_raw_text(
+        _invoke_generate_raw_safe(
             prompt="Analyzuj přiložený obraz a vrať přesný přepis i zjištěné struktury.",
             system_instruction=sys_prompt,
             models=_gemini_model_candidates(effective_model),
@@ -306,8 +392,9 @@ async def proxy_vision_ocr(
             inline_data_b64=clean_b64,
             inline_mime=normalized_mime,
             preferred_slot=effective_slot,
+            deadline_monotonic=deadline,
         ),
-        timeout_seconds=get_inference_timeout_seconds(),
+        timeout_seconds=max(1.0, deadline - time.monotonic()),
         operation_name="vision_ocr",
     )
     await rate_limiter.record_usage_and_audit(
@@ -319,10 +406,7 @@ async def proxy_vision_ocr(
         completion_tokens=estimate_tokens(text or ""),
     )
     if not text:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=err or "Serverová Vision OCR služba není momentálně dostupná.",
-        )
+        _raise_providers_unavailable(err_detail=err)
     return {
         "status": "success",
         "text": text,
@@ -364,8 +448,10 @@ async def proxy_document_extract(
     sys_prompt = str(policy.get("content_text") or "Extrahuj čistý strukturovaný text dokumentu.")
     doc_label = sanitize_filename(req.filename)
 
+    timeout_s = min(45.0, float(get_inference_timeout_seconds()))
+    deadline = time.monotonic() + timeout_s
     text, model_used, err = await run_with_timeout(
-        cognitive_service.generate_raw_text(
+        _invoke_generate_raw_safe(
             prompt=f"Extrahuj veškerý text a klíčové sekce z přiloženého souboru '{doc_label}'.",
             system_instruction=sys_prompt,
             models=_gemini_model_candidates(effective_model),
@@ -373,8 +459,9 @@ async def proxy_document_extract(
             inline_data_b64=clean_b64,
             inline_mime=normalized_mime,
             preferred_slot=effective_slot,
+            deadline_monotonic=deadline,
         ),
-        timeout_seconds=get_inference_timeout_seconds(),
+        timeout_seconds=max(1.0, deadline - time.monotonic()),
         operation_name="document_extract",
     )
     await rate_limiter.record_usage_and_audit(
@@ -386,10 +473,7 @@ async def proxy_document_extract(
         completion_tokens=estimate_tokens(text or ""),
     )
     if not text:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=err or "Serverová extrakce dokumentů není momentálně dostupná.",
-        )
+        _raise_providers_unavailable(err_detail=err)
     return {
         "status": "success",
         "text": text,
@@ -434,49 +518,58 @@ async def proxy_dialectic_debate(
         '"synthesis":"...","resilience_score":0.88,"leverage_point":"..."}'
     )
     prompt = f"Doména: {req.domain}\nTeze k oponentuře:\n{sanitized.sanitized_text or req.thesis}"
-    timeout_s = get_inference_timeout_seconds()
+    timeout_s = min(45.0, float(get_inference_timeout_seconds()))
+    deadline = time.monotonic() + timeout_s
 
     raw_text: Optional[str] = None
     model_used: Optional[str] = None
+    last_cascade_res: Optional[Dict[str, Any]] = None
+    last_err: Optional[str] = None
     prefer_cascade_first = bool(effective_model and not effective_model.startswith("gemini")) or (req.mode in ("groq", "openrouter"))
 
     if not prefer_cascade_first:
-        raw_text, model_used, _err = await run_with_timeout(
-            cognitive_service.generate_raw_text(
+        rem = max(1.0, deadline - time.monotonic())
+        raw_text, model_used, last_err = await run_with_timeout(
+            _invoke_generate_raw_safe(
                 prompt=prompt,
                 system_instruction=sys_prompt,
                 models=_gemini_model_candidates(effective_model),
                 temperature=0.3,
                 preferred_slot=effective_slot,
+                deadline_monotonic=deadline,
             ),
-            timeout_seconds=timeout_s,
+            timeout_seconds=rem,
             operation_name="dialectic_raw",
         )
-    if not raw_text:
-        cascade_res = await run_with_timeout(
+    if not raw_text and (deadline - time.monotonic()) > 1.0:
+        rem = max(1.0, deadline - time.monotonic())
+        last_cascade_res = await run_with_timeout(
             _invoke_cascade_safe(
                 get_llm_cascade(),
                 [{"role": "system", "content": sys_prompt}, {"role": "user", "content": prompt}],
                 override_mode=req.mode,
                 preferred_model=effective_model,
                 preferred_key_slot=effective_slot,
+                deadline_monotonic=deadline,
             ),
-            timeout_seconds=timeout_s,
+            timeout_seconds=rem,
             operation_name="dialectic_cascade",
         )
-        if cascade_res.get("status") == "success":
-            raw_text = str(cascade_res.get("content") or "")
-            model_used = str(cascade_res.get("model_used") or cascade_res.get("provider") or "cascade")
-    if not raw_text and prefer_cascade_first:
-        raw_text, model_used, _err = await run_with_timeout(
-            cognitive_service.generate_raw_text(
+        if last_cascade_res.get("status") == "success":
+            raw_text = str(last_cascade_res.get("content") or "")
+            model_used = str(last_cascade_res.get("model_used") or last_cascade_res.get("provider") or "cascade")
+    if not raw_text and prefer_cascade_first and (deadline - time.monotonic()) > 1.0:
+        rem = max(1.0, deadline - time.monotonic())
+        raw_text, model_used, last_err = await run_with_timeout(
+            _invoke_generate_raw_safe(
                 prompt=prompt,
                 system_instruction=sys_prompt,
                 models=_gemini_model_candidates(effective_model),
                 temperature=0.3,
                 preferred_slot=effective_slot,
+                deadline_monotonic=deadline,
             ),
-            timeout_seconds=timeout_s,
+            timeout_seconds=rem,
             operation_name="dialectic_raw_fallback",
         )
 
@@ -484,52 +577,36 @@ async def proxy_dialectic_debate(
         user=current_user,
         db=db,
         endpoint="/api/v1/inference/dialectic",
-        model_used=model_used or "deterministic_server_kernel",
+        model_used=model_used or "unavailable",
         prompt_tokens=est_in,
         completion_tokens=estimate_tokens(raw_text or ""),
     )
 
-    parsed = _extract_json_block(raw_text) if raw_text else None
+    if not raw_text or not raw_text.strip():
+        _raise_providers_unavailable(last_cascade_res=last_cascade_res, err_detail=last_err)
+
+    parsed, plain_synthesis = parse_llm_json_or_text(raw_text)
     if parsed and isinstance(parsed, dict):
+        try:
+            resilience = float(parsed.get("resilience_score", 0.85))
+        except (TypeError, ValueError):
+            resilience = 0.85
         return {
             "status": "success",
             "model_used": model_used or "server-vault",
             "perspectives": parsed.get("perspectives") or [],
-            "synthesis": str(parsed.get("synthesis") or raw_text),
-            "resilience_score": float(parsed.get("resilience_score", 0.85)),
-            "leverage_point": str(parsed.get("leverage_point") or "Synchronizace 8D tenzoru"),
-        }
-
-    if raw_text:
-        return {
-            "status": "success",
-            "model_used": model_used or "server-vault",
-            "perspectives": [],
-            "synthesis": raw_text,
-            "resilience_score": 0.80,
-            "leverage_point": "Systémová konvergence",
+            "synthesis": str(parsed.get("synthesis") or plain_synthesis or raw_text),
+            "resilience_score": resilience,
+            "leverage_point": str(parsed.get("leverage_point") or "Klíčový závěr"),
         }
 
     return {
-        "status": "fallback",
-        "model_used": "deterministic_server_kernel",
-        "perspectives": [
-            {
-                "agent": "Architekt",
-                "stance": "SUPPORT",
-                "argument": f"Teze v doméně {req.domain} je strukturálně kompatibilní s 5-fázovou dekonstrukcí.",
-                "confidence": 0.86,
-            },
-            {
-                "agent": "Skeptik",
-                "stance": "MODIFY",
-                "argument": "Nutné ošetřit kaskádové SPOF body a limitní zátěž.",
-                "confidence": 0.82,
-            },
-        ],
-        "synthesis": f"Deterministická dialektická syntéza pro doménu {req.domain}: návrh vyžaduje striktní kontrolu hranic selhání.",
-        "resilience_score": 0.78,
-        "leverage_point": "Validace hraničních podmínek a obvodových jističů.",
+        "status": "success",
+        "model_used": model_used or "server-vault",
+        "perspectives": [],
+        "synthesis": plain_synthesis or raw_text.strip(),
+        "resilience_score": 0.80,
+        "leverage_point": "Systémová konvergence",
     }
 
 
@@ -547,13 +624,17 @@ async def proxy_compare_records(
         requested_key_slot=req.key_slot,
         db=db,
     )
-    master = await get_active_prompt_policy("master_system_prompt", db)
+    policy = await get_active_prompt_policy("standard_chat_prompt", db)
+    sys_instruction = str(
+        policy.get("content_text")
+        or "Porovnej záznamy věcně, přehledně a v jazyce uživatele bez technických metahlášení."
+    )
     formatted_items = "\n\n".join(
         f"[{idx + 1}] ({r.domain} | skóre {r.composite_score:.2f}) {r.title}\n{r.content[:1500]}"
         for idx, r in enumerate(req.records)
     )
     prompt = (
-        "Porovnej následující záznamy v kontextu 8D Matice dopadů, odhal shody, rozpory a nejvyšší pákový bod:\n\n"
+        "Porovnej následující záznamy, shrň hlavní shody, rozdíly a nejvhodnější doporučení:\n\n"
         + formatted_items
     )
     est_in = estimate_tokens(prompt) + 128
@@ -566,70 +647,70 @@ async def proxy_compare_records(
     response.headers["X-RateLimit-Limit"] = str(ticket.limit)
     response.headers["X-RateLimit-Remaining"] = str(ticket.remaining)
 
-    timeout_s = get_inference_timeout_seconds()
+    timeout_s = min(45.0, float(get_inference_timeout_seconds()))
+    deadline = time.monotonic() + timeout_s
     text: Optional[str] = None
     model_used: Optional[str] = None
+    last_cascade_res: Optional[Dict[str, Any]] = None
+    last_err: Optional[str] = None
     prefer_cascade = bool(effective_model and not effective_model.startswith("gemini"))
     if not prefer_cascade:
-        text, model_used, _err = await run_with_timeout(
-            cognitive_service.generate_raw_text(
+        text, model_used, last_err = await run_with_timeout(
+            _invoke_generate_raw_safe(
                 prompt=prompt,
-                system_instruction=str(master.get("content_text") or ""),
+                system_instruction=sys_instruction,
                 models=_gemini_model_candidates(effective_model),
                 temperature=0.25,
                 preferred_slot=effective_slot,
+                deadline_monotonic=deadline,
             ),
-            timeout_seconds=timeout_s,
+            timeout_seconds=max(1.0, deadline - time.monotonic()),
             operation_name="compare_raw",
         )
-    if not text:
-        cascade_res = await run_with_timeout(
+    if not text and (deadline - time.monotonic()) > 1.0:
+        last_cascade_res = await run_with_timeout(
             _invoke_cascade_safe(
                 get_llm_cascade(),
-                [{"role": "user", "content": prompt}],
+                [{"role": "system", "content": sys_instruction}, {"role": "user", "content": prompt}],
                 preferred_model=effective_model,
                 preferred_key_slot=effective_slot,
+                deadline_monotonic=deadline,
             ),
-            timeout_seconds=timeout_s,
+            timeout_seconds=max(1.0, deadline - time.monotonic()),
             operation_name="compare_cascade",
         )
-        if cascade_res.get("status") == "success":
-            text = str(cascade_res.get("content") or "")
-            model_used = str(cascade_res.get("model_used") or cascade_res.get("provider") or "cascade")
-    if not text and prefer_cascade:
-        text, model_used, _err = await run_with_timeout(
-            cognitive_service.generate_raw_text(
+        if last_cascade_res.get("status") == "success":
+            text = str(last_cascade_res.get("content") or "")
+            model_used = str(last_cascade_res.get("model_used") or last_cascade_res.get("provider") or "cascade")
+    if not text and prefer_cascade and (deadline - time.monotonic()) > 1.0:
+        text, model_used, last_err = await run_with_timeout(
+            _invoke_generate_raw_safe(
                 prompt=prompt,
-                system_instruction=str(master.get("content_text") or ""),
+                system_instruction=sys_instruction,
                 models=_gemini_model_candidates(effective_model),
                 temperature=0.25,
                 preferred_slot=effective_slot,
+                deadline_monotonic=deadline,
             ),
-            timeout_seconds=timeout_s,
+            timeout_seconds=max(1.0, deadline - time.monotonic()),
             operation_name="compare_raw_fallback",
         )
-
-    if not text:
-        avg_score = sum(r.composite_score for r in req.records) / max(1, len(req.records))
-        text = (
-            f"### Serverové srovnání ({len(req.records)} záznamů)\n"
-            f"- Průměrné 8D kompozitní skóre: **{avg_score:.2f}**\n"
-            "- Doporučení: Upřednostněte variantu s nejvyšší technologickou a bezpečnostní stabilitou."
-        )
-        model_used = "deterministic_server_compare"
 
     await rate_limiter.record_usage_and_audit(
         user=current_user,
         db=db,
         endpoint="/api/v1/inference/compare",
-        model_used=model_used or "server-vault",
+        model_used=model_used or "unavailable",
         prompt_tokens=est_in,
-        completion_tokens=estimate_tokens(text),
+        completion_tokens=estimate_tokens(text or ""),
     )
+
+    if not text or not text.strip():
+        _raise_providers_unavailable(last_cascade_res=last_cascade_res, err_detail=last_err)
 
     return {
         "status": "success",
-        "synthesis": text,
+        "synthesis": text.strip(),
         "model_used": model_used or "server-vault",
     }
 
@@ -649,7 +730,7 @@ async def proxy_summarize_thread(
         db=db,
     )
     joined = "\n".join(f"- {line[:800]}" for line in req.records[-40:])
-    prompt = f"Stručně a exekutivně shrň klíčové závěry a rozhodnutí konverzace ({req.thread_title or 'Vlákno'}):\n{joined}"
+    prompt = f"Stručně a přehledně shrň klíčové závěry konverzace ({req.thread_title or 'Vlákno'}):\n{joined}"
 
     est_in = estimate_tokens(prompt) + 64
     ticket = await rate_limiter.check_and_reserve(
@@ -661,60 +742,66 @@ async def proxy_summarize_thread(
     response.headers["X-RateLimit-Limit"] = str(ticket.limit)
     response.headers["X-RateLimit-Remaining"] = str(ticket.remaining)
 
-    timeout_s = get_inference_timeout_seconds()
+    timeout_s = min(45.0, float(get_inference_timeout_seconds()))
+    deadline = time.monotonic() + timeout_s
     text: Optional[str] = None
     model_used: Optional[str] = None
+    last_cascade_res: Optional[Dict[str, Any]] = None
+    last_err: Optional[str] = None
     prefer_cascade = bool(effective_model and not effective_model.startswith("gemini"))
     if not prefer_cascade:
-        text, model_used, _err = await run_with_timeout(
-            cognitive_service.generate_raw_text(
+        text, model_used, last_err = await run_with_timeout(
+            _invoke_generate_raw_safe(
                 prompt=prompt,
                 models=_gemini_model_candidates(effective_model),
                 temperature=0.2,
                 preferred_slot=effective_slot,
+                deadline_monotonic=deadline,
             ),
-            timeout_seconds=timeout_s,
+            timeout_seconds=max(1.0, deadline - time.monotonic()),
             operation_name="summarize_raw",
         )
-    if not text:
-        cascade_res = await run_with_timeout(
+    if not text and (deadline - time.monotonic()) > 1.0:
+        last_cascade_res = await run_with_timeout(
             _invoke_cascade_safe(
                 get_llm_cascade(),
                 [{"role": "user", "content": prompt}],
                 preferred_model=effective_model,
                 preferred_key_slot=effective_slot,
+                deadline_monotonic=deadline,
             ),
-            timeout_seconds=timeout_s,
+            timeout_seconds=max(1.0, deadline - time.monotonic()),
             operation_name="summarize_cascade",
         )
-        if cascade_res.get("status") == "success":
-            text = str(cascade_res.get("content") or "")
-            model_used = str(cascade_res.get("model_used") or cascade_res.get("provider") or "cascade")
-    if not text and prefer_cascade:
-        text, model_used, _err = await run_with_timeout(
-            cognitive_service.generate_raw_text(
+        if last_cascade_res.get("status") == "success":
+            text = str(last_cascade_res.get("content") or "")
+            model_used = str(last_cascade_res.get("model_used") or last_cascade_res.get("provider") or "cascade")
+    if not text and prefer_cascade and (deadline - time.monotonic()) > 1.0:
+        text, model_used, last_err = await run_with_timeout(
+            _invoke_generate_raw_safe(
                 prompt=prompt,
                 models=_gemini_model_candidates(effective_model),
                 temperature=0.2,
                 preferred_slot=effective_slot,
+                deadline_monotonic=deadline,
             ),
-            timeout_seconds=timeout_s,
+            timeout_seconds=max(1.0, deadline - time.monotonic()),
             operation_name="summarize_raw_fallback",
         )
-    if not text:
-        text = f"Souhrn vlákna ({len(req.records)} záznamů): hlavní body byly archivovány v databázové paměti."
-        model_used = "deterministic_server_summary"
 
     await rate_limiter.record_usage_and_audit(
         user=current_user,
         db=db,
         endpoint="/api/v1/inference/summarize",
-        model_used=model_used or "server-vault",
+        model_used=model_used or "unavailable",
         prompt_tokens=est_in,
-        completion_tokens=estimate_tokens(text),
+        completion_tokens=estimate_tokens(text or ""),
     )
 
-    return {"status": "success", "summary": text, "model_used": model_used or "server-vault"}
+    if not text or not text.strip():
+        _raise_providers_unavailable(last_cascade_res=last_cascade_res, err_detail=last_err)
+
+    return {"status": "success", "summary": text.strip(), "model_used": model_used or "server-vault"}
 
 
 # ==========================================================

@@ -211,6 +211,7 @@ class OmnisQueryOutputVerificationTest {
         }
 
         val viewModel = OmnisViewModel(application, repository)
+        viewModel.setUserExperienceMode(com.example.ui.UserExperienceMode.EXPERT)
         advanceUntilIdle()
 
         // Act: Enter query and submit
@@ -269,28 +270,29 @@ class OmnisQueryOutputVerificationTest {
         }
         advanceUntilIdle()
 
-        // Assert: Zero-simulation policy must be strictly honored
+        // Assert: Zero-simulation policy & clean chat history (no polluted assistant fallback record)
         assertFalse(viewModel.isLoading.value)
-
-        // All simulation dimensions must drop to 0.0f
         assertEquals(0.0f, viewModel.simSys.value, 0.001f)
         assertEquals(0.0f, viewModel.simEcon.value, 0.001f)
         assertEquals(0.0f, viewModel.simLaw.value, 0.001f)
         assertEquals(0.0f, viewModel.simSec.value, 0.001f)
 
-        val records = fakeDao.getAllRecords().first { it.size >= 2 }
-        val errorRecord = records.find { it.role == "assistant" && it.compositeScore == 0.0f }
-        assertNotNull("Failure record must be recorded in Room database", errorRecord)
-        assertTrue(
-            "Answer must communicate gateway failure without hallucinating data",
-            errorRecord!!.content.contains("Kritické selhání při komunikaci s O.M.N.I.S. Gateway")
+        val failureState = viewModel.chatFailureState.value
+        assertNotNull("Calm failure banner state must be exposed for retry", failureState)
+        assertFalse("Transient network failure should offer retry rather than reauth", failureState!!.requiresReauth)
+        assertTrue("Failed query must be preserved for retry", failureState.failedQuery.isNotBlank())
+        assertFalse(
+            "User-facing failure message must stay calm without raw exception names",
+            failureState.userMessage.contains("Kritické selhání") || failureState.userMessage.contains("IOException")
         )
-        assertEquals("Network Failure / Schema Mismatch", errorRecord.cognitiveProcess)
-        assertEquals(0.0f, errorRecord.compositeScore, 0.001f)
+
+        val records = fakeDao.getAllRecords().first { it.isNotEmpty() }
+        assertEquals("Only user message should be persisted on transient outage", 1, records.size)
+        assertEquals("user", records.first().role)
     }
 
     @Test
-    fun `verify default runtime enters standby circuit breaker mode without fake local synthesis when offline`() = runTest(testDispatcher) {
+    fun `verify default runtime enters calm failure banner without fake local synthesis when offline`() = runTest(testDispatcher) {
         // Ensure customApiService is null (default production Zero-Secret online-only runtime)
         OmnisGeminiClient.customApiService = null
 
@@ -306,19 +308,18 @@ class OmnisQueryOutputVerificationTest {
         }
         advanceUntilIdle()
 
-        // Assert: Must enter [POHOTOVOSTNÍ REŽIM] (Zero-Simulation, never fake local AI)
+        // Assert: No fake local synthesis and no [POHOTOVOSTNÍ REŽIM] spam in Room chat history
         assertFalse(viewModel.isLoading.value)
         assertEquals(0.0f, viewModel.simSys.value, 0.001f)
         assertEquals(0.0f, viewModel.simSec.value, 0.001f)
 
-        val records = fakeDao.getAllRecords().first { it.size >= 2 }
+        val failure = viewModel.chatFailureState.value
+        assertNotNull("Calm failure state must be set when offline/unauthenticated", failure)
+        assertFalse(failure!!.userMessage.contains("[POHOTOVOSTNÍ REŽIM]"))
+
+        val records = fakeDao.getAllRecords().first { it.isNotEmpty() }
         val asstRecord = records.find { it.role == "assistant" }
-        assertNotNull("Standby assistant record must be present", asstRecord)
-        assertTrue(
-            "Output must enter [POHOTOVOSTNÍ REŽIM] when backend proxy is unreachable",
-            asstRecord!!.content.contains("[POHOTOVOSTNÍ REŽIM]")
-        )
-        assertEquals(0.0f, asstRecord.compositeScore, 0.001f)
+        assertTrue("Standby spam must NOT be persisted as an assistant bubble", asstRecord == null)
     }
 }
 

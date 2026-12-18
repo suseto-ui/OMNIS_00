@@ -64,6 +64,7 @@ fun ChatView(
     val userExperienceMode by viewModel.userExperienceMode.collectAsStateWithLifecycle()
     val scrollToId by viewModel.scrollToId.collectAsStateWithLifecycle()
     val cognitiveError by viewModel.cognitiveError.collectAsStateWithLifecycle()
+    val chatFailure by viewModel.chatFailureState.collectAsStateWithLifecycle()
     val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
     val isEnglish = currentLang == AppLanguage.EN
 
@@ -294,8 +295,116 @@ fun ChatView(
                     ChatMessageItem(
                         record = record,
                         onQuickQuery = { query -> viewModel.sendQuery(query) },
-                        onSpeak = onSpeak
+                        onSpeak = onSpeak,
+                        userRole = currentRole,
+                        userExperienceMode = userExperienceMode
                     )
+                }
+            }
+        }
+
+        chatFailure?.let { failure ->
+            var showAdminFailureDetail by remember(failure) { mutableStateOf(false) }
+            val isAdmin = currentRole == com.example.auth.UserRole.ADMIN_OPERATOR
+            Surface(
+                color = OmnisPanelDark,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, OmnisAmber.copy(alpha = 0.65f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .testTag("chat_failure_banner")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = failure.userMessage,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { viewModel.dismissChatFailure() },
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = androidx.compose.ui.res.stringResource(com.example.R.string.chat_dismiss_cd),
+                                tint = OmnisTextMuted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (failure.requiresReauth) {
+                            Button(
+                                onClick = { viewModel.requireReauthPreservingDraft() },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("reauth_query_button"),
+                                colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan)
+                            ) {
+                                Text(
+                                    text = androidx.compose.ui.res.stringResource(com.example.R.string.chat_reauth_button),
+                                    color = Color.Black,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        } else {
+                            Button(
+                                onClick = { viewModel.retryLastFailedQuery() },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("retry_query_button"),
+                                colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan)
+                            ) {
+                                Text(
+                                    text = androidx.compose.ui.res.stringResource(com.example.R.string.chat_retry_button),
+                                    color = Color.Black,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        if (isAdmin && (!failure.technicalDetail.isNullOrBlank() || !failure.requestId.isNullOrBlank())) {
+                            TextButton(
+                                onClick = { showAdminFailureDetail = !showAdminFailureDetail },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text(
+                                    text = if (showAdminFailureDetail) "Skrýt detail" else "Detail (Admin)",
+                                    color = OmnisAmber,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
+
+                    if (isAdmin && showAdminFailureDetail) {
+                        val reqSuffix = failure.requestId?.let { " | req=$it" }.orEmpty()
+                        Text(
+                            text = "${failure.technicalDetail ?: failure.failureKind.name}$reqSuffix",
+                            color = OmnisTextMuted,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
                 }
             }
         }

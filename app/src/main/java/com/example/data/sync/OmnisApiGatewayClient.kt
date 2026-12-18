@@ -142,17 +142,17 @@ object OmnisApiGatewayClient {
                 _gatewayStatus.value = GatewayStatus.Connected(latency, msg)
                 Triple(true, 0L, msg)
             } else {
-                isCircuitBreakerOpen = true
-                _isCloudOnline.value = false
+                // PROČ: Selhání ElectricSQL shape na pozadí nesmí otvírat jistič pro živou chatovou inferenci.
+                isCircuitBreakerOpen = false
+                _isCloudOnline.value = readiness.status == BackendReadinessStatus.READY
                 val err = "Kontrola konzistence ElectricSQL/PG17 selhala (${readiness.detailMessage ?: readiness.status.name})."
-                _gatewayStatus.value = GatewayStatus.FallbackMode(err, circuitOpen = true)
+                _gatewayStatus.value = GatewayStatus.FallbackMode(err, circuitOpen = false)
                 Triple(false, 0L, err)
             }
         } catch (e: Exception) {
-            isCircuitBreakerOpen = true
-            _isCloudOnline.value = false
+            isCircuitBreakerOpen = false
             val err = "ElectricSQL nedostupný: ${e.localizedMessage ?: "Síťová chyba"}"
-            _gatewayStatus.value = GatewayStatus.FallbackMode(err, circuitOpen = true)
+            _gatewayStatus.value = GatewayStatus.FallbackMode(err, circuitOpen = false)
             Triple(false, 0L, err)
         }
     }
@@ -409,11 +409,11 @@ object OmnisApiGatewayClient {
             _isCloudOnline.value = true
             Pair(syncedTotal, successMsg)
         } catch (e: Exception) {
-            isCircuitBreakerOpen = true
-            _isCloudOnline.value = false
-            val errorMsg = "Chyba synchronizace přes Gateway: ${e.localizedMessage ?: "Síťová chyba"}"
-            _gatewayStatus.value = GatewayStatus.FallbackMode(errorMsg, circuitOpen = true)
-            Log.e(TAG, errorMsg, e)
+            // PROČ: Selhání dávkové synchronizace na pozadí nesmí signalizovat otevřený chatový jistič.
+            isCircuitBreakerOpen = false
+            val errorMsg = "Synchronizace na pozadí odložena: ${e.localizedMessage ?: "Síťová chyba"}"
+            _gatewayStatus.value = GatewayStatus.FallbackMode(errorMsg, circuitOpen = false)
+            Log.w(TAG, errorMsg, e)
             Pair(syncedTotal, errorMsg)
         }
     }

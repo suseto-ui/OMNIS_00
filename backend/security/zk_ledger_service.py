@@ -187,9 +187,9 @@ class ZkAuditLedgerService:
 
         if dialect_name == "postgresql":
             # V PostgreSQL 17 vypočítá prev_hash a commitment_hash trigger `zk_audit_ledger_before_insert`
-            # pod krátkým `pg_advisory_xact_lock` s pevnými timeouty (žádné HTTP/LLM volání uvnitř transakce).
-            await db.execute(text("SET LOCAL lock_timeout = '5s'"))
-            await db.execute(text("SET LOCAL statement_timeout = '10s'"))
+            # pod krátkým `pg_advisory_xact_lock` s těsnými timeouty (žádné HTTP/LLM volání uvnitř transakce).
+            await db.execute(text("SET LOCAL lock_timeout = '1500ms'"))
+            await db.execute(text("SET LOCAL statement_timeout = '4s'"))
             insert_sql = text(
                 """
                 INSERT INTO public.zk_audit_ledger

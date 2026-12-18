@@ -133,8 +133,12 @@ class AkgeCsrAndResilienceTest {
             domain = "ECONOMICS"
         )
 
-        assertTrue(simResult.isSimulated)
-        assertTrue("Odpověď musí začínat [POHOTOVOSTNÍ REŽIM]", simResult.answer.startsWith("[POHOTOVOSTNÍ REŽIM]"))
+        assertFalse(simResult.isSimulated)
+        assertFalse("Odpověď nesmí obsahovat [POHOTOVOSTNÍ REŽIM]", simResult.answer.startsWith("[POHOTOVOSTNÍ REŽIM]"))
+        assertTrue(
+            "Odpověď musí obsahovat klidnou českou informaci o vytížení a čase dalšího pokusu",
+            simResult.answer.contains("dočasně vytížená") && simResult.answer.contains("Další pokus bude možný za")
+        )
         assertTrue("Diagnostika musí indikovat otevřený jistič", simResult.diagnosticMessage.contains("Circuit Breaker OPEN"))
     }
 
@@ -191,7 +195,9 @@ class AkgeCsrAndResilienceTest {
             domain = "SEC"
         )
         assertEquals("BLOCKED", blocked.defenseTier)
-        assertTrue(blocked.answer.contains("EXPLICIT GROUNDED REFUSAL"))
+        assertFalse(blocked.answer.contains("EXPLICIT GROUNDED REFUSAL"))
+        assertEquals(com.example.api.GatewayFailureKind.BLOCKED, blocked.failureKind)
+        assertTrue(blocked.answer.contains("bezpečnostních důvodů"))
 
         // 2. End-to-End NIS2 Run přes mockovaný Sovereign Backend Proxy (bez lokální AI simulace)
         com.example.api.OmnisGeminiClient.customApiService = object : com.example.api.OmnisApiService {
@@ -233,7 +239,7 @@ class AkgeCsrAndResilienceTest {
         assertEquals(64, zk.commitmentHash.length)
         assertEquals(zk.commitmentHash, pon.commitmentHash)
 
-        // 3. HTTP 429 Failover -> Circuit Breaker OPEN -> [POHOTOVOSTNÍ REŽIM] (BLOCKED, bez falešné lokální AI)
+        // 3. HTTP 429 Failover -> Circuit Breaker OPEN -> strukturovaná chyba RATE_LIMIT (bez falešné lokální AI ani pohotovostního banneru)
         com.example.api.OmnisGeminiClient.customApiService = null
         com.example.api.OmnisSemanticCache.clear()
         com.example.gateway.OmnisCircuitBreaker.reportFailure(429, "Quota exceeded")
@@ -242,7 +248,9 @@ class AkgeCsrAndResilienceTest {
             domain = "ECON"
         )
         assertEquals("BLOCKED", offlineRes.defenseTier)
-        assertTrue(offlineRes.answer.startsWith("[POHOTOVOSTNÍ REŽIM]"))
+        assertFalse(offlineRes.answer.startsWith("[POHOTOVOSTNÍ REŽIM]"))
+        assertEquals(com.example.api.GatewayFailureKind.RATE_LIMIT, offlineRes.failureKind)
+        assertTrue(offlineRes.answer.contains("dočasně vytížená") || offlineRes.answer.contains("nedostupná"))
     }
 
     @Test

@@ -252,14 +252,27 @@ def get_canonical_model_ids() -> set[str]:
 
 DEFAULT_PROMPT_POLICIES: List[Dict[str, Any]] = [
     {
-        "policy_key": "master_system_prompt",
+        "policy_key": "standard_chat_prompt",
         "category": "system_prompt",
-        "title": "Hlavní systémová instrukce O.M.N.I.S.",
+        "title": "Přirozená komunikační instrukce O.M.N.I.S. (STANDARD)",
         "min_role": "STANDARD_USER",
         "content_text": (
-            "Jsi O.M.N.I.S. / SIGMA-OMEGA Pluriversal Resonance Engine. "
-            "Zpracováváš vstupy transdisciplinárně napříč 8 doménami (SYS, ECON, PSYCH, ECO, LAW, SEC, PHYS, SOC) "
-            "s důrazem na ověřitelnou exekuci, bezpečnost a nulový sémantický šum."
+            "Jsi užitečný, věcný a přirozený AI partner. Odpovídej přímo na dotaz uživatele v jeho jazyce, "
+            "jasně, srozumitelně a bez zbytečné omáčky. "
+            "Nikdy do odpovědi nevypisuj interní názvy fází (Fáze I–V), 8D doménové matice, metriky SIGMA/OMEGA, "
+            "kódy bran Gatekeeper G1–G6, ZK-PROOF ani komentáře o vlastním vnitřním uvažování."
+        ),
+        "config_json": {"mode": "STANDARD", "zero_fluff": True, "natural_chat": True},
+    },
+    {
+        "policy_key": "master_system_prompt",
+        "category": "system_prompt",
+        "title": "Hlavní analytická instrukce O.M.N.I.S. (EXPERT)",
+        "min_role": "STANDARD_USER",
+        "content_text": (
+            "Jsi odborný transdisciplinární analytik. Zpracovávej vstupy věcně, přesně a s důrazem na ověřitelná fakta "
+            "a bezpečnost bez sémantického šumu. Interní názvy systémových vrstev, bran G1–G6, ZK-PROOF, "
+            "SIGMA/OMEGA ani fáze 1–5 nevypisuj do textu odpovědi uživateli, pokud si je výslovně nevyžádá."
         ),
         "config_json": {"phases": 5, "zero_fluff": True},
     },
@@ -390,7 +403,7 @@ _DEFAULT_USER_PREFERENCES: Dict[str, Any] = {
     "language": "CS",
     "eco_mode": False,
     "preferred_model": "gemini-3.5-flash",
-    "experience_mode": "PRO",
+    "experience_mode": "STANDARD",
     "priority_profile": "Balanced Core",
     "custom_domain_weights": {
         "SYS": 1.0, "ECON": 1.0, "PSYCH": 1.0, "ECO": 1.0,

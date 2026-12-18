@@ -41,6 +41,45 @@ cognitive_router = APIRouter(prefix="/api", tags=["Cognitive Query"])
 
 _ALLOWED_ATTACHMENT_MIMES: Tuple[str, ...] = ALLOWED_VISION_MIMES + ("application/pdf",)
 
+_UNSAFE_CACHE_MARKERS: Tuple[str, ...] = (
+    "[pohotovostní režim]",
+    "o.m.n.i.s. systémové hlášení",
+    "zero-simulation policy",
+    "http 429",
+    "http 500",
+    "http 502",
+    "http 503",
+    "http 504",
+    "rate limit",
+    "kritické selhání",
+    "ai služba momentálně",
+    "ai služba je momentálně",
+    "ai služba je dočasně",
+    "ai služba není na serveru",
+    "ai službu se momentálně",
+    "přístup k ai poskytovateli",
+    "poskytovatel dočasně omezil",
+    "služba je momentálně",
+    "služba je dočasně",
+    "zpracování dotazu trvalo příliš dlouho",
+    "odpověď trvala déle než obvykle",
+    "tento požadavek nebylo možné",
+    "explicit grounded refusal",
+    "vstup zablokován",
+    "refused_g",
+)
+
+
+def _is_cacheable_response(answer: Optional[str], composite_score: Optional[float] = None) -> bool:
+    """Zabrání uložení nebo přehrání chybové, prázdné nebo fallbackové odpovědi v pgvector cache."""
+    text_val = (answer or "").strip()
+    if len(text_val) < 8:
+        return False
+    if composite_score is not None and float(composite_score) <= 0.0:
+        return False
+    lowered = text_val.lower()
+    return not any(marker in lowered for marker in _UNSAFE_CACHE_MARKERS)
+
 
 def _validate_image_attachment(
     image_data: Optional[str],
@@ -232,21 +271,26 @@ async def process_user_query(
             cached_record = cache_result.scalar_one_or_none()
 
         if cached_record and cached_record.metadata_json:
-            logging.info(f"⚡ O.M.N.I.S. SEMANTIC CACHE HIT (Bypass Gemini LLM): {request.query}")
             c_meta = cached_record.metadata_json
-            cached_thoughts = c_meta.get("cognitive_process", "") + "\n\n[⚡ EXEKUOVÁNO Z PGVECTOR SEMANTIC CACHE: 0ms LATENCE, $0 NÁKLAD]"
-            now_dt = datetime.now(timezone.utc)
-            im = c_meta.get("impact_matrix", {})
-            cached_msg = Message(
-                id=str(uuid.uuid4()),
-                conversation_id=conv_id,
-                user_id=str(current_user.id),
-                thread_id=str(conv_id),
-                thread_title=conversation.title,
-                role="assistant",
-                content=c_meta["answer"],
-                cognitive_thoughts=cached_thoughts,
-                cognitive_process=cached_thoughts,
+            cached_im = c_meta.get("impact_matrix", {}) or {}
+            cached_score = float(cached_im.get("composite_score", 0.5) or 0.0)
+            cached_mode = str(c_meta.get("experience_mode") or "STANDARD").strip().upper()
+            req_mode = str(getattr(request, "experience_mode", None) or "STANDARD").strip().upper()
+            if cached_mode == req_mode and _is_cacheable_response(c_meta.get("answer"), cached_score):
+                logging.info("O.M.N.I.S. SEMANTIC CACHE HIT (query_id=%s)", conv_id)
+                cached_thoughts = str(c_meta.get("cognitive_process", "") or "")
+                now_dt = datetime.now(timezone.utc)
+                im = cached_im
+                cached_msg = Message(
+                    id=str(uuid.uuid4()),
+                    conversation_id=conv_id,
+                    user_id=str(current_user.id),
+                    thread_id=str(conv_id),
+                    thread_title=conversation.title,
+                    role="assistant",
+                    content=c_meta["answer"],
+                    cognitive_thoughts=cached_thoughts,
+                    cognitive_process=cached_thoughts,
                 follow_up_questions=c_meta.get("follow_up_questions", []),
                 composite_score=float(im.get("composite_score", 0.5) or 0.5),
                 domain=request.ontology_domain or "SYSTEMS_INTELLIGENCE",
@@ -254,46 +298,45 @@ async def process_user_query(
                 created_at=now_dt,
                 updated_at=now_dt,
             )
-            db.add(cached_msg)
-            try:
-                await db.commit()
-            except Exception:
-                await db.rollback()
-                raise
-            
-            im = c_meta.get("impact_matrix", {})
-            im_scores = ImpactMatrixScores(
-                sys=im.get("sys", 0.5), econ=im.get("econ", 0.5), psych=im.get("psych", 0.5),
-                eco=im.get("eco", 0.5), law=im.get("law", 0.5), sec=im.get("sec", 0.5),
-                phys=im.get("phys", 0.5), soc=im.get("soc", 0.5), composite_score=im.get("composite_score", 0.5),
-                reasoning=im.get("reasoning", "")
-            )
-            
-            cf_dict = c_meta.get("consequence_forensics", {})
-            cf_obj = None
-            if cf_dict:
-                cf_obj = ConsequenceForensicsSchema(
-                    horizon=cf_dict.get("horizon", "T+1"),
-                    risk_index=cf_dict.get("risk_index", 0.1),
-                    risk_level=cf_dict.get("risk_level", "SAFE"),
-                    identified_vectors=cf_dict.get("identified_vectors", []),
-                    t_plus_1_systemic_drift=cf_dict.get("t_plus_1_systemic_drift", ""),
-                    thermodynamic_entropy_spike=cf_dict.get("thermodynamic_entropy_spike", "")
+                db.add(cached_msg)
+                try:
+                    await db.commit()
+                except Exception:
+                    await db.rollback()
+                    raise
+
+                im_scores = ImpactMatrixScores(
+                    sys=im.get("sys", 0.5), econ=im.get("econ", 0.5), psych=im.get("psych", 0.5),
+                    eco=im.get("eco", 0.5), law=im.get("law", 0.5), sec=im.get("sec", 0.5),
+                    phys=im.get("phys", 0.5), soc=im.get("soc", 0.5), composite_score=im.get("composite_score", 0.5),
+                    reasoning=im.get("reasoning", "")
                 )
-                
-            return QueryResponse(
-                conversation_id=str(conv_id),
-                message_id=str(cached_msg.id),
-                answer=c_meta["answer"],
-                cognitive_process=cached_msg.cognitive_thoughts,
-                follow_up_questions=cached_msg.follow_up_questions,
-                impact_matrix=im_scores,
-                consequence_forensics=cf_obj,
-                cognitive_node_metrics=calculate_cognitive_node_metrics(c_meta["answer"]),
-                token_usage=TokenUsageStats(prompt_tokens=0, completion_tokens=0, total_tokens=0, cost_usd=0.0),
-                related_memories_count=1,
-                created_at=cached_msg.created_at
-            )
+
+                cf_dict = c_meta.get("consequence_forensics", {})
+                cf_obj = None
+                if cf_dict:
+                    cf_obj = ConsequenceForensicsSchema(
+                        horizon=cf_dict.get("horizon", "T+1"),
+                        risk_index=cf_dict.get("risk_index", 0.1),
+                        risk_level=cf_dict.get("risk_level", "SAFE"),
+                        identified_vectors=cf_dict.get("identified_vectors", []),
+                        t_plus_1_systemic_drift=cf_dict.get("t_plus_1_systemic_drift", ""),
+                        thermodynamic_entropy_spike=cf_dict.get("thermodynamic_entropy_spike", "")
+                    )
+
+                return QueryResponse(
+                    conversation_id=str(conv_id),
+                    message_id=str(cached_msg.id),
+                    answer=c_meta["answer"],
+                    cognitive_process=cached_msg.cognitive_thoughts,
+                    follow_up_questions=cached_msg.follow_up_questions,
+                    impact_matrix=im_scores,
+                    consequence_forensics=cf_obj,
+                    cognitive_node_metrics=calculate_cognitive_node_metrics(c_meta["answer"]),
+                    token_usage=TokenUsageStats(prompt_tokens=0, completion_tokens=0, total_tokens=0, cost_usd=0.0),
+                    related_memories_count=1,
+                    created_at=cached_msg.created_at
+                )
 
         # Use Hybrid RAG Retrieval (Dense HNSW + Sparse tsvector) with RRF
         context_memories = await hybrid_retrieve_memories(
@@ -304,7 +347,20 @@ async def process_user_query(
             user_id=scoped_user_id,
         )
     except Exception as exc:
-        logger.debug(f"pgvector hybrid query note (normal during first run without data): {exc}")
+        # PROČ: Chyba pgvector dotazu nesmí nechat PostgreSQL transakci ve stavu InFailedSqlTransaction.
+        if not _is_sqlite_session(db):
+            try:
+                await db.rollback()
+                await set_pg_rls_context(db, str(current_user.id), current_user.role)
+            except Exception as rb_exc:
+                logger.warning("Rollback po degradovaném pgvector vyhledávání selhal: %s", rb_exc)
+        logger.warning("pgvector hybrid query degraded cleanly (fail-soft): %s", exc)
+
+    import time as _time
+    exp_mode = str(getattr(request, "experience_mode", None) or "STANDARD").strip().upper()
+    is_expert = exp_mode in ("EXPERT", "PRO", "DEEP")
+    timeout_s = min(45.0, float(get_inference_timeout_seconds()))
+    deadline = _time.monotonic() + timeout_s
 
     answer, thoughts, follow_ups, impact_matrix, consequence_forensics, token_stats, adv_score, flagged_issues = await run_with_timeout(
         cognitive_service.process_query(
@@ -317,8 +373,10 @@ async def process_user_query(
             image_mime=clean_image_mime,
             preferred_model=effective_model,
             preferred_slot=effective_slot,
+            experience_mode=exp_mode,
+            deadline_monotonic=deadline,
         ),
-        timeout_seconds=get_inference_timeout_seconds(),
+        timeout_seconds=timeout_s,
         operation_name="cognitive_query",
     )
     await rate_limiter.record_usage_and_audit(
@@ -370,27 +428,30 @@ async def process_user_query(
     db.add(asst_msg)
     await db.flush()
 
+    clean_scores = {
+        "SYS": float(getattr(impact_matrix, "sys", 0.5) or 0.5),
+        "ECON": float(getattr(impact_matrix, "econ", 0.5) or 0.5),
+        "PSYCH": float(getattr(impact_matrix, "psych", 0.5) or 0.5),
+        "ECO": float(getattr(impact_matrix, "eco", 0.5) or 0.5),
+        "LAW": float(getattr(impact_matrix, "law", 0.5) or 0.5),
+        "SEC": float(getattr(impact_matrix, "sec", 0.5) or 0.5),
+        "PHYS": float(getattr(impact_matrix, "phys", 0.5) or 0.5),
+        "SOC": float(getattr(impact_matrix, "soc", 0.5) or 0.5),
+    }
     try:
         validated_matrix = GatekeeperG1G6.validate_and_sanitize(
             query=request.query,
-            domain_scores={
-                "SYS": impact_matrix.sys,
-                "ECON": impact_matrix.econ,
-                "PSYCH": impact_matrix.psych,
-                "ECO": impact_matrix.eco,
-                "LAW": impact_matrix.law,
-                "SEC": impact_matrix.sec,
-                "PHYS": impact_matrix.phys,
-                "SOC": impact_matrix.soc,
-            },
+            domain_scores=clean_scores,
+            strict_tensor_gates=is_expert,
         )
+        clean_scores = validated_matrix.sanitized_domain_scores
     except GatekeeperChainException as exc:
-        raise HTTPException(
-            status_code=exc.status_code,
-            detail={"gate_id": exc.gate_id, "reason": exc.reason, "audit_hash": exc.audit_hash},
-        ) from exc
+        if exc.gate_id in ("G1", "G2", "G3", "G4") or is_expert:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail={"gate_id": exc.gate_id, "reason": exc.reason, "audit_hash": exc.audit_hash},
+            ) from exc
 
-    clean_scores = validated_matrix.sanitized_domain_scores
     metric_record = ImpactMatrixMetric(
         id=str(uuid.uuid4()),
         message_id=str(asst_msg.id),
@@ -401,7 +462,7 @@ async def process_user_query(
         composite_score=impact_matrix.composite_score, reasoning=impact_matrix.reasoning,
     )
     db.add(metric_record)
-    
+
     try:
         await db.commit()
     except Exception as exc:
@@ -412,19 +473,21 @@ async def process_user_query(
             raise HTTPException(status_code=500, detail="Uložení konverzace do databáze selhalo.") from exc
         logger.error("Chyba při zápisu konverzace do DB: %s. Odpověď přesto vracíme.", exc)
 
-    background_content = f"Dotaz: {request.query}\nOdpověď: {answer[:300]}"
     consequence_forensics_dump = (
         consequence_forensics.model_dump()
         if hasattr(consequence_forensics, "model_dump")
         else (consequence_forensics or {})
     )
-    cache_meta = {
-        "answer": answer, "cognitive_process": thoughts, "follow_up_questions": follow_ups,
-        "impact_matrix": impact_matrix.model_dump() if impact_matrix else {},
-        "consequence_forensics": consequence_forensics_dump,
-    }
-    background_tasks.add_task(background_record_vector_memory, conversation_id=conv_id, content=request.query, memory_type="semantic_cache", metadata_json=cache_meta)
-    background_tasks.add_task(background_record_vector_memory, conversation_id=conv_id, content=background_content, memory_type="semantic", metadata_json={"domain": request.ontology_domain, "composite_score": impact_matrix.composite_score})
+    if _is_cacheable_response(answer, getattr(impact_matrix, "composite_score", 0.0)):
+        background_content = f"Dotaz: {request.query}\nOdpověď: {answer[:300]}"
+        cache_meta = {
+            "answer": answer, "cognitive_process": thoughts, "follow_up_questions": follow_ups,
+            "impact_matrix": impact_matrix.model_dump() if impact_matrix else {},
+            "consequence_forensics": consequence_forensics_dump,
+            "experience_mode": exp_mode,
+        }
+        background_tasks.add_task(background_record_vector_memory, conversation_id=conv_id, content=request.query, memory_type="semantic_cache", metadata_json=cache_meta)
+        background_tasks.add_task(background_record_vector_memory, conversation_id=conv_id, content=background_content, memory_type="semantic", metadata_json={"domain": request.ontology_domain, "composite_score": impact_matrix.composite_score})
 
     cog_metrics = calculate_cognitive_node_metrics(answer)
 
@@ -578,36 +641,36 @@ async def process_user_query_stream(
 
             if cached_record and cached_record.metadata_json:
                 c_meta = cached_record.metadata_json
-                yield f"event: cache_hit\ndata: {json.dumps({'message': '⚡ EXEKUOVÁNO Z PGVECTOR SEMANTIC CACHE'})}\n\n"
-                
-                # Stream cached thoughts and answer smoothly
-                yield f"event: phase_start\ndata: {json.dumps({'phase': 1, 'title': 'Sémantická Mezipaměť (Cache Hit)'})}\n\n"
-                answer_text = c_meta.get("answer", "")
-                words = answer_text.split()
-                chunk_size = 6
-                for i in range(0, len(words), chunk_size):
-                    chunk = " ".join(words[i:i+chunk_size]) + " "
-                    yield f"event: token_chunk\ndata: {json.dumps({'chunk': chunk, 'phase': 5})}\n\n"
-                    await asyncio.sleep(0.01)
+                cached_im = c_meta.get("impact_matrix", {}) or {}
+                cached_score = float(cached_im.get("composite_score", 0.5) or 0.0)
+                if _is_cacheable_response(c_meta.get("answer"), cached_score):
+                    yield f"event: cache_hit\ndata: {json.dumps({'status': 'cache_hit'})}\n\n"
 
-                im = c_meta.get("impact_matrix", {})
-                yield f"event: matrix_update\ndata: {json.dumps(im)}\n\n"
-                
-                complete_payload = {
-                    "conversation_id": str(conv_id),
-                    "message_id": str(uuid.uuid4()),
-                    "answer": c_meta.get("answer", ""),
-                    "cognitive_process": c_meta.get("cognitive_process", "") + "\n\n[⚡ EXEKUOVÁNO Z PGVECTOR SEMANTIC CACHE: 0ms LATENCE]",
-                    "follow_up_questions": c_meta.get("follow_up_questions", []),
-                    "impact_matrix": im,
-                    "consequence_forensics": c_meta.get("consequence_forensics", None),
-                    "cognitive_node_metrics": calculate_cognitive_node_metrics(c_meta.get("answer", "")).model_dump(),
-                    "token_usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0},
-                    "related_memories_count": 1,
-                    "created_at": datetime.now(timezone.utc).isoformat()
-                }
-                yield f"event: complete\ndata: {json.dumps(complete_payload)}\n\n"
-                return
+                    answer_text = c_meta.get("answer", "")
+                    words = answer_text.split()
+                    chunk_size = 6
+                    for i in range(0, len(words), chunk_size):
+                        chunk = " ".join(words[i:i+chunk_size]) + " "
+                        yield f"event: token_chunk\ndata: {json.dumps({'chunk': chunk, 'phase': 5})}\n\n"
+                        await asyncio.sleep(0.01)
+
+                    yield f"event: matrix_update\ndata: {json.dumps(cached_im)}\n\n"
+
+                    complete_payload = {
+                        "conversation_id": str(conv_id),
+                        "message_id": str(uuid.uuid4()),
+                        "answer": c_meta.get("answer", ""),
+                        "cognitive_process": c_meta.get("cognitive_process", ""),
+                        "follow_up_questions": c_meta.get("follow_up_questions", []),
+                        "impact_matrix": cached_im,
+                        "consequence_forensics": c_meta.get("consequence_forensics", None),
+                        "cognitive_node_metrics": calculate_cognitive_node_metrics(c_meta.get("answer", "")).model_dump(),
+                        "token_usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0},
+                        "related_memories_count": 1,
+                        "created_at": datetime.now(timezone.utc).isoformat()
+                    }
+                    yield f"event: complete\ndata: {json.dumps(complete_payload)}\n\n"
+                    return
 
             context_memories = await hybrid_retrieve_memories(
                 db=db,
@@ -619,12 +682,10 @@ async def process_user_query_stream(
         except Exception as exc:
             logger.debug(f"Streaming hybrid cache lookup note: {exc}")
 
-        # Stream phase 1 start
-        yield f"event: phase_start\ndata: {json.dumps({'phase': 1, 'title': 'Fáze I: Dekonstrukce & Invarianty', 'domain': request.ontology_domain})}\n\n"
-        await asyncio.sleep(0.02)
-
-        yield f"event: phase_start\ndata: {json.dumps({'phase': 2, 'title': 'Fáze II: Transdisciplinární Izomorfismus & Pákový bod'})}\n\n"
-        await asyncio.sleep(0.02)
+        import time as _time
+        exp_mode = str(getattr(request, "experience_mode", None) or "STANDARD").strip().upper()
+        timeout_s = min(45.0, float(get_inference_timeout_seconds()))
+        deadline = _time.monotonic() + timeout_s
 
         # Execute cognitive query with timeout
         answer, thoughts, follow_ups, impact_matrix, consequence_forensics, token_stats, adv_score, flagged_issues = await run_with_timeout(
@@ -638,8 +699,10 @@ async def process_user_query_stream(
                 image_mime=clean_image_mime,
                 preferred_model=effective_model,
                 preferred_slot=effective_slot,
+                experience_mode=exp_mode,
+                deadline_monotonic=deadline,
             ),
-            timeout_seconds=get_inference_timeout_seconds(),
+            timeout_seconds=timeout_s,
             operation_name="cognitive_query_stream",
         )
         await rate_limiter.record_usage_and_audit(
@@ -651,11 +714,6 @@ async def process_user_query_stream(
             completion_tokens=estimate_tokens(answer or ""),
         )
 
-        yield f"event: phase_start\ndata: {json.dumps({'phase': 3, 'title': 'Fáze III: Kvantitativní Formule & Poměr úsilí ku páce'})}\n\n"
-        await asyncio.sleep(0.01)
-
-        yield f"event: phase_start\ndata: {json.dumps({'phase': 4, 'title': 'Fáze IV: Deterministický Výstup & Produkční Kód'})}\n\n"
-
         # Stream answer chunks for typewriter effect
         words = answer.split()
         chunk_size = 5
@@ -664,7 +722,6 @@ async def process_user_query_stream(
             yield f"event: token_chunk\ndata: {json.dumps({'chunk': chunk, 'phase': 4})}\n\n"
             await asyncio.sleep(0.008)
 
-        # Stream impact matrix and forensics
         im_dump = impact_matrix.model_dump() if hasattr(impact_matrix, "model_dump") else (impact_matrix or {})
         yield f"event: matrix_update\ndata: {json.dumps(im_dump)}\n\n"
 
@@ -672,7 +729,6 @@ async def process_user_query_stream(
         if cf_dump:
             yield f"event: consequence_forensics\ndata: {json.dumps(cf_dump)}\n\n"
 
-        # Record messages to DB
         await set_pg_rls_context(db, str(current_user.id), current_user.role)
         now_dt = datetime.now(timezone.utc)
         now_ms = int(now_dt.timestamp() * 1000)
@@ -729,15 +785,15 @@ async def process_user_query_stream(
             await db.rollback()
             logger.error(f"Chyba při zápisu streamované konverzace: {exc}")
 
-        # Record cache in background
-        background_content = f"Dotaz: {request.query}\nOdpověď: {answer[:300]}"
-        cache_meta = {
-            "answer": answer, "cognitive_process": thoughts, "follow_up_questions": follow_ups,
-            "impact_matrix": im_dump,
-            "consequence_forensics": cf_dump,
-        }
-        background_tasks.add_task(background_record_vector_memory, conversation_id=conv_id, content=request.query, memory_type="semantic_cache", metadata_json=cache_meta)
-        background_tasks.add_task(background_record_vector_memory, conversation_id=conv_id, content=background_content, memory_type="semantic", metadata_json={"domain": request.ontology_domain, "composite_score": impact_matrix.composite_score})
+        if _is_cacheable_response(answer, getattr(impact_matrix, "composite_score", 0.0)):
+            background_content = f"Dotaz: {request.query}\nOdpověď: {answer[:300]}"
+            cache_meta = {
+                "answer": answer, "cognitive_process": thoughts, "follow_up_questions": follow_ups,
+                "impact_matrix": im_dump,
+                "consequence_forensics": cf_dump,
+            }
+            background_tasks.add_task(background_record_vector_memory, conversation_id=conv_id, content=request.query, memory_type="semantic_cache", metadata_json=cache_meta)
+            background_tasks.add_task(background_record_vector_memory, conversation_id=conv_id, content=background_content, memory_type="semantic", metadata_json={"domain": request.ontology_domain, "composite_score": impact_matrix.composite_score})
 
         cog_metrics = calculate_cognitive_node_metrics(answer).model_dump()
         token_stats_dump = token_stats.model_dump() if hasattr(token_stats, "model_dump") else token_stats

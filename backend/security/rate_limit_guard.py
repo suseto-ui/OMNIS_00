@@ -166,10 +166,21 @@ class CascadeInferenceRequest(BaseModel):
     key_slot: Optional[str] = Field(default=None, min_length=2, max_length=80)
     max_tokens: Optional[int] = Field(default=None, ge=64, le=16384)
     temperature: Optional[float] = Field(default=None, ge=0.0, le=2.0)
+    experience_mode: Optional[str] = Field(default=None, max_length=32)
+    eco_mode: Optional[bool] = None
 
-    @field_validator("prompt", "model", "key_slot")
+    @field_validator("model", "key_slot", "experience_mode", mode="before")
     @classmethod
-    def _strip_optional(cls, v: Optional[str]) -> Optional[str]:
+    def _coerce_blank_optional_to_none(cls, v: Any) -> Any:
+        # PROČ: Android klient může poslat prázdný string místo null; převod na None brání falešné chybě 422 min_length=2.
+        if v is None:
+            return None
+        cleaned = str(v).strip()
+        return cleaned or None
+
+    @field_validator("prompt")
+    @classmethod
+    def _strip_prompt(cls, v: Optional[str]) -> Optional[str]:
         if v is None:
             return None
         cleaned = v.strip()

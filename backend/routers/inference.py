@@ -61,6 +61,7 @@ class InferenceAnalyzeResponse(BaseModel):
     gate_evaluation: Dict[str, Any]
     proof_of_necessity: Dict[str, Any]
     audit_commitment: Dict[str, Any]
+    audit_status: str = "OK"
 
 
 def project_inference_for_role(
@@ -208,6 +209,7 @@ async def analyze_inference(
         prev_commitment_hash=req.prev_commitment_hash,
     )
 
+    audit_status = "OK"
     try:
         await ZkAuditLedgerService.append_entry(
             audit_db,
@@ -225,6 +227,8 @@ async def analyze_inference(
             },
         )
     except Exception:
+        # PROČ: Zámkový timeout ZK ledgeru nesmí zablokovat odpověď; hash se nikdy nefinguje, jen zaznamenáme stav DEGRADED.
+        audit_status = "DEGRADED"
         try:
             await audit_db.rollback()
         except Exception:
@@ -247,5 +251,6 @@ async def analyze_inference(
         "gate_evaluation": gates.model_dump(),
         "proof_of_necessity": pon.model_dump(),
         "audit_commitment": commitment.model_dump(),
+        "audit_status": audit_status,
     }
     return InferenceAnalyzeResponse(**project_inference_for_role(response_dict, caller.role))
