@@ -79,7 +79,7 @@ jobs:
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
 
       - name: Run Detekt Kotlin Static Analysis (detekt.yml)
-        uses: natiginfo/action-detekt-all@6bf4342ea96f638ecced05cf7d7dc48acdecc854 # 1.23.7
+        uses: natiginfo/action-detekt-all@45229fbbe47eaff1160b6c956d7ffe14dc23c206 # 1.23.8
         with:
           config: detekt.yml
           input: app/src/main/java
