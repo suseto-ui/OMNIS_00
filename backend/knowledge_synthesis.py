@@ -76,8 +76,8 @@ class KnowledgeSynthesisEngine:
         except Exception as e:
             try:
                 await db.rollback()
-            except Exception:
-                pass
+            except Exception as rb_exc:
+                logger.warning("Rollback selhal při chybě syntézy uzlu: %s", rb_exc)
             logger.error("Selhala asynchronní syntéza znalostního uzlu: %s", e)
             return None
 

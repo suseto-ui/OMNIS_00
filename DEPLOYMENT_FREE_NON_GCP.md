@@ -299,3 +299,57 @@ Hotový APK balíček najdete v `app/build/outputs/apk/debug/app-debug.apk`. Zdr
 ### Stav suverénní Zero-Secret architektury
 - Serverový stack (`PostgreSQL 17 + ElectricSQL + FastAPI + Caddy`) i Android klient běží **100 % nezávisle na externích proprietárních BaaS platformách**.
 - Veškerá autentizace probíhá přes OMNIS backend (`OmnisAuthService.kt`: `/api/auth/login`, `/api/auth/register`, `/api/auth/google`, `/api/user/profile`) pomocí OMNIS JWT, konfigurace a modely se po přihlášení načítají přes `DynamicRuntimeConfigManager` (`GET /api/v1/config/bootstrap`), a všechny AI/OCR proxy dotazy míří na backend bez jediného tajemství v APK. Administrátor může kdykoli živě přidat, otestovat nebo rotovat API klíče v **Admin Hub -> Server Vault** (`/api/v1/admin/vault/keys`).
+
+---
+
+## Runbook krizové obnovy (Disaster Recovery — 3 scénáře)
+
+### Scénář 1: Obnova celé OCI VM ze zálohy `pg_dump` + externího `VAULT_MASTER_KEY`
+1. Na nové OCI VM (Ubuntu 24.04 aarch64, porty 80/443) naklonujte repozitář do `/opt/omnis`.
+2. Obnovte `.env` s **původní** externí kopií `VAULT_MASTER_KEY` (nikdy negenerujte nový klíč, jinak nepůjde dešifrovat `public.secret_vault`).
+3. Ověřte zálohu nedestruktivně:
+   ```bash
+   ./scripts/dr_verify_backup.sh /opt/omnis/backups/omnis_db_YYYY-MM-DD.sql.gz --test-restore
+   ```
+4. Spusťte pouze databázi a obnovte dump:
+   ```bash
+   docker compose up -d db
+   gzip -dc /opt/omnis/backups/omnis_db_YYYY-MM-DD.sql.gz | docker compose exec -T db psql -v ON_ERROR_STOP=1 -U postgres -d omnis_db
+   docker compose up -d
+   ```
+5. Ověřte `/readyz` (`HTTP 200`) a integritu `public.zk_audit_ledger`.
+
+### Scénář 2: Obnova ElectricSQL 1.8.1 po invalidaci replikačního slotu (`max_slot_wal_keep_size=2GB`)
+1. Zkontrolujte stav replikačních slotů v PostgreSQL 17:
+   ```bash
+   docker compose exec -T db psql -U postgres -d omnis_db -c "SELECT slot_name, active, wal_status, restart_lsn FROM pg_replication_slots;"
+   ```
+2. Pokud je slot ve stavu `lost` / `unreserved`, zastavte pouze ElectricSQL, vymažte jeho dočasný stav a znovu jej nastartujte (uživatelská data v PG17 zůstanou nedotčena):
+   ```bash
+   docker compose stop electric
+   docker compose exec -T db psql -U postgres -d omnis_db -c "SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE wal_status = 'lost';"
+   docker compose rm -f electric
+   docker volume rm omnis_electric_data
+   docker compose up -d electric
+   ```
+3. Ověřte `curl -sf http://127.0.0.1:3000/v1/health` a `GET /readyz`.
+
+### Scénář 3: Bezpečný manuální rollback na předchozí commit/image SHA bez ztráty dat
+1. V `/opt/omnis` zkontrolujte poslední zdravý commit SHA a přepněte pouze kód (nikdy nemažte volume `pg17_data`):
+   ```bash
+   git checkout --force "<PREV_HEALTHY_SHA>"
+   docker compose up --build -d backend caddy
+   curl -fsS http://127.0.0.1:8000/readyz
+   ```
+2. Zkontrolujte, že soubor `/opt/omnis/.env` i klíč `VAULT_MASTER_KEY` zůstaly beze změny.
+
+---
+
+## Bezplatný externí monitoring `/livez`, `/readyz` a TLS certifikátu
+
+Pro nepřetržité sledování výpadku delšího než 2 minuty a blížící se expirace TLS certifikátu nastavte bezplatnou externí službu (např. UptimeRobot Free nebo Better Stack Free):
+- **Monitor 1 (Liveness):** `GET https://omnisbysuseto.duckdns.org/livez`, interval `60 s`, očekávané HTTP `200`, upozornění po `2` selháních (2 min).
+- **Monitor 2 (Readiness + DB/Vault):** `GET https://omnisbysuseto.duckdns.org/readyz`, interval `60 s`, očekávané HTTP `200` + řetězec `"ready"`.
+- **Kontrola TLS:** zapněte varování při platnosti certifikátu `< 14 dní`.
+- **Rozpočtové stropy u poskytovatelů LLM (`P-03`):** protože denní kvóty v `rate_limit_guard.py` jsou ve `v4.5.0-GA` uloženy in-memory (`--workers 1 --threads 4`) a při restartu kontejneru se vynulují, nastavte tvrdé měsíční/denní limity výdajů přímo v konzolích **GroqCloud**, **Google AI Studio (Gemini)** a **OpenRouter**.
+

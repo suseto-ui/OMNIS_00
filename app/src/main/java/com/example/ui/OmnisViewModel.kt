@@ -38,6 +38,7 @@ class OmnisViewModel @JvmOverloads constructor(
     // Auth & User Role State
     val isAuthenticated: StateFlow<Boolean> = com.example.auth.OmnisAuthService.isAuthenticated
     val currentRole: StateFlow<UserRole> = com.example.auth.OmnisAuthService.currentUserRole
+    val isPreviewingAsUser: StateFlow<Boolean> = com.example.auth.OmnisAuthService.isPreviewingAsUser
     val proficiencyLevel = MutableStateFlow(com.example.auth.ProficiencyLevel.BEGINNER)
 
     val isCloudRunOnline = com.example.data.sync.OmnisApiGatewayClient.isCloudOnline
@@ -121,6 +122,21 @@ class OmnisViewModel @JvmOverloads constructor(
         com.example.auth.OmnisAuthService.logout(getApplication())
         com.example.config.DynamicRuntimeConfigManager.clearOnLogout()
         _userProfile.value = null
+        activeTab.value = OmnisTab.CHAT
+        chatFailureState.value = null
+        pendingGatewayReview.value = null
+    }
+
+    fun switchToUserPreview(): Boolean {
+        val switched = com.example.auth.OmnisAuthService.setPreviewAsUser(true)
+        if (switched && isAdminOnlyTab(activeTab.value)) {
+            activeTab.value = OmnisTab.CHAT
+        }
+        return switched
+    }
+
+    fun switchToAdminView(): Boolean {
+        return com.example.auth.OmnisAuthService.setPreviewAsUser(false)
     }
 
     // Profile State
@@ -200,17 +216,19 @@ class OmnisViewModel @JvmOverloads constructor(
         logout()
     }
 
+    private fun isAdminOnlyTab(tab: OmnisTab): Boolean = tab == OmnisTab.NODES ||
+        tab == OmnisTab.MATRIX ||
+        tab == OmnisTab.ADMIN ||
+        tab == OmnisTab.DEV_PROMPT_LAB ||
+        tab == OmnisTab.TELEMETRY ||
+        tab == OmnisTab.APEX_DASHBOARD ||
+        tab == OmnisTab.PRODUCTION_AUDIT ||
+        tab == OmnisTab.TEST_SEMANTIC
+
     fun setTab(tab: OmnisTab) {
-        val role = com.example.auth.OmnisAuthService.currentUserRole.value
-        val isAdminOnlyTab = tab == OmnisTab.NODES ||
-            tab == OmnisTab.MATRIX ||
-            tab == OmnisTab.ADMIN ||
-            tab == OmnisTab.DEV_PROMPT_LAB ||
-            tab == OmnisTab.TELEMETRY ||
-            tab == OmnisTab.APEX_DASHBOARD ||
-            tab == OmnisTab.PRODUCTION_AUDIT ||
-            tab == OmnisTab.TEST_SEMANTIC
-        if (role == UserRole.STANDARD_USER && isAdminOnlyTab) {
+        // PROČ: Použití effectiveRole() blokuje admin routy i během klientského náhledu Switch to User.
+        val role = com.example.auth.OmnisAuthService.effectiveRole()
+        if (role == UserRole.STANDARD_USER && isAdminOnlyTab(tab)) {
             activeTab.value = OmnisTab.CHAT
         } else {
             activeTab.value = tab
@@ -243,7 +261,7 @@ class OmnisViewModel @JvmOverloads constructor(
     // Executive Override & System State
     val modifySystemState = MutableStateFlow(false)
     fun toggleModifySystemState() {
-        val role = com.example.auth.OmnisAuthService.currentUserRole.value
+        val role = com.example.auth.OmnisAuthService.effectiveRole()
         if (role == UserRole.ADMIN_OPERATOR) {
             modifySystemState.value = !modifySystemState.value
         }
@@ -541,7 +559,9 @@ class OmnisViewModel @JvmOverloads constructor(
             try {
                 val file = java.io.File(path)
                 if (file.exists()) file.delete()
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                android.util.Log.w("OmnisViewModel", "Nepodařilo se smazat dočasný OCR soubor: ${e.javaClass.simpleName}")
+            }
         }
         _ocrValidationState.value = null
     }
@@ -1407,7 +1427,11 @@ class OmnisViewModel @JvmOverloads constructor(
                                 action = "TENSOR_OVERSIGHT_ACTIVATED",
                                 details = "Zpřesnění konfidence: ${String.format(java.util.Locale.US, "%.2f", initialConfidence)} -> ${String.format(java.util.Locale.US, "%.2f", correctedRes.confidenceScore)}"
                             )
-                        } catch (_: Exception) {}
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (e: Exception) {
+                            android.util.Log.w("OmnisViewModel", "Záznam aktivity TENSOR_OVERSIGHT selhal: ${e.javaClass.simpleName}")
+                        }
                     }
                     synthRes = correctedRes
                 }

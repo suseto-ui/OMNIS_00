@@ -138,8 +138,7 @@ fun CockpitAgentArenaCard(
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             isExpanded = !isExpanded
-                        },
-                        modifier = Modifier.size(26.dp)
+                        }
                     ) {
                         Icon(
                             imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
@@ -201,7 +200,7 @@ fun CockpitAgentArenaCard(
                     enabled = !isDebating,
                     colors = ButtonDefaults.buttonColors(containerColor = OmnisViolet),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(30.dp).testTag("cockpit_arena_start_button")
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("cockpit_arena_start_button")
                 ) {
                     if (isDebating) {
                         CircularProgressIndicator(modifier = Modifier.size(12.dp), color = Color.White, strokeWidth = 2.dp)
@@ -318,10 +317,10 @@ fun CockpitAgentArenaCard(
                                 },
                                 shape = RoundedCornerShape(6.dp),
                                 border = BorderStroke(0.5.dp, OmnisCyan),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                modifier = Modifier.height(26.dp).weight(1f)
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.heightIn(min = 48.dp).weight(1f)
                             ) {
-                                Text("Odeslat syntézu do Chatu", color = OmnisCyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                Text("Odeslat syntézu do Chatu", color = OmnisCyan, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                             }
 
                             OutlinedButton(
@@ -331,8 +330,8 @@ fun CockpitAgentArenaCard(
                                 },
                                 shape = RoundedCornerShape(6.dp),
                                 border = BorderStroke(0.5.dp, OmnisViolet),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                modifier = Modifier.height(26.dp)
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.heightIn(min = 48.dp)
                             ) {
                                 Text("Plná Aréna →", color = OmnisViolet, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                             }

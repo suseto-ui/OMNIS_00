@@ -399,8 +399,8 @@ async def get_db() -> AsyncGenerator:
         if session is not None:
             try:
                 await session.close()
-            except Exception:
-                pass
+            except Exception as close_err:
+                logger.debug("Failed to close unavailable DB session: %s", close_err)
         if is_prod:
             logger.error("Database connection unavailable in production: %s", conn_err)
             raise DatabaseUnavailableError(
@@ -623,8 +623,8 @@ async def hybrid_search_knowledge(
                 query_vec_str = json.dumps(vec_64)
                 try:
                     await db.execute(text("SET LOCAL hnsw.ef_search = 64;"))
-                except Exception:
-                    pass
+                except Exception as tuning_err:
+                    logger.debug("Optional hnsw.ef_search tuning skipped: %s", tuning_err)
 
                 if user_id:
                     rag64_sql = text("""
@@ -750,8 +750,8 @@ async def hybrid_search_knowledge(
                             "metadata": row[4] or {},
                             "cosine_distance": 0.5,
                         }
-            except Exception:
-                pass
+            except Exception as sparse_err:
+                logger.warning("Sparse rag_memory_64d search failed: %s", sparse_err)
 
             if user_id:
                 if dialect_str == "sqlite":

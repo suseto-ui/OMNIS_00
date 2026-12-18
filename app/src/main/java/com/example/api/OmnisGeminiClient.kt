@@ -290,7 +290,7 @@ object OmnisGeminiClient {
         .add(KotlinJsonAdapterFactory())
         .build()
 
-    // 60-second timeouts per Gemini API best-practice guidelines
+    // Strict timeout hierarchy: per_model (12-20s) < cascade (30-45s) < gunicorn (60s) < caddy (70s) < okhttp (75s read / 85s call)
     private val okHttpClient: OkHttpClient by lazy {
         val logging = HttpLoggingInterceptor().apply {
             level = if (com.example.BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BASIC else HttpLoggingInterceptor.Level.NONE
@@ -298,9 +298,10 @@ object OmnisGeminiClient {
             redactHeader("Authorization")
         }
         OkHttpClient.Builder()
-            .connectTimeout(60, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
-            .writeTimeout(60, TimeUnit.SECONDS)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(75, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(85, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .addInterceptor(logging)
             .build()

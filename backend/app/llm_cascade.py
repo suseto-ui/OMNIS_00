@@ -528,8 +528,8 @@ class LLMCascadeRouter:
                 next_entry = key_pool.mark_exhausted(entry, error_detail or "Cascade HTTP failure")
                 if next_entry is not None:
                     self.active_key_slot = next_entry.name
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to sync key pool slot '%s': %s", slot_name, exc)
 
     def _record_http_failure_meta(
         self,

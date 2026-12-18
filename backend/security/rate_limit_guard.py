@@ -379,14 +379,27 @@ def _is_trusted_proxy_ip(host: str) -> bool:
 
 
 def resolve_client_ip(request: Optional[Request]) -> str:
+    """
+    Získá skutečnou IP klienta pouze za důvěryhodnou proxy (Caddy v Docker síti).
+    PROČ: První (levá) položka v X-Forwarded-For může být podvržena klientem z internetu;
+    čteme přednostně přepsané X-Real-IP nebo pravý konec řetězce (první nedůvěryhodný hop).
+    """
     if request is None or request.client is None:
         return "unknown"
     direct_host = (request.client.host or "unknown").strip()
     if _is_trusted_proxy_ip(direct_host):
         real_ip = (request.headers.get("X-Real-IP") or "").strip()
         if real_ip:
-            return real_ip
-    return direct_host
+            return real_ip[:64]
+        forwarded = (request.headers.get("X-Forwarded-For") or "").strip()
+        if forwarded:
+            hops = [h.strip() for h in forwarded.split(",") if h.strip()]
+            for hop in reversed(hops):
+                if not _is_trusted_proxy_ip(hop):
+                    return hop[:64]
+            if hops:
+                return hops[-1][:64]
+    return direct_host[:64]
 
 
 @dataclass
@@ -573,7 +586,10 @@ class InferenceRateLimiter:
             }
 
         if db is not None:
-            actor = str(user.email or user.username or user_id)
+            # PROČ (GDPR minimalizace): Neukládat surový e-mail do provozního audit_logs záznamu.
+            import hashlib as _hashlib
+
+            actor = f"sha256:{_hashlib.sha256(user_id.encode('utf-8')).hexdigest()[:16]}"
             if is_mock_session(db):
                 fs_set_doc(
                     "audit_logs",
@@ -602,8 +618,8 @@ class InferenceRateLimiter:
                     logger.warning("AuditLog zápis pro INFERENCE_USAGE selhal (kvóta v paměti byla přesto započtena): %s", exc)
                     try:
                         await db.rollback()
-                    except Exception:
-                        pass
+                    except Exception as rb_exc:
+                        logger.warning("AuditLog rollback selhal: %s", rb_exc)
         return snapshot
 
 

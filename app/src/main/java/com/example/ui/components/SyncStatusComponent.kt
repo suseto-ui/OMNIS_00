@@ -53,13 +53,24 @@ fun SyncStatusComponent(
     val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
     val isEnglish = currentLang == AppLanguage.EN
     val coroutineScope = rememberCoroutineScope()
-    val workManager = remember { WorkManager.getInstance(context) }
+    // PROČ: Při časném startu, Compose Preview nebo Robolectric testech nemusí být WorkManager inicializován.
+    val workManager = remember(context) {
+        try {
+            WorkManager.getInstance(context)
+        } catch (e: IllegalStateException) {
+            android.util.Log.w("SyncStatusComponent", "WorkManager není inicializován: ${e.message}")
+            null
+        }
+    }
 
-    val periodicInfos by workManager.getWorkInfosForUniqueWorkFlow(OmnisBatchSyncScheduler.PERIODIC_WORK_NAME)
+    val periodicInfos by (workManager?.getWorkInfosForUniqueWorkFlow(OmnisBatchSyncScheduler.PERIODIC_WORK_NAME)
+        ?: remember { kotlinx.coroutines.flow.flowOf(emptyList()) })
         .collectAsStateWithLifecycle(initialValue = emptyList())
-    val immediateInfos by workManager.getWorkInfosForUniqueWorkFlow(OmnisBatchSyncScheduler.IMMEDIATE_WORK_NAME)
+    val immediateInfos by (workManager?.getWorkInfosForUniqueWorkFlow(OmnisBatchSyncScheduler.IMMEDIATE_WORK_NAME)
+        ?: remember { kotlinx.coroutines.flow.flowOf(emptyList()) })
         .collectAsStateWithLifecycle(initialValue = emptyList())
-    val recoveryInfos by workManager.getWorkInfosForUniqueWorkFlow(OmnisBatchSyncScheduler.NETWORK_RECOVERY_WORK_NAME)
+    val recoveryInfos by (workManager?.getWorkInfosForUniqueWorkFlow(OmnisBatchSyncScheduler.NETWORK_RECOVERY_WORK_NAME)
+        ?: remember { kotlinx.coroutines.flow.flowOf(emptyList()) })
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val logLastSuccessTime by SyncLogManager.lastSuccessfulSyncTime.collectAsStateWithLifecycle()
     val readiness by ReadinessProbeRepository.readiness.collectAsStateWithLifecycle()

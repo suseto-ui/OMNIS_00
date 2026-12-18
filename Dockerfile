@@ -60,7 +60,7 @@ CMD exec gunicorn -k uvicorn.workers.UvicornWorker backend.main:app \
   --bind 0.0.0.0:${PORT:-8080} \
   --workers 1 \
   --threads 4 \
-  --timeout 120 \
+  --timeout 60 \
   --graceful-timeout 30 \
   --keep-alive 5 \
   --access-logfile - \

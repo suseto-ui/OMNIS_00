@@ -26,36 +26,41 @@ quadrantChart
 
 ### 1.2 Kompletní mapa všech 26 navigačních tras (`OmnisTab`)
 
-Veškeré trasy definuje `enum class OmnisTab` (`app/src/main/java/com/example/ui/OmnisNavigationState.kt`). Přístup je hlídán na úrovni `OmnisViewModel.setTab` i oddělených routerů `UserTabRouter.kt` (18 povolených tras) a `AdminTabRouter.kt` (všech 26 tras).
+Veškeré trasy definuje `enum class OmnisTab` (`app/src/main/java/com/example/ui/OmnisNavigationState.kt`) s přesnými CS/EN názvy v `OmnisStrings.kt`. Přístup je hlídán na úrovni `OmnisViewModel.setTab` i oddělených routerů `UserTabRouter.kt` (18 povolených tras ve 3 sekcích) a `AdminTabRouter.kt` (všech 26 tras ve 4 sekcích).
 
-| # | `OmnisTab` ID | Router | Role | Cílový Composable / modul | Primární funkce |
-| :-: | :--- | :--- | :--- | :--- | :--- |
-| 1 | `CHAT` | User + Admin | `STANDARD_USER`+ | `ChatView` + `DomainDetailContent` | Hlavní kognitivní chat, `ChatStatusBanner`, hlas / Photo Picker / serverové OCR vstupy, ZK odznaky |
-| 2 | `DASHBOARD` | User + Admin | `STANDARD_USER`+ | `OmnisCockpitView` | Rychlý operační kokpit posledního výstupu, cílů a Eco režimu |
-| 3 | `NEXUS` | User + Admin | `STANDARD_USER`+ | `NexusVisualizerView` / `NexusView` | Topologie agentní sítě a interaktivní multi-agentní spolupráce |
-| 4 | `MULTI_AGENT_DEBATE` | User + Admin | `STANDARD_USER`+ | `MultiAgentDebateView` | Strukturovaná oponentní debata mezi specializovanými agenty |
-| 5 | `CORE_TELEMETRY` | User + Admin | `STANDARD_USER`+ | `CoreTelemetryHubView` | Hub jádrové telemetrie filtrovaný podle `UserRole` |
-| 6 | `SYNC_LOGS` | User + Admin | `STANDARD_USER`+ | `SyncLogScreen` | Stav synchronizační fronty `omnis_sync_outbox` do PostgreSQL 17 a `SyncLogManager` |
-| 7 | `GUIDE` | User + Admin | `STANDARD_USER`+ | `MethodologyView` | Metodika AKGE-8D, Server Vault architektura a průvodce používáním dle role |
-| 8 | `GOALS` | User + Admin | `STANDARD_USER`+ | `GoalTrackerView` | Správa cílů, milníků a kompenzačních úkolů |
-| 9 | `SCENARIOS` | User + Admin | `STANDARD_USER`+ | `ScenarioPlannerView` | Projekce strategických scénářů z posledního záznamu |
-| 10 | `ARTIFACTS` | User + Admin | `STANDARD_USER`+ | `ArtifactGalleryView` | Galerie generovaných artefaktů s exportem a mazáním |
-| 11 | `MEMORY` | User + Admin | `STANDARD_USER`+ | `MemoryView` | Prohlížeč konsolidovaných paměťových fragmentů a sémantická injektáž |
-| 12 | `ANALYTICS` | User + Admin | `STANDARD_USER`+ | `OctagonDashboard` | 8D Radarová diagnostika, simulace skóre, komparace a fixace domén |
-| 13 | `CAUSAL_SIMULATOR` | User + Admin | `STANDARD_USER`+ | `CausalSimulatorView` | Interaktivní kauzální simulátor dopadů nad bazálním záznamem |
-| 14 | `DIALECTICS` | User + Admin | `STANDARD_USER`+ | `DialecticEngineView` | Dialektický engine (`/api/v1/inference/dialectic`) napojený do chatu |
-| 15 | `TENSOR_OVERSIGHT` | User + Admin | `STANDARD_USER`+ | `TensorOversightView` | Dohled nad tenzorovým pnutím $\sigma$ a stabilitou výpočtu |
-| 16 | `SETTINGS` | User + Admin | `STANDARD_USER`+ | `SettingsView` | Režim `BEGINNER`/`EXPERT`, výběr preferovaného serverového modelu, TTS, jazyk a synchronizace přes `PUT /api/v1/user/preferences` |
-| 17 | `PROFILE` | User + Admin | `STANDARD_USER`+ | `ProfileScreen` | Profil uživatele, role, biometrický zámek a správa JWT relace |
-| 18 | `REPUTATION` | User + Admin | `STANDARD_USER`+ | `UserProgressDashboard` | Přehled pokroku, reputace a konzistence práce se systémem |
-| 19 | `APEX_DASHBOARD` | Admin Only | `ADMIN_OPERATOR` | `ApexTelemetryDashboardView` | Agregovaná telemetrie APEX orchestrátoru a stability systému |
-| 20 | `ADMIN` | Admin Only | `ADMIN_OPERATOR` | `AdminHubView` (`AdminDbHealthCard`, `GeminiApiKeyDiagnosticCard`) | Diagnostika DB, správa schvalování uživatelů a **Server Vault & Remote Config konzole** (`secret_vault`, `model_registry`, `prompt_policies`) |
-| 21 | `NODES` | Admin Only | `ADMIN_OPERATOR` | `CognitiveNodesView` | Správa naučených kognitivních uzlů a čištění synchronizovaných dat |
-| 22 | `MATRIX` | Admin Only | `ADMIN_OPERATOR` | `OctagonDashboard` (Admin view) | Operátorský přímý vstup do 8D matice a korekčních akcí |
-| 23 | `TELEMETRY` | Admin Only | `ADMIN_OPERATOR` | `TelemetryDashboardView` | Nízkoúrovňové interní logy telemetrie a správa vyrovnávací paměti |
-| 24 | `TEST_SEMANTIC` | Admin Only | `ADMIN_OPERATOR` | `TestSemanticChatView` | Laboratoř pro testování sémantických vah a re-syntéz |
-| 25 | `DEV_PROMPT_LAB` | Admin Only | `ADMIN_OPERATOR` | `DevPromptLab` | Ladění prahů `OmnisPromptGateway`, živé testy serverové kaskády a diagnostika logů |
-| 26 | `PRODUCTION_AUDIT` | Admin Only | `ADMIN_OPERATOR` | `ProductionAuditView` | Produkční audit databáze, Zero-Secret politika a čištění starých záznamů (`daysOld = 14`) |
+| # | Sekce draweru | Přesný název (CS / EN) | `OmnisTab` ID | Role | Cílový Composable / modul | Primární funkce |
+| :-: | :--- | :--- | :--- | :--- | :--- | :--- |
+| 1 | Hlavní moduly | `Kokpit` / `Cockpit` | `DASHBOARD` | `STANDARD_USER`+ | `OmnisCockpitView` | `+ Nové vlákno`, `Dialektická aréna`, KPI `H_w composite`, 8D radar, `28-párová provázanost`, `Synchronizace Outbox`, 3 rychlé čipy a dolní odkazy |
+| 2 | Hlavní moduly | `Kognitivní Chat` / `Cognitive Chat` | `CHAT` | `STANDARD_USER`+ | `ChatView` + `DomainDetailContent` | Hlavní kognitivní chat, `ChatStatusBanner`, hlas / Photo Picker / serverové OCR vstupy, ZK odznaky |
+| 3 | Hlavní moduly | `Kauzální Simulátor` / `Causal Simulator` | `CAUSAL_SIMULATOR` | `STANDARD_USER`+ | `CausalSimulatorView` | Interaktivní kauzální simulátor dopadů `do(X)` nad bazálním záznamem |
+| 4 | Hlavní moduly | `Dialektická Aréna` / `Dialectical Arena` | `DIALECTICS` | `STANDARD_USER`+ | `DialecticEngineView` | Dialektický engine (`/api/v1/inference/dialectic`) napojený do chatu |
+| 5 | Hlavní moduly | `8D Oktagon` / `8D Octagon` | `ANALYTICS` | `STANDARD_USER`+ | `OctagonDashboard` | 8D Radarová diagnostika, simulace skóre, komparace a fixace domén |
+| 6 | Kognitivní systémy | `Nexus Topologie` / `Nexus Topology` | `NEXUS` | `STANDARD_USER`+ | `NexusVisualizerView` / `NexusView` | Topologie agentní sítě a interaktivní multi-agentní spolupráce |
+| 7 | Kognitivní systémy | `Multi-Agent Debata` / `Multi-Agent Debate` | `MULTI_AGENT_DEBATE` | `STANDARD_USER`+ | `MultiAgentDebateView` | Strukturovaná oponentní debata mezi specializovanými agenty |
+| 8 | Kognitivní systémy | `Plánovač Scénářů` / `Scenario Planner` | `SCENARIOS` | `STANDARD_USER`+ | `ScenarioPlannerView` | Projekce strategických scénářů z posledního záznamu |
+| 9 | Kognitivní systémy | `Tenzorový Dohled & ZK` / `Tensor Oversight & ZK` | `TENSOR_OVERSIGHT` | `STANDARD_USER`+ | `TensorOversightView` | Dohled nad tenzorovým pnutím $\sigma$, stabilitou výpočtu a ZK potvrzeními |
+| 10 | Pracovní prostor | `Cíle & Mise` / `Goals & Missions` | `GOALS` | `STANDARD_USER`+ | `GoalTrackerView` | Správa cílů, milníků a kompenzačních úkolů |
+| 11 | Pracovní prostor | `Artefakty` / `Artifacts` | `ARTIFACTS` | `STANDARD_USER`+ | `ArtifactGalleryView` | Galerie generovaných artefaktů s exportem a mazáním |
+| 12 | Pracovní prostor | `Sémantická Paměť` / `Semantic Memory` | `MEMORY` | `STANDARD_USER`+ | `MemoryView` | Prohlížeč konsolidovaných paměťových fragmentů a sémantická injektáž |
+| 13 | Pracovní prostor | `Synchronizační Fronta` / `Sync Queue` | `SYNC_LOGS` | `STANDARD_USER`+ | `SyncLogScreen` | Stav fronty `omnis_sync_outbox` do PostgreSQL 17 a `SyncLogManager` |
+| 14 | Pracovní prostor | `Jádro & Telemetrie` / `Core & Telemetry` | `CORE_TELEMETRY` | `STANDARD_USER`+ | `CoreTelemetryHubView` | Hub jádrové telemetrie filtrovaný podle `UserRole` |
+| 15 | Pracovní prostor | `Metodika` / `Methodology` | `GUIDE` | `STANDARD_USER`+ | `MethodologyView` | Metodika AKGE-8D, Server Vault architektura a průvodce používáním dle role |
+| 16 | Pracovní prostor | `Reputace & Odznaky` / `Reputation & Badges` | `REPUTATION` | `STANDARD_USER`+ | `UserProgressDashboard` | Přehled pokroku, reputace a konzistence práce se systémem |
+| 17 | Pracovní prostor | `Profil Operátora` / `Operator Profile` | `PROFILE` | `STANDARD_USER`+ | `ProfileScreen` | Profil uživatele, role, biometrický zámek a správa JWT relace |
+| 18 | Pracovní prostor | `Nastavení` / `Settings` | `SETTINGS` | `STANDARD_USER`+ | `SettingsView` | Režim `BEGINNER`/`EXPERT`, preferovaný serverový model, TTS, jazyk, záloha JSON a info o verzi |
+| 19 | Administrace | `Admin Hub` / `Admin Hub` | `ADMIN` | `ADMIN_OPERATOR` | `AdminHubView` (`AdminDbHealthCard`, `GeminiApiKeyDiagnosticCard`) | Diagnostika DB, schvalování uživatelů a **Server Vault & Remote Config konzole** (`secret_vault`, `model_registry`, `prompt_policies`) |
+| 20 | Administrace | `Matice Dopadů` / `Impact Matrix` | `MATRIX` | `ADMIN_OPERATOR` | `OctagonDashboard` (Admin view) | Operátorský přímý vstup do 8D matice a korekčních akcí |
+| 21 | Administrace | `Kognitivní Uzly` / `Cognitive Nodes` | `NODES` | `ADMIN_OPERATOR` | `CognitiveNodesView` | Správa naučených kognitivních uzlů a čištění synchronizovaných dat |
+| 22 | Administrace | `Systémová Telemetrie` / `System Telemetry` | `TELEMETRY` | `ADMIN_OPERATOR` | `TelemetryDashboardView` | Nízkoúrovňové interní logy telemetrie a správa vyrovnávací paměti |
+| 23 | Administrace | `Sémantická Váha Lab` / `Semantic Weight Lab` | `TEST_SEMANTIC` | `ADMIN_OPERATOR` | `TestSemanticChatView` | Laboratoř pro testování sémantických vah a re-syntéz |
+| 24 | Administrace | `Prompt & Forenzní Lab` / `Prompt & Forensic Lab` | `DEV_PROMPT_LAB` | `ADMIN_OPERATOR` | `DevPromptLab` | Ladění prahů `OmnisPromptGateway`, živé testy serverové kaskády a diagnostika logů |
+| 25 | Administrace | `Produkční Audit` / `Production Audit` | `PRODUCTION_AUDIT` | `ADMIN_OPERATOR` | `ProductionAuditView` | Produkční audit databáze, Zero-Secret politika a čištění starých záznamů (`daysOld = 14`) |
+| 26 | Administrace | `APEX Telemetrie` / `APEX Telemetry` | `APEX_DASHBOARD` | `ADMIN_OPERATOR` | `ApexTelemetryDashboardView` | Agregovaná telemetrie APEX orchestrátoru a stability systému |
+
+**Mimotabové prvky draweru (`UserDrawerContent` & `AdminDrawerContent`):**
+- Hlavička panelu: `OMNIS by Suseto`, reálná identita přihlášeného účtu a aktivní role (`ADMIN` / `USER` / `USER*` v náhledu) ze skutečné session, zavření `×` (`48.dp`).
+- Sekce `Konverzační vlákna`: skutečná vlákna z Room v19, tlačítko `+ Nové`, přepínání aktivního vlákna, přejmenování a mazání s potvrzovacím dialogem (`AlertDialog`). Klikací plocha řádku vlákna je oddělena od tlačítek `Edit`/`Delete`, `verticalScroll` je před `padding`.
+- Patička: přepínač `Switch to User` / `Switch to Admin` (čistě klientský náhled dostupný výhradně pro serverově ověřenou roli `ADMIN_OPERATOR`; pro `STANDARD_USER` skrytý i blokovaný v `OmnisAuthService.setPreviewAsUser`) a tlačítko odhlášení (`48.dp`).
 
 > **Poznámka k RBAC izolaci:** Pokus `STANDARD_USER` o navigaci na libovolnou z tras 19–26 je zachycen v `OmnisViewModel.setTab` i ve výchozí větvi `UserTabRouter` a bezpečně přesměrován zpět na `OmnisTab.CHAT`.
 
@@ -228,6 +233,7 @@ Veškeré ontologické registry, matice dopadů, referenční orchestrátor a z�
 | **`[FIX-10]`** | `alembic.ini`, `alembic/env.py`, `alembic/versions/0001_initial_schema.py`, `0002_schema_variable_parity.py`, `backend/database.py` | Verzované migrace Alembic (včetně 1:1 parity sloupců `messages`, `omnis_messages`, GIN a PG typů) spouštěné deterministicky v `init_db()`. |
 | **`[FIX-11]`** | `conftest.py`, `tests/test_*.py`, `backend/tests/test_*.py`, `app/src/test/java/com/example/**` | Izolovaná pytest/unittest sada (`test_prod_db_failfast.py`, `test_cors_policy.py`, `test_auth_and_bootstrap.py`, `test_payload_limits_and_ratelimit.py`, `test_schema_variable_parity.py`, `test_security_and_db_audit.py`) + Android/Robolectric testy (`HttpResponseTelemetryParserTest`, `OmnisCircuitBreakerTelemetryTest`, `ReadinessProbeRepositoryTest`, `ChatStatusBannerTest`, `ProductionAuditHardeningTest`). |
 | **`[FIX-12]`** | `.github/workflows/*.yml`, `.github/dependabot.yml` | Všechny akce připnuty na ověřené 40znaké commit SHA a týdenní aktualizace přes `.github/dependabot.yml`. |
-| **Parita Android telemetrie & UX** | `HttpResponseTelemetry.kt`, `OmnisCircuitBreaker.kt`, `ResilienceManager.kt`, `ReadinessProbeRepository.kt`, `OmnisGeminiClient.kt`, `OmnisSyncRepository.kt`, `OmnisApiGatewayClient.kt`, `OmnisViewModel.kt`, `ChatStatusBanner.kt`, `SyncStatusComponent.kt`, `DbHealthSection.kt`, `CoreTelemetryHubView.kt`, `rate_limit_guard.py` | Sdílený 1s odpočet `HTTP 429 Retry-After` (`failureThreshold = 2`, `cooldown = 15 s`), čestné `X-RateLimit-*` hlavičky, `GET /readyz` sonda (`404 -> /healthz` fallback bez klamných metrik), `ADMIN_OPERATOR` override dialog, `48.dp` dotykové cíle, HTTPS `network_security_config.xml` + `requireSecureBackendUrl` a přesný UTC-půlnoční `Retry-After` pro denní kvóty v jedno-workerovém režimu. |
+| **Parita Android telemetrie & UX** | `HttpResponseTelemetry.kt`, `OmnisCircuitBreaker.kt`, `ResilienceManager.kt`, `ReadinessProbeRepository.kt`, `OmnisGeminiClient.kt`, `OmnisSyncRepository.kt`, `OmnisApiGatewayClient.kt`, `OmnisViewModel.kt`, `ChatStatusBanner.kt`, `SyncStatusComponent.kt`, `DbHealthSection.kt`, `CoreTelemetryHubView.kt`, `rate_limit_guard.py` | Sdílený 1s odpočet `HTTP 429 Retry-After` (`failureThreshold = 2`, `cooldown = 15 s`), čestné `X-RateLimit-*` hlavičky, `GET /readyz` sonda (`404 -> /healthz` fallback bez klamných metrik), `ADMIN_OPERATOR` override dialog, `48.dp` dotykové cíle, `WorkManager` guard (`SyncStatusComponent.kt`), HTTPS `network_security_config.xml` + `requireSecureBackendUrl` a přesný UTC-půlnoční `Retry-After` pro denní kvóty v jedno-workerovém režimu. |
+| **Parita menu, `Kokpit` & doplnění souborů (`M-01`–`M-09`)** | `OmnisStrings.kt`, `UserDrawerContent.kt`, `AdminDrawerContent.kt`, `OmnisCockpitView.kt`, `OmnisAuthService.kt`, `alembic/script.py.mako`, `pyproject.toml`, `local.properties.example`, `tests/test_missing_files_and_hardening.py` | 100% parita 26 tras ve 4 sekcích menu, RBAC náhled `Switch to User`/`Switch to Admin`, potvrzovací dialog mazání vláken, reálná data na `Kokpit` bez fallback čísel, doplnění chybějících šablon/`__init__.py` a defenzivní ošetření výjimek (`CancellationException`, `asyncio.CancelledError`, logování rollbacků). |
 | **Testovací provoz & Go/No-Go** | `TEST_OPERATION_PROTOCOL.md` | Provozní protokol testovacího provozu (`[ROLE-01]`–`[ROLE-06]`), E2E kouřové testy na OCI, prahy monitoringu, rollback spouštěče a Go/No-Go kontrolní matice. |
 

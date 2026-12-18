@@ -1,6 +1,6 @@
 {
   "name": "OMNIS by Suseto",
-  "description": "OMNIS by Suseto — O.M.N.I.S. APEX v4.5.0-GA Kognitivní architektura s přímou autentizací, PostgreSQL 17, ElectricSQL a 8D Maticí dopadů",
+  "description": "OMNIS by Suseto — O.M.N.I.S. APEX v4.5.0-GA: online-only Zero-Secret kognitivní architektura s 26 moduly (18 uživatelských / 8 administrátorských), Kokpitem, 8D Oktagonem, Kauzálním Simulátorem, Room v19 SQLCipher, ElectricSQL 1.8.1 a PostgreSQL 17 (pgvector 64D HNSW, Apache AGE, Server Vault).",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

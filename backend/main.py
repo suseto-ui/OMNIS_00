@@ -5,8 +5,10 @@ Handles queries, cognitive processes, Impact Matrix evaluations, and autopoietic
 
 from __future__ import annotations
 
+import json
 import logging
 import os
+import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -494,6 +496,40 @@ async def add_owasp_security_headers(request: Request, call_next):
     return response
 
 
+@app.middleware("http")
+async def structured_request_observability_middleware(request: Request, call_next):
+    """
+    Strukturované provozní logování každého HTTP požadavku bez tajemství a bez surového textu promptu.
+    Připojuje X-Request-ID pro jednoznačné trasování incidentů.
+    """
+    req_id = (request.headers.get("X-Request-ID") or "").strip()[:64] or str(uuid.uuid4())
+    request.state.request_id = req_id
+    started = time.monotonic()
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        response.headers["X-Request-ID"] = req_id
+        return response
+    finally:
+        latency_ms = round((time.monotonic() - started) * 1000.0, 2)
+        obs = getattr(request.state, "omnis_obs", None) or {}
+        event = {
+            "event": "http_request",
+            "request_id": req_id,
+            "method": request.method,
+            "route": request.url.path,
+            "status_code": status_code,
+            "latency_ms": latency_ms,
+            "provider": obs.get("provider"),
+            "model_id": obs.get("model_id"),
+            "fallback_count": obs.get("fallback_count", 0),
+            "analytics_status": obs.get("analytics_status", "OK" if status_code < 500 else "DEGRADED"),
+            "meta_leak_blocked": bool(obs.get("meta_leak_blocked", False)),
+        }
+        logger.info(json.dumps(event, ensure_ascii=False))
+
+
 @app.exception_handler(DatabaseUnavailableError)
 async def database_unavailable_exception_handler(request: Request, exc: DatabaseUnavailableError):
     """[FIX-01] Převádí nedostupnou produkční DB na deterministický HTTP 503 Service Unavailable."""
@@ -779,7 +815,16 @@ async def run_unified_llm_cascade(
         timeout_seconds=timeout_s,
         operation_name="llm_cascade",
     )
-    completion_text = str(result.get("content") or "") if isinstance(result, dict) else ""
+    is_dict = isinstance(result, dict)
+    completion_text = str(result.get("content") or "") if is_dict else ""
+    attempts = result.get("attempts") if is_dict else None
+    request.state.omnis_obs = {
+        "provider": result.get("provider") if is_dict else None,
+        "model_id": effective_model or (result.get("model_used") if is_dict else None),
+        "fallback_count": max(0, len(attempts) - 1) if isinstance(attempts, list) else int((result.get("fallback_count") if is_dict else 0) or 0),
+        "analytics_status": "DEGRADED" if (is_dict and result.get("status") == "fallback") else "OK",
+        "meta_leak_blocked": bool(result.get("meta_leak_blocked", False)) if is_dict else False,
+    }
     await rate_limiter.record_usage_and_audit(
         user=current_user,
         db=db,

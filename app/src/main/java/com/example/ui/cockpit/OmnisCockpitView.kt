@@ -54,11 +54,14 @@ fun OmnisCockpitView(
     onSendToChat: ((String) -> Unit)? = null,
     onCreateGoal: ((String, String) -> Unit)? = null,
     isEcoMode: Boolean = true,
-    onToggleEcoMode: (() -> Unit)? = null
+    onToggleEcoMode: (() -> Unit)? = null,
+    pendingOutboxCount: Int = 0,
+    onNewThread: (() -> Unit)? = null,
+    onSyncNow: (() -> Unit)? = null
 ) {
     val scrollState = rememberScrollState()
     val haptic = LocalHapticFeedback.current
-    val healthScore = latestRecord?.compositeScore ?: 0.78f
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     var showCreateGoalDialog by remember { mutableStateOf(false) }
     var quickPromptText by remember { mutableStateOf("") }
@@ -74,12 +77,32 @@ fun OmnisCockpitView(
     }
 
     val kernelSnapshot by com.example.engine.AkgeTensorKernel.kernelState.collectAsStateWithLifecycle()
+    val stabilizerState by com.example.engine.AkgeAutonomousStabilizer.stabilizerState.collectAsStateWithLifecycle()
+    val syncLogs by com.example.data.SyncLogManager.logs.collectAsStateWithLifecycle()
     val lastRefusalVerdict by com.example.gateway.PromptGateway.lastVerdict.collectAsStateWithLifecycle()
     val currentRole by com.example.auth.OmnisAuthService.currentUserRole.collectAsStateWithLifecycle()
+    val isPreviewingAsUser by com.example.auth.OmnisAuthService.isPreviewingAsUser.collectAsStateWithLifecycle()
+    val effectiveRole = if (currentRole == com.example.auth.UserRole.ADMIN_OPERATOR && !isPreviewingAsUser) {
+        com.example.auth.UserRole.ADMIN_OPERATOR
+    } else {
+        com.example.auth.UserRole.STANDARD_USER
+    }
 
+    // PROČ: H_w composite je počítán výhradně z reálného záznamu nebo AKGE-8D kernelu bez natvrdo vepsaných ukázkových čísel.
+    val hwComposite = remember(latestRecord, kernelSnapshot.domainWeights) {
+        when {
+            latestRecord != null -> latestRecord.compositeScore.coerceIn(0f, 1f)
+            kernelSnapshot.domainWeights.isNotEmpty() -> {
+                val values = kernelSnapshot.domainWeights.values.filter { it.isFinite() }
+                if (values.isNotEmpty()) values.average().toFloat().coerceIn(0f, 1f) else 0f
+            }
+            else -> 0f
+        }
+    }
+    val hasLiveRecord = latestRecord != null
     val telemetryEvents by com.example.telemetry.TelemetryEngine.events.collectAsStateWithLifecycle()
     val gatewayStatus by com.example.data.sync.OmnisApiGatewayClient.gatewayStatus.collectAsStateWithLifecycle()
-    val isAdmin = currentRole == com.example.auth.UserRole.ADMIN_OPERATOR
+    val isAdmin = effectiveRole == com.example.auth.UserRole.ADMIN_OPERATOR
     val matrixTargetTab = if (isAdmin) OmnisTab.MATRIX else OmnisTab.ANALYTICS
     val telemetryTargetTab = if (isAdmin) OmnisTab.TELEMETRY else OmnisTab.TENSOR_OVERSIGHT
     val auditTargetTab = if (isAdmin) OmnisTab.TELEMETRY else OmnisTab.ANALYTICS
@@ -135,24 +158,87 @@ fun OmnisCockpitView(
                 }
             }
             
-            // Role Badge & System Health Indicator
+            // Role Badge & H_w composite KPI
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(
                     shape = RoundedCornerShape(4.dp),
-                    color = if (currentRole == com.example.auth.UserRole.ADMIN_OPERATOR) OmnisViolet.copy(alpha = 0.25f) else OmnisCyan.copy(alpha = 0.15f),
-                    border = BorderStroke(0.5.dp, if (currentRole == com.example.auth.UserRole.ADMIN_OPERATOR) OmnisViolet else OmnisCyan),
+                    color = if (isAdmin) OmnisViolet.copy(alpha = 0.25f) else OmnisCyan.copy(alpha = 0.15f),
+                    border = BorderStroke(0.5.dp, if (isAdmin) OmnisViolet else OmnisCyan),
                     modifier = Modifier.testTag("role_switcher_chip")
                 ) {
                     Text(
-                        text = if (currentRole == com.example.auth.UserRole.ADMIN_OPERATOR) "ROLE: ADMIN" else "ROLE: USER",
+                        text = if (isAdmin) "ROLE: ADMIN" else "ROLE: USER",
                         fontSize = 8.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (currentRole == com.example.auth.UserRole.ADMIN_OPERATOR) OmnisViolet else OmnisCyan,
+                        color = if (isAdmin) OmnisViolet else OmnisCyan,
                         fontFamily = FontFamily.Monospace,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                     )
                 }
-                SystemHealthGauge(healthScore)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    SystemHealthGauge(hwComposite)
+                    Text(
+                        text = "H_w composite",
+                        color = OmnisTextMuted,
+                        fontSize = 8.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Akce + Nové vlákno a odkaz Dialektická aréna
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Button(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onNewThread?.invoke()
+                    onTabSwitch(OmnisTab.CHAT)
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan, contentColor = Color.Black),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("cockpit_new_thread_button")
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "+ Nové vlákno",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+
+            OutlinedButton(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onTabSwitch(OmnisTab.DIALECTICS)
+                },
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, OmnisViolet.copy(alpha = 0.7f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = OmnisViolet),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("cockpit_dialectic_arena_link")
+            ) {
+                Icon(Icons.AutoMirrored.Filled.CompareArrows, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Dialektická aréna",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
             }
         }
 
@@ -209,7 +295,7 @@ fun OmnisCockpitView(
         Spacer(modifier = Modifier.height(14.dp))
 
         // Quick Action Command Strip
-        QuickActionStrip(userRole = currentRole, onTabSwitch = onTabSwitch)
+        QuickActionStrip(userRole = effectiveRole, onTabSwitch = onTabSwitch)
 
         Spacer(modifier = Modifier.height(14.dp))
 
@@ -227,17 +313,148 @@ fun OmnisCockpitView(
         )
         Spacer(modifier = Modifier.height(14.dp))
 
+        // Karta 28-párové provázanosti (podíl vazeb + Self-healing z AkgeTensorKernel)
+        val activeCouplingPairs = remember(kernelSnapshot.csrMatrix) {
+            val dim = kernelSnapshot.csrMatrix.dimension
+            val unique = mutableSetOf<Pair<Int, Int>>()
+            for (i in 0 until dim) {
+                val start = kernelSnapshot.csrMatrix.rowPointers[i]
+                val end = kernelSnapshot.csrMatrix.rowPointers[i + 1]
+                for (k in start until end) {
+                    val j = kernelSnapshot.csrMatrix.columnIndices[k]
+                    if (i != j && kernelSnapshot.csrMatrix.values[k] > 0f) {
+                        val a = minOf(i, j)
+                        val b = maxOf(i, j)
+                        unique.add(a to b)
+                    }
+                }
+            }
+            unique.size
+        }
+        val selfHealingStatusText = when (stabilizerState.status) {
+            com.example.engine.StabilizationStatus.STABILIZING -> "Self-healing: STABILIZUJE"
+            else -> "Self-healing: ${if (stabilizerState.isAutonomousTriggerEnabled) "AKTIVNÍ" else "PAUZA"} (${(kernelSnapshot.advancedMetrics.selfHealingConfidence * 100).toInt()}%)"
+        }
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = OmnisCardDark,
+            border = BorderStroke(1.dp, OmnisCyan.copy(alpha = 0.35f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("cockpit_28_pair_card")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "28-párová provázanost",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Text(
+                        text = selfHealingStatusText,
+                        color = if (stabilizerState.status == com.example.engine.StabilizationStatus.STABILIZING) OmnisAmber else OmnisEmerald,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = "$activeCouplingPairs / 28 (${(kernelSnapshot.advancedMetrics.quantumEntanglementIndex * 100).toInt()}%)",
+                        color = OmnisCyan,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Text(
+                        text = "H_w=${String.format(java.util.Locale.US, "%.2f", hwComposite)}",
+                        color = OmnisTextMuted,
+                        fontSize = 9.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Karta Synchronizace Outbox s reálným počtem čekajících záznamů a logů
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = OmnisCardDark,
+            border = BorderStroke(1.dp, if (pendingOutboxCount > 0) OmnisAmber.copy(alpha = 0.6f) else OmnisEmerald.copy(alpha = 0.45f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("cockpit_outbox_sync_card")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Synchronizace Outbox",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Text(
+                        text = "Čekající: $pendingOutboxCount • Logy: ${syncLogs.size}",
+                        color = if (pendingOutboxCount > 0) OmnisAmber else OmnisEmerald,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+                Button(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        if (onSyncNow != null) {
+                            onSyncNow()
+                        } else {
+                            com.example.data.OmnisBatchSyncScheduler.scheduleNetworkRecoverySync(context)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan, contentColor = Color.Black),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("cockpit_outbox_sync_button")
+                ) {
+                    Text(
+                        text = "Synchronizovat",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(14.dp))
+
         // 6-Gate Refusal Ladder Status Strip
         com.example.ui.gateway.RefusalLadderStatusBadge(
             verdict = lastRefusalVerdict,
-            userRole = currentRole
+            userRole = effectiveRole
         )
         Spacer(modifier = Modifier.height(14.dp))
-        val context = androidx.compose.ui.platform.LocalContext.current
         com.example.ui.components.SyncStatusComponent(
             onTriggerSync = {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                com.example.data.OmnisBatchSyncScheduler.scheduleNetworkRecoverySync(context)
+                if (onSyncNow != null) {
+                    onSyncNow()
+                } else {
+                    com.example.data.OmnisBatchSyncScheduler.scheduleNetworkRecoverySync(context)
+                }
             },
             onOpenLogs = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -249,7 +466,7 @@ fun OmnisCockpitView(
             Spacer(modifier = Modifier.height(8.dp))
             com.example.ui.gateway.RefusalComplianceCard(
                 verdict = refusalVerdict,
-                onOverride = if (currentRole == com.example.auth.UserRole.ADMIN_OPERATOR) {
+                onOverride = if (isAdmin) {
                     {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         com.example.gateway.PromptGateway.overrideVerdict(
@@ -309,20 +526,23 @@ fun OmnisCockpitView(
                         }
                     }
                     if (onCreateGoal != null) {
-                        Text(
-                            "+ NOVÁ MISE",
-                            color = OmnisAmber,
-                            fontSize = 8.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
+                        TextButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                showCreateGoalDialog = true
+                            },
                             modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    showCreateGoalDialog = true
-                                }
-                                .padding(horizontal = 4.dp, vertical = 2.dp)
-                        )
+                                .heightIn(min = 48.dp)
+                                .testTag("cockpit_new_mission_button")
+                        ) {
+                            Text(
+                                "+ Nová mise",
+                                color = OmnisAmber,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
                     }
                 }
 
@@ -337,7 +557,9 @@ fun OmnisCockpitView(
                         value = quickPromptText,
                         onValueChange = { quickPromptText = it },
                         placeholder = { Text("Zadejte dotaz, cíl nebo kognitivní prompt...", color = OmnisTextMuted, fontSize = 11.sp) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("cockpit_quick_prompt_input"),
                         textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 11.sp, fontFamily = FontFamily.Monospace),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = OmnisCyan,
@@ -348,7 +570,7 @@ fun OmnisCockpitView(
                         shape = RoundedCornerShape(6.dp),
                         singleLine = true
                     )
-                    IconButton(
+                    Button(
                         onClick = {
                             if (quickPromptText.isNotBlank()) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -358,48 +580,59 @@ fun OmnisCockpitView(
                             }
                         },
                         enabled = quickPromptText.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = OmnisCyan,
+                            contentColor = Color.Black,
+                            disabledContainerColor = OmnisBorderDark,
+                            disabledContentColor = OmnisTextMuted
+                        ),
+                        shape = RoundedCornerShape(6.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
                         modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (quickPromptText.isNotBlank()) OmnisCyan else OmnisBorderDark)
+                            .heightIn(min = 48.dp)
+                            .testTag("cockpit_quick_send_button")
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Odeslat", tint = Color.Black, modifier = Modifier.size(16.dp))
+                        Text("Odeslat", fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                     }
                 }
 
-                // Quick suggestion chips
+                // 3 referenční rychlé čipy
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp)
+                        .padding(top = 8.dp)
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     val templates = listOf(
-                        "Audit integrity systému",
-                        "Optimalizovat 8D matici",
+                        "Analyzovat 8D matici",
                         "Syntéza priorit cílů",
-                        "Bezpečnostní prověrka"
+                        "Bezpečnostní prověrka NIS2"
                     )
-                    templates.forEach { tpl ->
+                    templates.forEachIndexed { idx, tpl ->
                         Surface(
-                            shape = RoundedCornerShape(4.dp),
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                quickPromptText = tpl
+                            },
+                            shape = RoundedCornerShape(6.dp),
                             color = OmnisBgDark,
                             border = BorderStroke(0.5.dp, OmnisBorderDark),
                             modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    quickPromptText = tpl
-                                }
+                                .heightIn(min = 48.dp)
+                                .testTag("cockpit_quick_chip_$idx")
                         ) {
-                            Text(
-                                tpl,
-                                color = OmnisTextMuted,
-                                fontSize = 8.5.sp,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                                fontFamily = FontFamily.Monospace
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    tpl,
+                                    color = OmnisTextLight,
+                                    fontSize = 9.5.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
                         }
                     }
                 }
@@ -454,10 +687,10 @@ fun OmnisCockpitView(
                         },
                         shape = RoundedCornerShape(6.dp),
                         border = BorderStroke(0.5.dp, OmnisViolet),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        modifier = Modifier.height(26.dp)
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Text("Vyřešit", color = OmnisViolet, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text("Vyřešit", color = OmnisViolet, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -471,10 +704,14 @@ fun OmnisCockpitView(
             onTabSwitch(matrixTargetTab) 
         }
         Spacer(modifier = Modifier.height(8.dp))
-        Matrix8DOverviewCard(latestRecord = latestRecord, onClick = {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            onTabSwitch(matrixTargetTab)
-        })
+        Matrix8DOverviewCard(
+            latestRecord = latestRecord,
+            fallbackWeights = kernelSnapshot.domainWeights,
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onTabSwitch(matrixTargetTab)
+            }
+        )
 
         Spacer(modifier = Modifier.height(18.dp))
 
@@ -602,13 +839,65 @@ fun OmnisCockpitView(
         }
         Spacer(modifier = Modifier.height(8.dp))
         CockpitNis2ComplianceCard(
-            healthScore = healthScore,
+            healthScore = hwComposite,
             refusalVerdict = refusalVerdict,
             onOpenAudit = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onTabSwitch(auditTargetTab)
             }
         )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Dolní odkazy: Navrhnout řešení, Všechny cíle (GOALS), Galerie artefaktů (ARTIFACTS)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = {
+                    val prompt = if (hasLiveRecord && lowestDim != null) {
+                        "Navrhni konkrétní řešení pro nejslabší dimenzi ${lowestDim.first} (${(lowestDim.second * 100).toInt()}%)."
+                    } else {
+                        "Navrhni úvodní strategické řešení na základě 8D rámce."
+                    }
+                    onSendToChat?.invoke(prompt)
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = OmnisViolet, contentColor = Color.White),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("cockpit_propose_solution_link")
+            ) {
+                Text("Navrhnout řešení", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            }
+
+            OutlinedButton(
+                onClick = { onTabSwitch(OmnisTab.GOALS) },
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, OmnisAmber.copy(alpha = 0.7f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = OmnisAmber),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("cockpit_all_goals_link")
+            ) {
+                Text("Všechny cíle", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            }
+
+            OutlinedButton(
+                onClick = { onTabSwitch(OmnisTab.ARTIFACTS) },
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, OmnisCyan.copy(alpha = 0.7f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = OmnisCyan),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("cockpit_artifacts_gallery_link")
+            ) {
+                Text("Galerie artefaktů", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            }
+        }
 
         Spacer(modifier = Modifier.height(90.dp)) // Nav bar padding
     }
@@ -745,10 +1034,10 @@ private fun CockpitNis2ComplianceCard(
                     onClick = onOpenAudit,
                     shape = RoundedCornerShape(6.dp),
                     border = BorderStroke(0.5.dp, OmnisCyan),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.height(26.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Otevřít Audit", color = OmnisCyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text("Otevřít Audit", color = OmnisCyan, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -813,16 +1102,22 @@ fun QuickActionStrip(
 }
 
 @Composable
-fun Matrix8DOverviewCard(latestRecord: OmnisRecord?, onClick: () -> Unit) {
+fun Matrix8DOverviewCard(
+    latestRecord: OmnisRecord?,
+    fallbackWeights: Map<String, Float> = emptyMap(),
+    onClick: () -> Unit
+) {
+    // PROČ: Žádné vymyšlené ukázkové procenta — při absenci měření se zobrazí skutečný stav kernelu nebo 0% ("—").
+    val vector = latestRecord?.to8DVector() ?: fallbackWeights
     val dimensions = listOf(
-        Triple("SYS", latestRecord?.valSys ?: 0.85f, OmnisCyan),
-        Triple("ECON", latestRecord?.valEcon ?: 0.72f, OmnisAmber),
-        Triple("PSYCH", latestRecord?.valPsych ?: 0.68f, OmnisViolet),
-        Triple("ECO", latestRecord?.valEco ?: 0.80f, OmnisEmerald),
-        Triple("LAW", latestRecord?.valLaw ?: 0.75f, Color(0xFF60A5FA)),
-        Triple("SEC", latestRecord?.valSec ?: 0.90f, Color(0xFFEF4444)),
-        Triple("PHYS", latestRecord?.valPhys ?: 0.70f, Color(0xFFF97316)),
-        Triple("SOC", latestRecord?.valSoc ?: 0.77f, Color(0xFFEC4899))
+        Triple("SYS", vector["SYS"], OmnisCyan),
+        Triple("ECON", vector["ECON"], OmnisAmber),
+        Triple("PSYCH", vector["PSYCH"], OmnisViolet),
+        Triple("ECO", vector["ECO"], OmnisEmerald),
+        Triple("LAW", vector["LAW"], Color(0xFF60A5FA)),
+        Triple("SEC", vector["SEC"], Color(0xFFEF4444)),
+        Triple("PHYS", vector["PHYS"], Color(0xFFF97316)),
+        Triple("SOC", vector["SOC"], Color(0xFFEC4899))
     )
 
     Surface(
@@ -855,8 +1150,9 @@ fun Matrix8DOverviewCard(latestRecord: OmnisRecord?, onClick: () -> Unit) {
                         modifier = Modifier.weight(1f),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        val safeScore = score?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
                         Text(
-                            text = "${(score * 100).toInt()}%",
+                            text = if (safeScore != null) "${(safeScore * 100).toInt()}%" else "—",
                             color = color,
                             fontSize = 8.5.sp,
                             fontWeight = FontWeight.Bold,
@@ -870,13 +1166,15 @@ fun Matrix8DOverviewCard(latestRecord: OmnisRecord?, onClick: () -> Unit) {
                                 .clip(RoundedCornerShape(3.dp))
                                 .background(OmnisPanelDark)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .fillMaxHeight(score.coerceIn(0.1f, 1.0f))
-                                    .align(Alignment.BottomCenter)
-                                    .background(color)
-                            )
+                            if (safeScore != null && safeScore > 0f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .fillMaxHeight(safeScore.coerceIn(0.05f, 1.0f))
+                                        .align(Alignment.BottomCenter)
+                                        .background(color)
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(

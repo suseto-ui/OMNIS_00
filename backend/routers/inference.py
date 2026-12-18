@@ -6,7 +6,10 @@ AKGE-8D Matrix8DState, CSR grafem, 6-bránovým Refusal Ladderem a HMAC-SHA256 h
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, List, Optional
+
+logger = logging.getLogger("omnis.inference")
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
@@ -231,8 +234,8 @@ async def analyze_inference(
         audit_status = "DEGRADED"
         try:
             await audit_db.rollback()
-        except Exception:
-            pass
+        except Exception as rb_exc:
+            logger.warning("Audit DB rollback failed in inference router: %s", rb_exc)
 
     response_dict = {
         "status": "APPROVED" if gates.all_passed else "REFUSED",

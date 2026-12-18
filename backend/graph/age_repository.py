@@ -428,8 +428,8 @@ class AgeCausalGraphRepository:
                 if conn is not None:
                     try:
                         await conn.close()
-                    except Exception:
-                        pass
+                    except Exception as close_exc:
+                        logger.debug("Apache AGE listener close failed: %s", close_exc)
                 self._listener_conn = None
 
     async def _safe_reload(self, dsn: str) -> None:
@@ -443,15 +443,17 @@ class AgeCausalGraphRepository:
         if self._listener_conn is not None:
             try:
                 await self._listener_conn.close()
-            except Exception:
-                pass
+            except Exception as close_exc:
+                logger.debug("Apache AGE stop_listener close failed: %s", close_exc)
             self._listener_conn = None
         if self._listener_task is not None:
             self._listener_task.cancel()
             try:
                 await self._listener_task
-            except (asyncio.CancelledError, Exception):
+            except asyncio.CancelledError:
                 pass
+            except Exception as exc:
+                logger.warning("Apache AGE listener task exited with error on stop: %s", exc)
             self._listener_task = None
 
     def evaluate_g3_do_calculus(

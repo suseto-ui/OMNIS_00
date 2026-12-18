@@ -52,6 +52,7 @@ fun UserNavigationLayout(
     val availableThreads by viewModel.availableThreads.collectAsStateWithLifecycle()
     val activeThreadId by viewModel.activeThreadId.collectAsStateWithLifecycle()
     val activeThreadTitle by viewModel.activeThreadTitle.collectAsStateWithLifecycle()
+    val isPreviewingAsUser by viewModel.isPreviewingAsUser.collectAsStateWithLifecycle()
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -173,6 +174,7 @@ fun UserNavigationLayout(
                 availableThreads = availableThreads,
                 activeThreadId = activeThreadId,
                 userExperienceMode = userExperienceMode,
+                isAdminPreviewMode = isPreviewingAsUser,
                 onTabSelected = { tab ->
                     viewModel.setTab(tab)
                     scope.launch { drawerState.close() }
@@ -190,6 +192,17 @@ fun UserNavigationLayout(
                 },
                 onRenameThread = { threadId, newTitle ->
                     viewModel.renameThread(threadId, newTitle)
+                },
+                onSwitchToAdmin = if (isPreviewingAsUser) {
+                    {
+                        viewModel.switchToAdminView()
+                        scope.launch { drawerState.close() }
+                    }
+                } else {
+                    null
+                },
+                onCloseClick = {
+                    scope.launch { drawerState.close() }
                 },
                 onLogoutClick = {
                     viewModel.logout()

@@ -187,6 +187,13 @@ fun AdminNavigationLayout(
                 },
                 onToggleCircuitBreaker = { viewModel.toggleCircuitBreaker() },
                 onTogglePromptGateway = { viewModel.togglePromptGateway() },
+                onSwitchToUser = {
+                    viewModel.switchToUserPreview()
+                    scope.launch { drawerState.close() }
+                },
+                onCloseClick = {
+                    scope.launch { drawerState.close() }
+                },
                 onLogoutClick = {
                     viewModel.logout()
                     scope.launch { drawerState.close() }

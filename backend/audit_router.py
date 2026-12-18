@@ -32,6 +32,31 @@ logger = logging.getLogger("omnis.audit")
 router = APIRouter(prefix="/api/audit", tags=["Audit & Integrity"])
 akge_router = APIRouter(prefix="/api/akge", tags=["AKGE-8D Orchestrator"])
 
+_LEDGER_SCRUB_KEYS = frozenset({
+    "email", "user_email", "actor_email", "target_email",
+    "password", "token", "access_token", "id_token", "bearer",
+    "api_key", "secret", "authorization", "vault_master_key",
+    "prompt", "query", "content", "raw_text", "ocr_text",
+})
+
+
+def _scrub_ledger_payload(raw: Any, _depth: int = 0) -> Any:
+    """Odstraní citlivé klíče (PII, hesla, tokeny, surový obsah) před zápisem do neměnného ledgeru."""
+    if _depth > 4:
+        return "[REDACTED_DEPTH]"
+    if isinstance(raw, dict):
+        cleaned: Dict[str, Any] = {}
+        for k, v in raw.items():
+            key_l = str(k).strip().lower()
+            if key_l in _LEDGER_SCRUB_KEYS:
+                cleaned[k] = "[REDACTED]"
+            else:
+                cleaned[k] = _scrub_ledger_payload(v, _depth + 1)
+        return cleaned
+    if isinstance(raw, list):
+        return [_scrub_ledger_payload(item, _depth + 1) for item in raw[:32]]
+    return raw
+
 
 class PoNLogRequest(BaseModel):
     actionType: str
@@ -96,13 +121,13 @@ async def log_proof_of_necessity(
             tier=tier,
             nonce=zk_commitment.nonce,
             override_active=effective_override,
-            payload={"actionType": req.actionType, "details": req.details},
+            payload={"actionType": req.actionType, "details": _scrub_ledger_payload(req.details)},
         )
     except Exception as ledger_exc:
         try:
             await audit_db.rollback()
-        except Exception:
-            pass
+        except Exception as rb_exc:
+            logger.warning("Audit ledger rollback failed: %s", rb_exc)
         from backend.config import is_production_env
 
         if is_production_env():
@@ -294,17 +319,17 @@ async def evaluate_akge_8d(
             tier=tier,
             nonce=zk.nonce,
             override_active=override_active,
-            payload={
+            payload=_scrub_ledger_payload({
                 "q_omnis": q_omnis,
                 "g3_snapshot_version": do_sys_law.get("snapshot_version"),
                 "corrupt_input_check": corrupt_check,
-            },
+            }),
         )
     except Exception as ledger_exc:
         try:
             await db.rollback()
-        except Exception:
-            pass
+        except Exception as rb_exc:
+            logger.warning("AKGE ledger rollback failed: %s", rb_exc)
         from backend.config import is_production_env
 
         if is_production_env():

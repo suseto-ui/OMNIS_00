@@ -238,6 +238,7 @@ fun AdminTabRouter(
                 val goals by viewModel.goals.collectAsStateWithLifecycle()
                 val artifacts by viewModel.artifacts.collectAsStateWithLifecycle()
                 val isEcoMode by viewModel.isEcoMode.collectAsStateWithLifecycle()
+                val pendingOutboxCount by viewModel.pendingOutboxCount.collectAsStateWithLifecycle()
                 com.example.ui.cockpit.OmnisCockpitView(
                     latestRecord = records.lastOrNull { it.role == "assistant" },
                     activeGoals = goals.filter { it.status == "ACTIVE" },
@@ -249,7 +250,10 @@ fun AdminTabRouter(
                     },
                     onCreateGoal = viewModel::onCreateGoal,
                     isEcoMode = isEcoMode,
-                    onToggleEcoMode = viewModel::toggleEcoMode
+                    onToggleEcoMode = viewModel::toggleEcoMode,
+                    pendingOutboxCount = pendingOutboxCount,
+                    onNewThread = viewModel::createNewThread,
+                    onSyncNow = viewModel::syncWithCloudRun
                 )
             }
             OmnisTab.CHAT -> {

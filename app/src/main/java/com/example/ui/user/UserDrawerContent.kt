@@ -1,5 +1,6 @@
 package com.example.ui.user
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -24,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.auth.OmnisAuthService
 import com.example.data.ThreadSummary
 import com.example.ui.OmnisTab
 import com.example.ui.localization.AppLanguage
@@ -36,7 +38,7 @@ import java.util.Locale
 
 /**
  * Striktně uživatelský navigační panel (Drawer).
- * Obsahuje automaticky načtená vlákna přihlášeného uživatele a lokalizované položky menu (CS/EN).
+ * Zpřístupňuje přesně 18 tras ve 3 referenčních sekcích a skutečná vlákna uživatele z Room v19.
  */
 @Composable
 fun UserDrawerContent(
@@ -44,19 +46,25 @@ fun UserDrawerContent(
     availableThreads: List<ThreadSummary> = emptyList(),
     activeThreadId: String = "",
     userExperienceMode: com.example.ui.UserExperienceMode = com.example.ui.UserExperienceMode.STANDARD,
+    isAdminPreviewMode: Boolean = false,
     onTabSelected: (OmnisTab) -> Unit,
     onSelectThread: (threadId: String, title: String) -> Unit = { _, _ -> },
     onCreateNewThread: () -> Unit = {},
     onDeleteThread: (threadId: String) -> Unit = {},
     onRenameThread: (threadId: String, newTitle: String) -> Unit = { _, _ -> },
+    onSwitchToAdmin: (() -> Unit)? = null,
+    onCloseClick: () -> Unit = {},
     onLogoutClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
     val isEnglish = currentLang == AppLanguage.EN
+    val session by OmnisAuthService.currentSession.collectAsStateWithLifecycle()
+    val canReturnToAdmin = isAdminPreviewMode && OmnisAuthService.isVerifiedAdminOperator() && onSwitchToAdmin != null
 
     var threadToRename by remember { mutableStateOf<ThreadSummary?>(null) }
     var renameInputText by remember { mutableStateOf("") }
+    var threadToDelete by remember { mutableStateOf<ThreadSummary?>(null) }
 
     if (threadToRename != null) {
         AlertDialog(
@@ -115,9 +123,49 @@ fun UserDrawerContent(
         )
     }
 
+    threadToDelete?.let { pendingDelete ->
+        AlertDialog(
+            onDismissRequest = { threadToDelete = null },
+            title = {
+                Text(
+                    text = OmnisStrings.drawerDeleteConfirmTitle(currentLang),
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+            },
+            text = {
+                Text(
+                    text = OmnisStrings.drawerDeleteConfirmBody(pendingDelete.threadTitle, currentLang),
+                    color = OmnisTextLight,
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteThread(pendingDelete.threadId)
+                        threadToDelete = null
+                    },
+                    modifier = Modifier.testTag("user_drawer_confirm_delete_thread_button"),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.Red, contentColor = Color.White)
+                ) {
+                    Text(OmnisStrings.drawerDeleteAction(currentLang), fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { threadToDelete = null }) {
+                    Text(OmnisStrings.drawerCancel(currentLang), color = OmnisTextMuted, fontFamily = FontFamily.Monospace)
+                }
+            },
+            containerColor = OmnisPanelDark
+        )
+    }
+
     ModalDrawerSheet(
         modifier = modifier
-            .width(280.dp)
+            .width(304.dp)
             .fillMaxHeight(),
         drawerContainerColor = OmnisBgDark,
         drawerContentColor = Color.White
@@ -125,79 +173,140 @@ fun UserDrawerContent(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(12.dp)
                 .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
-            // Hlavička Uživatel
-            val session by com.example.auth.OmnisAuthService.currentSession.collectAsStateWithLifecycle()
+            // Hlavička panelu se skutečnou identitou relace a tlačítkem zavření ×
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { onTabSelected(OmnisTab.PROFILE) }
-                    .padding(vertical = 8.dp, horizontal = 4.dp)
-                    .testTag("user_drawer_profile_header")
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Surface(
-                    modifier = Modifier.size(42.dp),
-                    shape = CircleShape,
-                    color = OmnisCyan.copy(alpha = 0.15f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, OmnisCyan)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onTabSelected(OmnisTab.PROFILE) }
+                        .padding(vertical = 6.dp, horizontal = 4.dp)
+                        .testTag("user_drawer_profile_header")
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.Person,
-                            contentDescription = null,
-                            tint = OmnisCyan,
-                            modifier = Modifier.size(22.dp)
+                    Surface(
+                        modifier = Modifier.size(40.dp),
+                        shape = CircleShape,
+                        color = OmnisCyan.copy(alpha = 0.15f),
+                        border = BorderStroke(1.dp, OmnisCyan)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Person,
+                                contentDescription = null,
+                                tint = OmnisCyan,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "OMNIS by Suseto",
+                            color = Color.White,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 14.sp,
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = session?.username?.takeIf { it.isNotBlank() } ?: "—",
+                                color = OmnisTextLight,
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = if (canReturnToAdmin) OmnisAmber.copy(alpha = 0.2f) else OmnisCyan.copy(alpha = 0.2f),
+                                border = BorderStroke(0.5.dp, if (canReturnToAdmin) OmnisAmber else OmnisCyan)
+                            ) {
+                                Text(
+                                    text = if (canReturnToAdmin) "USER*" else "USER",
+                                    color = if (canReturnToAdmin) OmnisAmber else OmnisCyan,
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
                     }
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = session?.username ?: "OMNIS by Suseto",
-                        color = Color.White,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 15.sp,
-                        fontFamily = FontFamily.Monospace,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = if (session != null) {
-                            if (isEnglish) "OMNIS BY SUSETO • PROFILE" else "OMNIS BY SUSETO • PROFIL"
-                        } else {
-                            if (isEnglish) "OMNIS BY SUSETO • PORTAL" else "OMNIS BY SUSETO • PORTÁL"
-                        },
-                        color = OmnisCyan,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
+
+                IconButton(
+                    onClick = onCloseClick,
+                    modifier = Modifier.testTag("drawer_close_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = OmnisStrings.drawerCloseCd(currentLang),
+                        tint = OmnisTextMuted,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
-                Icon(
-                    imageVector = Icons.Default.ChevronRight,
-                    contentDescription = null,
-                    tint = OmnisTextMuted,
-                    modifier = Modifier.size(16.dp)
-                )
             }
 
             HorizontalDivider(color = OmnisBorderDark, modifier = Modifier.padding(vertical = 6.dp))
 
-            // Sekce: Vlákna konverzace (Thread History)
+            // 1. Sekce: Hlavní moduly (5 položek)
+            UserSectionHeader(OmnisStrings.drawerSectionMain(currentLang))
+            UserDrawerItem(OmnisTab.DASHBOARD, OmnisStrings.tabTitle(OmnisTab.DASHBOARD, currentLang), Icons.Default.Speed, activeTab == OmnisTab.DASHBOARD, OmnisEmerald) { onTabSelected(OmnisTab.DASHBOARD) }
+            UserDrawerItem(OmnisTab.CHAT, OmnisStrings.tabTitle(OmnisTab.CHAT, currentLang), Icons.AutoMirrored.Filled.Chat, activeTab == OmnisTab.CHAT, OmnisCyan) { onTabSelected(OmnisTab.CHAT) }
+            UserDrawerItem(OmnisTab.CAUSAL_SIMULATOR, OmnisStrings.tabTitle(OmnisTab.CAUSAL_SIMULATOR, currentLang), Icons.Default.AccountTree, activeTab == OmnisTab.CAUSAL_SIMULATOR, OmnisCyan) { onTabSelected(OmnisTab.CAUSAL_SIMULATOR) }
+            UserDrawerItem(OmnisTab.DIALECTICS, OmnisStrings.tabTitle(OmnisTab.DIALECTICS, currentLang), Icons.Default.Balance, activeTab == OmnisTab.DIALECTICS, OmnisViolet) { onTabSelected(OmnisTab.DIALECTICS) }
+            UserDrawerItem(OmnisTab.ANALYTICS, OmnisStrings.tabTitle(OmnisTab.ANALYTICS, currentLang), Icons.Default.DonutLarge, activeTab == OmnisTab.ANALYTICS, OmnisViolet) { onTabSelected(OmnisTab.ANALYTICS) }
+
+            HorizontalDivider(color = OmnisBorderDark.copy(alpha = 0.45f), modifier = Modifier.padding(vertical = 6.dp))
+
+            // 2. Sekce: Kognitivní systémy (4 položky)
+            UserSectionHeader(OmnisStrings.drawerSectionCognitive(currentLang))
+            UserDrawerItem(OmnisTab.NEXUS, OmnisStrings.tabTitle(OmnisTab.NEXUS, currentLang), Icons.Default.Hub, activeTab == OmnisTab.NEXUS, OmnisCyan) { onTabSelected(OmnisTab.NEXUS) }
+            UserDrawerItem(OmnisTab.MULTI_AGENT_DEBATE, OmnisStrings.tabTitle(OmnisTab.MULTI_AGENT_DEBATE, currentLang), Icons.Default.Forum, activeTab == OmnisTab.MULTI_AGENT_DEBATE, OmnisCyan) { onTabSelected(OmnisTab.MULTI_AGENT_DEBATE) }
+            UserDrawerItem(OmnisTab.SCENARIOS, OmnisStrings.tabTitle(OmnisTab.SCENARIOS, currentLang), Icons.Default.Timeline, activeTab == OmnisTab.SCENARIOS, OmnisEmerald) { onTabSelected(OmnisTab.SCENARIOS) }
+            UserDrawerItem(OmnisTab.TENSOR_OVERSIGHT, OmnisStrings.tabTitle(OmnisTab.TENSOR_OVERSIGHT, currentLang), Icons.Default.VerifiedUser, activeTab == OmnisTab.TENSOR_OVERSIGHT, OmnisEmerald) { onTabSelected(OmnisTab.TENSOR_OVERSIGHT) }
+
+            HorizontalDivider(color = OmnisBorderDark.copy(alpha = 0.45f), modifier = Modifier.padding(vertical = 6.dp))
+
+            // 3. Sekce: Pracovní prostor (9 položek včetně PROFILE)
+            UserSectionHeader(OmnisStrings.drawerSectionWorkspace(currentLang))
+            UserDrawerItem(OmnisTab.GOALS, OmnisStrings.tabTitle(OmnisTab.GOALS, currentLang), Icons.Default.Flag, activeTab == OmnisTab.GOALS, OmnisEmerald) { onTabSelected(OmnisTab.GOALS) }
+            UserDrawerItem(OmnisTab.ARTIFACTS, OmnisStrings.tabTitle(OmnisTab.ARTIFACTS, currentLang), Icons.Default.Inventory2, activeTab == OmnisTab.ARTIFACTS, OmnisViolet) { onTabSelected(OmnisTab.ARTIFACTS) }
+            UserDrawerItem(OmnisTab.MEMORY, OmnisStrings.tabTitle(OmnisTab.MEMORY, currentLang), Icons.Default.Psychology, activeTab == OmnisTab.MEMORY, OmnisCyan) { onTabSelected(OmnisTab.MEMORY) }
+            UserDrawerItem(OmnisTab.SYNC_LOGS, OmnisStrings.tabTitle(OmnisTab.SYNC_LOGS, currentLang), Icons.Default.CloudSync, activeTab == OmnisTab.SYNC_LOGS, OmnisCyan) { onTabSelected(OmnisTab.SYNC_LOGS) }
+            UserDrawerItem(OmnisTab.CORE_TELEMETRY, OmnisStrings.tabTitle(OmnisTab.CORE_TELEMETRY, currentLang), Icons.Default.Analytics, activeTab == OmnisTab.CORE_TELEMETRY, OmnisViolet) { onTabSelected(OmnisTab.CORE_TELEMETRY) }
+            UserDrawerItem(OmnisTab.GUIDE, OmnisStrings.tabTitle(OmnisTab.GUIDE, currentLang), Icons.AutoMirrored.Filled.MenuBook, activeTab == OmnisTab.GUIDE, OmnisAmber) { onTabSelected(OmnisTab.GUIDE) }
+            UserDrawerItem(OmnisTab.REPUTATION, OmnisStrings.tabTitle(OmnisTab.REPUTATION, currentLang), Icons.Default.EmojiEvents, activeTab == OmnisTab.REPUTATION, OmnisEmerald) { onTabSelected(OmnisTab.REPUTATION) }
+            UserDrawerItem(OmnisTab.PROFILE, OmnisStrings.tabTitle(OmnisTab.PROFILE, currentLang), Icons.Default.Badge, activeTab == OmnisTab.PROFILE, OmnisCyan) { onTabSelected(OmnisTab.PROFILE) }
+            UserDrawerItem(OmnisTab.SETTINGS, OmnisStrings.tabTitle(OmnisTab.SETTINGS, currentLang), Icons.Default.Settings, activeTab == OmnisTab.SETTINGS, OmnisCyan) { onTabSelected(OmnisTab.SETTINGS) }
+
+            HorizontalDivider(color = OmnisBorderDark.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 8.dp))
+
+            // Sekce: Konverzační vlákna (Room v19)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp, bottom = 4.dp),
+                    .padding(bottom = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 UserSectionHeader(OmnisStrings.drawerThreadsHeader(availableThreads.size, currentLang))
-
                 Button(
                     onClick = {
                         onCreateNewThread()
@@ -210,17 +319,10 @@ fun UserDrawerContent(
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     shape = RoundedCornerShape(6.dp),
                     modifier = Modifier
-                        .heightIn(min = 36.dp)
-                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 48.dp)
                         .testTag("user_drawer_new_thread_btn"),
-                    border = androidx.compose.foundation.BorderStroke(0.5.dp, OmnisCyan.copy(alpha = 0.6f))
+                    border = BorderStroke(0.5.dp, OmnisCyan.copy(alpha = 0.6f))
                 ) {
-                    Icon(
-                        Icons.Default.Add,
-                        contentDescription = OmnisStrings.topBarNewThread(currentLang),
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         OmnisStrings.drawerNewThreadBtn(currentLang),
                         fontSize = 10.sp,
@@ -236,7 +338,7 @@ fun UserDrawerContent(
                     color = OmnisTextMuted,
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                 )
             } else {
                 availableThreads.take(8).forEach { thread ->
@@ -245,26 +347,28 @@ fun UserDrawerContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 2.dp)
-                            .clickable {
-                                onSelectThread(thread.threadId, thread.threadTitle)
-                                onTabSelected(OmnisTab.CHAT)
-                            },
+                            .testTag("user_drawer_thread_${thread.threadId}"),
                         color = if (isActive) OmnisCyan.copy(alpha = 0.15f) else OmnisPanelDark.copy(alpha = 0.6f),
                         shape = RoundedCornerShape(8.dp),
-                        border = if (isActive) androidx.compose.foundation.BorderStroke(1.dp, OmnisCyan)
-                        else androidx.compose.foundation.BorderStroke(0.5.dp, OmnisBorderDark)
+                        border = if (isActive) BorderStroke(1.dp, OmnisCyan) else BorderStroke(0.5.dp, OmnisBorderDark)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .padding(start = 2.dp, top = 2.dp, bottom = 2.dp, end = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        onSelectThread(thread.threadId, thread.threadTitle)
+                                        onTabSelected(OmnisTab.CHAT)
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
                                     imageVector = if (isActive) Icons.Default.ChatBubble else Icons.Default.ChatBubbleOutline,
@@ -272,6 +376,7 @@ fun UserDrawerContent(
                                     tint = if (isActive) OmnisCyan else OmnisTextMuted,
                                     modifier = Modifier.size(16.dp)
                                 )
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = thread.threadTitle,
@@ -282,62 +387,40 @@ fun UserDrawerContent(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = formatTimestamp(thread.lastTimestamp),
-                                            color = OmnisTextMuted,
-                                            fontSize = 9.sp,
-                                            fontFamily = FontFamily.Monospace,
-                                            maxLines = 1
-                                        )
-                                        Text(
-                                            text = if (isEnglish) "• ${thread.messageCount} msgs" else "• ${thread.messageCount} zpr.",
-                                            color = if (isActive) OmnisCyan.copy(alpha = 0.8f) else OmnisTextMuted,
-                                            fontSize = 9.sp,
-                                            fontFamily = FontFamily.Monospace,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        )
-                                    }
-                                }
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                IconButton(
-                                    onClick = {
-                                        renameInputText = thread.threadTitle
-                                        threadToRename = thread
-                                    },
-                                    modifier = Modifier.size(32.dp).minimumInteractiveComponentSize()
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Edit,
-                                        contentDescription = OmnisStrings.drawerRenameTitle(currentLang),
-                                        tint = OmnisTextMuted.copy(alpha = 0.6f),
-                                        modifier = Modifier.size(14.dp)
+                                    Text(
+                                        text = "${formatTimestamp(thread.lastTimestamp)} • ${thread.messageCount} ${if (isEnglish) "msgs" else "zpr."}",
+                                        color = if (isActive) OmnisCyan.copy(alpha = 0.8f) else OmnisTextMuted,
+                                        fontSize = 9.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-
-                                if (availableThreads.size > 1) {
-                                    IconButton(
-                                        onClick = { onDeleteThread(thread.threadId) },
-                                        modifier = Modifier.size(32.dp).minimumInteractiveComponentSize()
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = if (isEnglish) "Delete thread" else "Smazat vlákno",
-                                            tint = OmnisTextMuted.copy(alpha = 0.6f),
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
+                            }
+                            IconButton(
+                                onClick = {
+                                    renameInputText = thread.threadTitle
+                                    threadToRename = thread
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = OmnisStrings.drawerRenameTitle(currentLang),
+                                    tint = OmnisTextMuted.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            if (availableThreads.size > 1) {
+                                IconButton(
+                                    onClick = { threadToDelete = thread },
+                                    modifier = Modifier.testTag("user_drawer_delete_thread_${thread.threadId}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = OmnisStrings.drawerDeleteThread(currentLang),
+                                        tint = OmnisTextMuted.copy(alpha = 0.7f),
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                 }
                             }
                         }
@@ -345,235 +428,86 @@ fun UserDrawerContent(
                 }
             }
 
-            HorizontalDivider(color = OmnisBorderDark.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 8.dp))
-
-            // 1. Sekce: KONVERZACE & PAMĚŤ
-            UserSectionHeader("💬 ${OmnisStrings.drawerSectionConversation(currentLang)}")
-
-            UserDrawerItem(
-                tab = OmnisTab.CHAT,
-                title = OmnisStrings.tabTitle(OmnisTab.CHAT, currentLang),
-                icon = Icons.AutoMirrored.Filled.Chat,
-                selected = activeTab == OmnisTab.CHAT,
-                tint = OmnisCyan,
-                onClick = { onTabSelected(OmnisTab.CHAT) }
-            )
-
-            UserDrawerItem(
-                tab = OmnisTab.NEXUS,
-                title = OmnisStrings.tabTitle(OmnisTab.NEXUS, currentLang),
-                icon = Icons.Default.Hub,
-                selected = activeTab == OmnisTab.NEXUS,
-                tint = OmnisCyan,
-                onClick = { onTabSelected(OmnisTab.NEXUS) }
-            )
-
-            UserDrawerItem(
-                tab = OmnisTab.MEMORY,
-                title = OmnisStrings.tabTitle(OmnisTab.MEMORY, currentLang),
-                icon = Icons.Default.Psychology,
-                selected = activeTab == OmnisTab.MEMORY,
-                tint = OmnisCyan,
-                onClick = { onTabSelected(OmnisTab.MEMORY) }
-            )
-
-            HorizontalDivider(color = OmnisBorderDark.copy(alpha = 0.4f), modifier = Modifier.padding(vertical = 6.dp))
-
-            // 2. Sekce: ANALYTIKA & SIMULACE
-            UserSectionHeader("🔬 ${OmnisStrings.drawerSectionAnalysis(currentLang)}")
-
-            UserDrawerItem(
-                tab = OmnisTab.ANALYTICS,
-                title = OmnisStrings.tabTitle(OmnisTab.ANALYTICS, currentLang),
-                icon = Icons.Default.DonutLarge,
-                selected = activeTab == OmnisTab.ANALYTICS,
-                tint = OmnisViolet,
-                onClick = { onTabSelected(OmnisTab.ANALYTICS) }
-            )
-
-            UserDrawerItem(
-                tab = OmnisTab.DIALECTICS,
-                title = OmnisStrings.tabTitle(OmnisTab.DIALECTICS, currentLang),
-                icon = Icons.Default.Balance,
-                selected = activeTab == OmnisTab.DIALECTICS,
-                tint = OmnisViolet,
-                onClick = { onTabSelected(OmnisTab.DIALECTICS) }
-            )
-
-            UserDrawerItem(
-                tab = OmnisTab.MULTI_AGENT_DEBATE,
-                title = OmnisStrings.tabTitle(OmnisTab.MULTI_AGENT_DEBATE, currentLang),
-                icon = Icons.Default.Forum,
-                selected = activeTab == OmnisTab.MULTI_AGENT_DEBATE,
-                tint = OmnisCyan,
-                onClick = { onTabSelected(OmnisTab.MULTI_AGENT_DEBATE) }
-            )
-
-            UserDrawerItem(
-                tab = OmnisTab.CAUSAL_SIMULATOR,
-                title = OmnisStrings.tabTitle(OmnisTab.CAUSAL_SIMULATOR, currentLang),
-                icon = Icons.Default.AccountTree,
-                selected = activeTab == OmnisTab.CAUSAL_SIMULATOR,
-                tint = OmnisCyan,
-                onClick = { onTabSelected(OmnisTab.CAUSAL_SIMULATOR) }
-            )
-
-            UserDrawerItem(
-                tab = OmnisTab.TENSOR_OVERSIGHT,
-                title = OmnisStrings.tabTitle(OmnisTab.TENSOR_OVERSIGHT, currentLang),
-                icon = Icons.Default.VerifiedUser,
-                selected = activeTab == OmnisTab.TENSOR_OVERSIGHT,
-                tint = OmnisEmerald,
-                onClick = { onTabSelected(OmnisTab.TENSOR_OVERSIGHT) }
-            )
-
-            HorizontalDivider(color = OmnisBorderDark.copy(alpha = 0.4f), modifier = Modifier.padding(vertical = 6.dp))
-
-            // 3. Sekce: CÍLE & VÝSTUPY
-            UserSectionHeader("🎯 ${OmnisStrings.drawerSectionPlanning(currentLang)}")
-
-            UserDrawerItem(
-                tab = OmnisTab.DASHBOARD,
-                title = OmnisStrings.tabTitle(OmnisTab.DASHBOARD, currentLang),
-                icon = Icons.Default.Speed,
-                selected = activeTab == OmnisTab.DASHBOARD,
-                tint = OmnisEmerald,
-                onClick = { onTabSelected(OmnisTab.DASHBOARD) }
-            )
-
-            UserDrawerItem(
-                tab = OmnisTab.GOALS,
-                title = OmnisStrings.tabTitle(OmnisTab.GOALS, currentLang),
-                icon = Icons.Default.Flag,
-                selected = activeTab == OmnisTab.GOALS,
-                tint = OmnisEmerald,
-                onClick = { onTabSelected(OmnisTab.GOALS) }
-            )
-
-            UserDrawerItem(
-                tab = OmnisTab.SCENARIOS,
-                title = OmnisStrings.tabTitle(OmnisTab.SCENARIOS, currentLang),
-                icon = Icons.Default.Timeline,
-                selected = activeTab == OmnisTab.SCENARIOS,
-                tint = OmnisEmerald,
-                onClick = { onTabSelected(OmnisTab.SCENARIOS) }
-            )
-
-            UserDrawerItem(
-                tab = OmnisTab.ARTIFACTS,
-                title = OmnisStrings.tabTitle(OmnisTab.ARTIFACTS, currentLang),
-                icon = Icons.Default.Inventory2,
-                selected = activeTab == OmnisTab.ARTIFACTS,
-                tint = OmnisViolet,
-                onClick = { onTabSelected(OmnisTab.ARTIFACTS) }
-            )
-
-            UserDrawerItem(
-                tab = OmnisTab.REPUTATION,
-                title = OmnisStrings.tabTitle(OmnisTab.REPUTATION, currentLang),
-                icon = Icons.Default.EmojiEvents,
-                selected = activeTab == OmnisTab.REPUTATION,
-                tint = OmnisEmerald,
-                onClick = { onTabSelected(OmnisTab.REPUTATION) }
-            )
-
-            HorizontalDivider(color = OmnisBorderDark.copy(alpha = 0.4f), modifier = Modifier.padding(vertical = 6.dp))
-
-            // 4. Sekce: STAV & NASTAVENÍ
-            UserSectionHeader("⚙️ ${OmnisStrings.drawerSectionDiagnostics(currentLang)}")
-
-            UserDrawerItem(
-                tab = OmnisTab.CORE_TELEMETRY,
-                title = OmnisStrings.tabTitle(OmnisTab.CORE_TELEMETRY, currentLang),
-                icon = Icons.Default.Analytics,
-                selected = activeTab == OmnisTab.CORE_TELEMETRY,
-                tint = OmnisViolet,
-                onClick = { onTabSelected(OmnisTab.CORE_TELEMETRY) }
-            )
-
-            UserDrawerItem(
-                tab = OmnisTab.SYNC_LOGS,
-                title = OmnisStrings.tabTitle(OmnisTab.SYNC_LOGS, currentLang),
-                icon = Icons.Default.CloudSync,
-                selected = activeTab == OmnisTab.SYNC_LOGS,
-                tint = OmnisCyan,
-                onClick = { onTabSelected(OmnisTab.SYNC_LOGS) }
-            )
-
-            UserDrawerItem(
-                tab = OmnisTab.GUIDE,
-                title = OmnisStrings.tabTitle(OmnisTab.GUIDE, currentLang),
-                icon = Icons.AutoMirrored.Filled.MenuBook,
-                selected = activeTab == OmnisTab.GUIDE,
-                tint = OmnisAmber,
-                onClick = { onTabSelected(OmnisTab.GUIDE) }
-            )
-
-            UserDrawerItem(
-                tab = OmnisTab.SETTINGS,
-                title = OmnisStrings.tabTitle(OmnisTab.SETTINGS, currentLang),
-                icon = Icons.Default.Settings,
-                selected = activeTab == OmnisTab.SETTINGS,
-                tint = OmnisCyan,
-                onClick = { onTabSelected(OmnisTab.SETTINGS) }
-            )
-
-            Spacer(modifier = Modifier.weight(1f, fill = false))
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             HorizontalDivider(color = OmnisBorderDark, modifier = Modifier.padding(vertical = 6.dp))
 
-            // Odhlášení / Informace o uživatelské relaci
+            // Návrat do Admin pohledu pouze pro serverově ověřeného ADMIN_OPERATOR v režimu náhledu
+            if (canReturnToAdmin) {
+                OutlinedButton(
+                    onClick = { onSwitchToAdmin?.invoke() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("drawer_switch_to_admin_button"),
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, OmnisAmber.copy(alpha = 0.7f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = OmnisAmber)
+                ) {
+                    Icon(Icons.Default.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = OmnisStrings.drawerSwitchToAdmin(currentLang),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+
+            // Patička: Aktivní relace a odhlášení
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = 4.dp),
                 color = OmnisCardDark,
                 shape = RoundedCornerShape(10.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, OmnisBorderDark)
+                border = BorderStroke(1.dp, OmnisBorderDark)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(8.dp)
                                 .clip(CircleShape)
                                 .background(OmnisEmerald)
-                        ) { }
+                        )
                         Text(
                             text = OmnisStrings.drawerActiveSession(currentLang),
                             color = OmnisCyan,
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
                     IconButton(
                         onClick = onLogoutClick,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("user_drawer_logout_button")
+                        modifier = Modifier.testTag("user_drawer_logout_button")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ExitToApp,
                             contentDescription = OmnisStrings.drawerLogout(currentLang),
                             tint = Color.Red,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }
@@ -583,6 +517,7 @@ private fun formatTimestamp(timestamp: Long): String {
         val sdf = SimpleDateFormat("HH:mm dd.MM.", Locale.getDefault())
         sdf.format(Date(timestamp))
     } catch (e: Exception) {
+        android.util.Log.w("UserDrawerContent", "Neplatný časový údaj vlákna: ${e.javaClass.simpleName}")
         ""
     }
 }
@@ -617,7 +552,7 @@ private fun UserDrawerItem(
             .clickable { onClick() },
         color = if (selected) tint.copy(alpha = 0.15f) else Color.Transparent,
         shape = RoundedCornerShape(8.dp),
-        border = if (selected) androidx.compose.foundation.BorderStroke(1.dp, tint.copy(alpha = 0.5f)) else null
+        border = if (selected) BorderStroke(1.dp, tint.copy(alpha = 0.5f)) else null
     ) {
         Row(
             modifier = Modifier
@@ -637,9 +572,10 @@ private fun UserDrawerItem(
                 color = if (selected) Color.White else OmnisTextMuted,
                 fontSize = 13.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                fontFamily = FontFamily.Monospace
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
 }
-

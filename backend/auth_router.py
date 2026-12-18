@@ -12,18 +12,29 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone
 from typing import Deque, Dict, Optional, Tuple
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from google.auth.transport import requests
 from google.oauth2 import id_token
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import func, select
+from sqlalchemy import delete as sql_delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.config import OmnisSettings, is_production_env
 from backend.database import DatabaseUnavailableError, get_db, is_mock_session, set_pg_rls_context
-from backend.models import AuditLog, User, UserProfile
+from backend.models import (
+    AuditLog,
+    Conversation,
+    GoalRecord,
+    Message,
+    RagFragmentRecord,
+    RagMemory64D,
+    TensorState8D,
+    User,
+    UserProfile,
+    ZkAuditLedgerEntry,
+)
 from backend.schemas import (
     GoogleAuthRequest,
     Token,
@@ -39,7 +50,7 @@ from backend.security import (
     verify_password,
 )
 from backend.security.env_secrets import get_secret
-from backend.security.in_memory_store import fs_find_one, fs_get_doc, fs_list_collection, fs_set_doc
+from backend.security.in_memory_store import fs_delete_doc, fs_find_one, fs_get_doc, fs_list_collection, fs_set_doc
 
 logger = logging.getLogger("omnis.auth")
 
@@ -56,8 +67,13 @@ _bootstrap_completed_in_memory = False
 
 _AUTH_RATE_WINDOW_SECONDS = 60.0
 _AUTH_RATE_MAX_ATTEMPTS = 15
+_AUTH_BACKOFF_BASE_SECONDS = 2.0
+_AUTH_BACKOFF_MAX_SECONDS = 300.0
+_AUTH_BACKOFF_THRESHOLD = 4
 _auth_rate_lock = threading.Lock()
 _auth_rate_buckets: Dict[Tuple[str, str], Deque[float]] = defaultdict(deque)
+# Maps (endpoint, client_ip, identifier) -> (consecutive_failures, locked_until_monotonic)
+_auth_failure_backoff: Dict[Tuple[str, str, str], Tuple[int, float]] = {}
 
 
 class AdminBootstrapRequest(BaseModel):
@@ -74,9 +90,10 @@ def reset_bootstrap_state_for_tests() -> None:
 
 
 def reset_auth_rate_limiter_for_tests() -> None:
-    """Vymaže interní okna auth rate-limiteru (pouze pro izolované testy)."""
+    """Vymaže interní okna auth rate-limiteru a backoff čítače (pouze pro izolované testy)."""
     with _auth_rate_lock:
         _auth_rate_buckets.clear()
+        _auth_failure_backoff.clear()
 
 
 def _is_trusted_proxy_ip(host: str) -> bool:
@@ -88,18 +105,26 @@ def _is_trusted_proxy_ip(host: str) -> bool:
 
 
 def _resolve_client_ip(request: Optional[Request]) -> str:
+    """
+    Čte reálnou klientskou IP výhradně přes důvěryhodnou proxy (Caddy).
+    PROČ: První (levá) položka X-Forwarded-For je spoofovatelná útočníkem; čteme
+    přepsané X-Real-IP nebo první nedůvěryhodný hop zprava.
+    """
     if request is None:
         return "unknown"
     direct_host = (request.client.host if request.client and request.client.host else "unknown").strip()
     if _is_trusted_proxy_ip(direct_host):
-        forwarded = (request.headers.get("x-forwarded-for") or "").strip()
-        if forwarded:
-            first_hop = forwarded.split(",")[0].strip()
-            if first_hop:
-                return first_hop[:64]
         real_ip = (request.headers.get("x-real-ip") or "").strip()
         if real_ip:
             return real_ip[:64]
+        forwarded = (request.headers.get("x-forwarded-for") or "").strip()
+        if forwarded:
+            hops = [h.strip() for h in forwarded.split(",") if h.strip()]
+            for hop in reversed(hops):
+                if not _is_trusted_proxy_ip(hop):
+                    return hop[:64]
+            if hops:
+                return hops[-1][:64]
     return direct_host[:64]
 
 
@@ -107,12 +132,21 @@ def _enforce_auth_rate_limit(endpoint: str, request: Optional[Request], identifi
     now = time.monotonic()
     cutoff = now - _AUTH_RATE_WINDOW_SECONDS
     client_ip = _resolve_client_ip(request)
-    keys: list[Tuple[str, str]] = [(f"{endpoint}:ip", client_ip)]
     cleaned_id = (identifier or "").strip().lower()[:128]
+    keys: list[Tuple[str, str]] = [(f"{endpoint}:ip", client_ip)]
     if cleaned_id:
         keys.append((f"{endpoint}:id", f"{client_ip}:{cleaned_id}"))
 
     with _auth_rate_lock:
+        backoff_key = (endpoint, client_ip, cleaned_id)
+        fails, locked_until = _auth_failure_backoff.get(backoff_key, (0, 0.0))
+        if locked_until > now:
+            retry_after = max(1, int(locked_until - now) + 1)
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Účet nebo adresa je dočasně omezena kvůli opakovaným neúspěšným pokusům.",
+                headers={"Retry-After": str(retry_after)},
+            )
         for bucket_key in keys:
             bucket = _auth_rate_buckets[bucket_key]
             while bucket and bucket[0] <= cutoff:
@@ -126,6 +160,28 @@ def _enforce_auth_rate_limit(endpoint: str, request: Optional[Request], identifi
                 )
         for bucket_key in keys:
             _auth_rate_buckets[bucket_key].append(now)
+
+
+def _record_auth_failure(endpoint: str, request: Optional[Request], identifier: str = "") -> None:
+    client_ip = _resolve_client_ip(request)
+    cleaned_id = (identifier or "").strip().lower()[:128]
+    backoff_key = (endpoint, client_ip, cleaned_id)
+    now = time.monotonic()
+    with _auth_rate_lock:
+        fails, _ = _auth_failure_backoff.get(backoff_key, (0, 0.0))
+        fails += 1
+        locked_until = 0.0
+        if fails >= _AUTH_BACKOFF_THRESHOLD:
+            delay = min(_AUTH_BACKOFF_MAX_SECONDS, _AUTH_BACKOFF_BASE_SECONDS * (2 ** (fails - _AUTH_BACKOFF_THRESHOLD)))
+            locked_until = now + delay
+        _auth_failure_backoff[backoff_key] = (fails, locked_until)
+
+
+def _reset_auth_failure(endpoint: str, request: Optional[Request], identifier: str = "") -> None:
+    client_ip = _resolve_client_ip(request)
+    cleaned_id = (identifier or "").strip().lower()[:128]
+    with _auth_rate_lock:
+        _auth_failure_backoff.pop((endpoint, client_ip, cleaned_id), None)
 
 
 def _fs_dict_to_user(data: dict) -> User:
@@ -227,6 +283,7 @@ async def bootstrap_first_admin(
         )
 
     if not hmac.compare_digest(req.bootstrap_token.strip().encode("utf-8"), expected_token.encode("utf-8")):
+        _record_auth_failure("bootstrap_admin", request, req.email)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Neplatný jednorázový bootstrap token.",
@@ -234,6 +291,7 @@ async def bootstrap_first_admin(
 
     clean_email = req.email.strip().lower()
     if expected_email and not hmac.compare_digest(clean_email.encode("utf-8"), expected_email.encode("utf-8")):
+        _record_auth_failure("bootstrap_admin", request, clean_email)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="E-mail neodpovídá nakonfigurovanému BOOTSTRAP_ADMIN_EMAIL.",
@@ -340,7 +398,8 @@ async def bootstrap_first_admin(
                 raise
             _bootstrap_completed_in_memory = True
 
-        logger.info("One-time ADMIN_OPERATOR bootstrap completed for %s; bootstrap permanently locked.", clean_email)
+        _reset_auth_failure("bootstrap_admin", request, clean_email)
+        logger.info("One-time ADMIN_OPERATOR bootstrap completed (user_id=%s); bootstrap permanently locked.", admin_user.id)
         access_token = create_access_token(
             data={"sub": admin_user.username, "role": admin_user.role, "email": admin_user.email}
         )
@@ -463,6 +522,7 @@ async def login(user_in: UserLogin, request: Request, db: AsyncSession = Depends
         user = result.scalar_one_or_none()
 
     if not user or not user.hashed_password or not verify_password(user_in.password, user.hashed_password):
+        _record_auth_failure("login", request, identifier)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Nesprávné uživatelské jméno nebo heslo.")
 
     if not user.is_active:
@@ -471,6 +531,7 @@ async def login(user_in: UserLogin, request: Request, db: AsyncSession = Depends
     if not user.is_approved:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Váš účet čeká na schválení administrátorem.")
 
+    _reset_auth_failure("login", request, identifier)
     access_token = create_access_token(data={"sub": user.username, "role": user.role})
     return {"access_token": access_token, "token_type": "bearer", "username": user.username, "role": user.role}
 
@@ -685,3 +746,177 @@ async def update_profile(
         raise
 
     return await get_profile(current_user, db)
+
+
+@user_router.get("/export")
+async def export_user_data_gdpr(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    [GDPR čl. 15] Export osobních dat přihlášeného uživatele ve strukturovaném JSON.
+    Nikdy nevrací hashed_password, tajemství ze secret_vault ani data jiných uživatelů.
+    """
+    uid = str(current_user.id)
+    exported_at = datetime.now(timezone.utc).isoformat()
+    if is_mock_session(db):
+        if is_production_env():
+            raise DatabaseUnavailableError("Mock session není v produkčním prostředí povolena.")
+        profile_doc = fs_get_doc("user_profiles", uid) or {}
+        sessions = fs_list_collection("omnis_sessions", filters={"user_id": uid})
+        return {
+            "gdpr_article": "15",
+            "exported_at_utc": exported_at,
+            "user": {
+                "id": uid,
+                "username": current_user.username,
+                "email": current_user.email,
+                "role": current_user.role,
+                "created_at": current_user.created_at.isoformat() if current_user.created_at else None,
+            },
+            "profile": {
+                "avatar_url": profile_doc.get("avatar_url"),
+                "birth_date": profile_doc.get("birth_date"),
+                "bio": profile_doc.get("bio"),
+                "preferences_json": profile_doc.get("preferences_json") or {},
+            },
+            "conversations": sessions,
+            "messages": [],
+            "goals": [],
+            "rag_fragments": [],
+            "rag_memory_64d": [],
+            "tensor_states_8d": [],
+            "audit_ledger_commitments": [],
+        }
+
+    await set_pg_rls_context(db, uid, current_user.role)
+    profile_row = (await db.execute(select(UserProfile).where(UserProfile.user_id == uid))).scalar_one_or_none()
+    convs = (await db.execute(select(Conversation).where(Conversation.user_id == uid))).scalars().all()
+    msgs = (await db.execute(select(Message).where(Message.user_id == uid))).scalars().all()
+    goals = (await db.execute(select(GoalRecord).where(GoalRecord.user_id == uid))).scalars().all()
+    frags = (await db.execute(select(RagFragmentRecord).where(RagFragmentRecord.user_id == uid))).scalars().all()
+    rag64 = (await db.execute(select(RagMemory64D).where(RagMemory64D.user_id == uid))).scalars().all()
+    tensors = (await db.execute(select(TensorState8D).where(TensorState8D.user_id == uid))).scalars().all()
+    ledger_rows = (
+        await db.execute(select(ZkAuditLedgerEntry).where(ZkAuditLedgerEntry.user_id == uid))
+    ).scalars().all()
+
+    return {
+        "gdpr_article": "15",
+        "exported_at_utc": exported_at,
+        "user": {
+            "id": uid,
+            "username": current_user.username,
+            "email": current_user.email,
+            "role": current_user.role,
+            "created_at": current_user.created_at.isoformat() if current_user.created_at else None,
+        },
+        "profile": {
+            "avatar_url": profile_row.avatar_url if profile_row else None,
+            "birth_date": profile_row.birth_date.isoformat() if (profile_row and profile_row.birth_date) else None,
+            "bio": profile_row.bio if profile_row else None,
+            "preferences_json": (profile_row.preferences_json or {}) if profile_row else {},
+        },
+        "conversations": [
+            {
+                "id": str(c.id),
+                "title": c.title,
+                "ontology_domain": c.ontology_domain,
+                "created_at": c.created_at.isoformat() if c.created_at else None,
+            }
+            for c in convs
+        ],
+        "messages": [
+            {
+                "id": str(m.id),
+                "thread_id": m.thread_id,
+                "role": m.role,
+                "content": m.content,
+                "created_at": m.created_at.isoformat() if m.created_at else None,
+            }
+            for m in msgs
+        ],
+        "goals": [
+            {"id": str(g.id), "title": g.title, "description": g.description, "status": g.status}
+            for g in goals
+        ],
+        "rag_fragments": [
+            {"id": str(f.id), "thread_id": f.thread_id, "title": f.title, "summary": f.summary}
+            for f in frags
+        ],
+        "rag_memory_64d": [
+            {"id": str(r.id), "thread_id": r.thread_id, "domain": r.domain, "content": r.content}
+            for r in rag64
+        ],
+        "tensor_states_8d": [
+            {"id": str(t.id), "session_id": t.session_id, "priority_profile": t.priority_profile, "state_hash": t.state_hash}
+            for t in tensors
+        ],
+        "audit_ledger_commitments": [
+            {
+                "seq_id": int(a.seq_id),
+                "tier": str(a.tier),
+                "query_hash": str(a.query_hash),
+                "commitment_hash": str(a.commitment_hash),
+                "created_at": a.created_at.isoformat() if a.created_at else None,
+            }
+            for a in ledger_rows
+        ],
+    }
+
+
+@user_router.delete("/account")
+async def delete_user_account_gdpr(
+    confirm: bool = Query(False, description="Musí být true pro trvalé smazání účtu."),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    [GDPR čl. 17 & Google Play Account Deletion] Trvalé smazání uživatelského účtu a osobních dat.
+    PROČ: Neměnný append-only řetězec public.zk_audit_ledger se NIKDY nemaže ani nemění —
+    obsahuje pouze UUID/hash závazky bez surového e-mailu a obsahu dotazu.
+    """
+    if not confirm:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Pro trvalé smazání účtu je vyžadován parametr confirm=true.",
+        )
+
+    uid = str(current_user.id)
+    if is_mock_session(db):
+        if is_production_env():
+            raise DatabaseUnavailableError("Mock session není v produkčním prostředí povolena.")
+        for doc in fs_list_collection("omnis_sessions", filters={"user_id": uid}):
+            doc_id = str(doc.get("id") or doc.get("sessionId") or "")
+            if doc_id:
+                fs_delete_doc("omnis_sessions", doc_id)
+        fs_delete_doc("user_profiles", uid)
+        fs_delete_doc("users", uid)
+        return {
+            "status": "deleted",
+            "gdpr_article": "17",
+            "ledger_chain_preserved": True,
+            "message": "Účet a všechna uživatelská data byla trvale smazána.",
+        }
+
+    await set_pg_rls_context(db, uid, current_user.role)
+    try:
+        await db.execute(sql_delete(RagMemory64D).where(RagMemory64D.user_id == uid))
+        await db.execute(sql_delete(TensorState8D).where(TensorState8D.user_id == uid))
+        await db.execute(sql_delete(RagFragmentRecord).where(RagFragmentRecord.user_id == uid))
+        await db.execute(sql_delete(GoalRecord).where(GoalRecord.user_id == uid))
+        await db.execute(sql_delete(Message).where(Message.user_id == uid))
+        await db.execute(sql_delete(Conversation).where(Conversation.user_id == uid))
+        await db.execute(sql_delete(UserProfile).where(UserProfile.user_id == uid))
+        await db.execute(sql_delete(User).where(User.id == uid))
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
+
+    return {
+        "status": "deleted",
+        "gdpr_article": "17",
+        "ledger_chain_preserved": True,
+        "message": "Účet a všechna uživatelská data byla trvale smazána (zk_audit_ledger hash řetězec zachován).",
+    }

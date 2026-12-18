@@ -25,6 +25,7 @@ fun OmnisMainScreen(
 ) {
     val isAuthenticated by viewModel.isAuthenticated.collectAsStateWithLifecycle()
     val currentRole by viewModel.currentRole.collectAsStateWithLifecycle()
+    val isPreviewingAsUser by viewModel.isPreviewingAsUser.collectAsStateWithLifecycle()
     val showDisclosureDialog by AiDisclosureManager.showDisclosureDialog.collectAsStateWithLifecycle()
 
     if (showDisclosureDialog) {
@@ -48,7 +49,7 @@ fun OmnisMainScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (currentRole == UserRole.ADMIN_OPERATOR) {
+        if (currentRole == UserRole.ADMIN_OPERATOR && !isPreviewingAsUser) {
             AdminNavigationLayout(
                 viewModel = viewModel,
                 onSpeak = onSpeak,

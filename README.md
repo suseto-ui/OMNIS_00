@@ -42,13 +42,17 @@ Před vstupem do 8D Matice dopadů i před předáním výstupu uživateli (**Du
 
 ---
 
-## 👥 3. Uživatelské role (RBAC) a Mapa 26 navigačních tras (`OmnisTab`)
+## 👥 3. Uživatelské role (RBAC), Navigační panel a Mapa 26 tras (`OmnisTab`)
 
-Aplikace dělí 26 navigačních tras definovaných v `OmnisTab` (`app/src/main/java/com/example/ui/OmnisNavigationState.kt`) striktně podle role:
-- **`STANDARD_USER` (`UserTabRouter` — 18 přístupných obrazovek):** `CHAT`, `DASHBOARD` (Kokpit), `NEXUS`, `MULTI_AGENT_DEBATE`, `CORE_TELEMETRY`, `SYNC_LOGS`, `GUIDE`, `GOALS`, `SCENARIOS`, `ARTIFACTS`, `MEMORY`, `ANALYTICS` (8D Radar), `CAUSAL_SIMULATOR`, `DIALECTICS`, `TENSOR_OVERSIGHT`, `SETTINGS`, `PROFILE`, `REPUTATION`. Pokus o přepnutí na admin trasu je bezpečně zablokován v `OmnisViewModel.setTab`.
-- **`ADMIN_OPERATOR` (`AdminTabRouter` — všech 26 obrazovek):** Navíc zpřístupňuje 8 exkluzivních operátorských pohledů: `APEX_DASHBOARD`, `ADMIN` (Admin Hub, `AdminDbHealthCard` a Server Vault konzole v `GeminiApiKeyDiagnosticCard`), `NODES`, `MATRIX`, `TELEMETRY`, `TEST_SEMANTIC`, `DEV_PROMPT_LAB` a `PRODUCTION_AUDIT`.
+Aplikace dělí 26 navigačních tras definovaných v `OmnisTab` (`app/src/main/java/com/example/ui/OmnisNavigationState.kt`, popisky v `OmnisStrings.kt`) do **4 přesných sekcí** striktně podle role:
+- **`STANDARD_USER` (`UserTabRouter` / `UserDrawerContent` — 18 přístupných obrazovek ve 3 sekcích):**
+  - **Hlavní moduly (5):** `Kokpit` (`DASHBOARD`), `Kognitivní Chat` (`CHAT`), `Kauzální Simulátor` (`CAUSAL_SIMULATOR`), `Dialektická Aréna` (`DIALECTICS`), `8D Oktagon` (`ANALYTICS`).
+  - **Kognitivní systémy (4):** `Nexus Topologie` (`NEXUS`), `Multi-Agent Debata` (`MULTI_AGENT_DEBATE`), `Plánovač Scénářů` (`SCENARIOS`), `Tenzorový Dohled & ZK` (`TENSOR_OVERSIGHT`).
+  - **Pracovní prostor (9):** `Cíle & Mise` (`GOALS`), `Artefakty` (`ARTIFACTS`), `Sémantická Paměť` (`MEMORY`), `Synchronizační Fronta` (`SYNC_LOGS`), `Jádro & Telemetrie` (`CORE_TELEMETRY`), `Metodika` (`GUIDE`), `Reputace & Odznaky` (`REPUTATION`), `Profil Operátora` (`PROFILE`), `Nastavení` (`SETTINGS`).
+- **`ADMIN_OPERATOR` (`AdminTabRouter` / `AdminDrawerContent` — všech 26 obrazovek ve 4 sekcích):** Navíc zpřístupňuje 8 operátorských pohledů v sekci **Administrace**: `Admin Hub` (`ADMIN`, vč. `AdminDbHealthCard` a Server Vault konzole), `Matice Dopadů` (`MATRIX`), `Kognitivní Uzly` (`NODES`), `Systémová Telemetrie` (`TELEMETRY`), `Sémantická Váha Lab` (`TEST_SEMANTIC`), `Prompt & Forenzní Lab` (`DEV_PROMPT_LAB`), `Produkční Audit` (`PRODUCTION_AUDIT`) a `APEX Telemetrie` (`APEX_DASHBOARD`).
+- **Mimotabové prvky panelu a `Kokpit`:** Hlavička zobrazuje `OMNIS by Suseto`, reálnou identitu přihlášené session, roli (`ADMIN` / `USER`) a tlačítko zavření `×` (`48.dp`). Sekce `Konverzační vlákna` pracuje nad skutečnými vlákny z Room v19 (`+ Nové`, přepínání, přejmenování, mazání přes potvrzovací `AlertDialog`). Přepínač `Switch to User` / `Switch to Admin` je čistě klientský náhled dostupný výhradně pro serverově ověřenou roli `ADMIN_OPERATOR`. Obrazovka `Kokpit` (`DASHBOARD`) nabízí `+ Nové vlákno`, odkaz `Dialektická aréna`, KPI `H_w composite` a `28-párová provázanost` (z `AkgeTensorKernel` / `AkgeAutonomousStabilizer`), `Synchronizace Outbox` s reálným počtem `pending`, 3 rychlé čipy (`Analyzovat 8D matici`, `Syntéza priorit cílů`, `Bezpečnostní prověrka NIS2`) a dolní odkazy (`Navrhnout řešení`, `Všechny cíle`, `Galerie artefaktů`).
 
-Podrobný popis všech 26 tras, datových toků, Server Vaultu a stavů banneru `ChatStatusBanner` obsahuje **`DOCUMENTATION.md`**.
+Pokus o přepnutí na admin trasu z role `STANDARD_USER` je blokován na klientu v `OmnisViewModel.setTab` i na serveru přes `verify_omnis_auth`. Podrobný popis všech 26 tras, datových toků, Server Vaultu a stavů banneru `ChatStatusBanner` obsahuje **`DOCUMENTATION.md`**.
 
 ---
 
@@ -102,6 +106,7 @@ Podrobný návod krok za krokem pro OCI, DuckDNS, PostgreSQL 17 a Server Vault n
 - **Idempotentní OCI Update & DB zálohování:** `scripts/deploy_oci_ps.ps1`, `scripts/deploy_oracle_cloud.sh` a `scripts/verify_cutover.sh` automaticky zálohují PostgreSQL 17 před migrací, zachovávají stávající `VAULT_MASTER_KEY` a klíče v `secret_vault`, ověřují paritu před/po aktualizaci a testují živé sondy `/livez`, `/readyz` a inference endpointy podle `TEST_OPERATION_PROTOCOL.md`.
 - **Topologická mapa & `_OMNIS_VAULT/`:** Všechny indexované artefakty ve Vaultu, `00_TOPOLOGY_GRAPH.json` a `00_OMNIS_MASTER_INDEX.md` jsou srovnány na verzi `v4.5.0-GA` (Room `v19`, 26 `OmnisTab` tras, aktuální SHA-256 otisky ověřované přes `pre_deletion_gate.sh`).
 - **Android Production Release:** `versionCode = 450`, `versionName = "4.5.0"`, R8 minifikace a shrink resources (`proguard-rules.pro`), povinný podpis přes `OMNIS_KEYSTORE_BASE64` na release tazích/větvích (`v*.*.*`, `release/*`).
+- **Parita menu, doplnění souborů a defenzivní ošetření (`M-01`–`M-09`):** Sjednoceny české i anglické popisky všech 26 tras a 4 sekcí draweru (`OmnisStrings.kt`), klientský RBAC náhled `Switch to User` / `Switch to Admin`, potvrzovací dialog mazání vláken, skutečná data na obrazovce `Kokpit` (bez fallback čísel), `WorkManager` guard v `SyncStatusComponent.kt`, oddělené klikací plochy u řádků vláken a `verticalScroll` před `padding` v obou drawerech, doplněny soubory `alembic/script.py.mako`, `alembic/__init__.py`, `backend/db/__init__.py`, `tests/__init__.py`, `pyproject.toml`, `local.properties.example` a proměnné v `.env.example`, plus strukturované logování a `CancellationException`/`asyncio.CancelledError` hygiena v backendu i Kotlinu. Aktualizovány texty o aplikaci (`MethodologyView.kt`, `SettingsView.kt`, `OmnisLoginScreen.kt`, `intro_highlights` v `DynamicRuntimeConfigManager.kt` a `backend/vault_config_service.py`, `metadata.json`, `README.md`, `DOCUMENTATION.md`).
 
 ### GitHub Actions Secrets & Supply-Chain Poznámka
 - Backend & nasazení: `OMNIS_BACKEND_URL`, `OCI_VM_HOST`, `OCI_VM_USER`, `OCI_SSH_PRIVATE_KEY`, `SONAR_TOKEN`.

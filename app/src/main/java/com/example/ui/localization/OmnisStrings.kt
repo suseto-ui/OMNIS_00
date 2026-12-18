@@ -16,60 +16,60 @@ object OmnisStrings {
     // ==========================================
     fun tabTitle(tab: OmnisTab, lang: AppLanguage = currentLang): String = when (lang) {
         AppLanguage.CS -> when (tab) {
-            OmnisTab.CHAT -> "Chat"
-            OmnisTab.NEXUS -> "Nexus"
-            OmnisTab.DASHBOARD -> "Přehled"
-            OmnisTab.GUIDE -> "Průvodce & Metodika"
-            OmnisTab.GOALS -> "Moje Cíle"
-            OmnisTab.SCENARIOS -> "Plánovač Scénářů"
-            OmnisTab.ARTIFACTS -> "Uložené Výstupy"
-            OmnisTab.MEMORY -> "Paměť"
-            OmnisTab.ANALYTICS -> "Analytický Přehled (8D)"
-            OmnisTab.ADMIN -> "Systémová Správa"
-            OmnisTab.NODES -> "Kognitivní Uzly"
-            OmnisTab.MATRIX -> "8D Matice & Oktagon"
-            OmnisTab.TELEMETRY -> "Systémová Telemetrie"
-            OmnisTab.TEST_SEMANTIC -> "Sémantické Testování"
-            OmnisTab.DEV_PROMPT_LAB -> "Dev Prompt Lab"
+            OmnisTab.DASHBOARD -> "Kokpit"
+            OmnisTab.CHAT -> "Kognitivní Chat"
             OmnisTab.CAUSAL_SIMULATOR -> "Kauzální Simulátor"
-            OmnisTab.DIALECTICS -> "Porovnání Pohledů"
-            OmnisTab.PRODUCTION_AUDIT -> "Produkční Audit & Zátěž"
-            OmnisTab.TENSOR_OVERSIGHT -> "Tenzorový Dohled"
+            OmnisTab.DIALECTICS -> "Dialektická Aréna"
+            OmnisTab.ANALYTICS -> "8D Oktagon"
+            OmnisTab.NEXUS -> "Nexus Topologie"
+            OmnisTab.MULTI_AGENT_DEBATE -> "Multi-Agent Debata"
+            OmnisTab.SCENARIOS -> "Plánovač Scénářů"
+            OmnisTab.TENSOR_OVERSIGHT -> "Tenzorový Dohled & ZK"
+            OmnisTab.GOALS -> "Cíle & Mise"
+            OmnisTab.ARTIFACTS -> "Artefakty"
+            OmnisTab.MEMORY -> "Sémantická Paměť"
+            OmnisTab.SYNC_LOGS -> "Synchronizační Fronta"
+            OmnisTab.CORE_TELEMETRY -> "Jádro & Telemetrie"
+            OmnisTab.GUIDE -> "Metodika"
+            OmnisTab.REPUTATION -> "Reputace & Odznaky"
+            OmnisTab.PROFILE -> "Profil Operátora"
             OmnisTab.SETTINGS -> "Nastavení"
-            OmnisTab.PROFILE -> "Můj Profil"
-            OmnisTab.REPUTATION -> "Přehled Aktivity & Odznaky"
+            OmnisTab.ADMIN -> "Admin Hub"
+            OmnisTab.MATRIX -> "Matice Dopadů"
+            OmnisTab.NODES -> "Kognitivní Uzly"
+            OmnisTab.TELEMETRY -> "Systémová Telemetrie"
+            OmnisTab.TEST_SEMANTIC -> "Sémantická Váha Lab"
+            OmnisTab.DEV_PROMPT_LAB -> "Prompt & Forenzní Lab"
+            OmnisTab.PRODUCTION_AUDIT -> "Produkční Audit"
             OmnisTab.APEX_DASHBOARD -> "APEX Telemetrie"
-            OmnisTab.MULTI_AGENT_DEBATE -> "Debata Specialistů"
-            OmnisTab.SYNC_LOGS -> "Stav Synchronizace"
-            OmnisTab.CORE_TELEMETRY -> "Přehled & Stav"
         }
         AppLanguage.EN -> when (tab) {
-            OmnisTab.CHAT -> "Chat"
-            OmnisTab.NEXUS -> "Nexus"
-            OmnisTab.DASHBOARD -> "Overview"
-            OmnisTab.GUIDE -> "Guide & Methodology"
-            OmnisTab.GOALS -> "My Goals"
-            OmnisTab.SCENARIOS -> "Scenario Planner"
-            OmnisTab.ARTIFACTS -> "Saved Outputs"
-            OmnisTab.MEMORY -> "Memory"
-            OmnisTab.ANALYTICS -> "8D Analytical Overview"
-            OmnisTab.ADMIN -> "System Admin"
-            OmnisTab.NODES -> "Cognitive Nodes"
-            OmnisTab.MATRIX -> "8D Matrix & Octagon"
-            OmnisTab.TELEMETRY -> "System Telemetry"
-            OmnisTab.TEST_SEMANTIC -> "Semantic Testing"
-            OmnisTab.DEV_PROMPT_LAB -> "Dev Prompt Lab"
+            OmnisTab.DASHBOARD -> "Cockpit"
+            OmnisTab.CHAT -> "Cognitive Chat"
             OmnisTab.CAUSAL_SIMULATOR -> "Causal Simulator"
-            OmnisTab.DIALECTICS -> "Perspective Arena"
-            OmnisTab.PRODUCTION_AUDIT -> "Production Audit & Load"
-            OmnisTab.TENSOR_OVERSIGHT -> "Tensor Oversight"
+            OmnisTab.DIALECTICS -> "Dialectical Arena"
+            OmnisTab.ANALYTICS -> "8D Octagon"
+            OmnisTab.NEXUS -> "Nexus Topology"
+            OmnisTab.MULTI_AGENT_DEBATE -> "Multi-Agent Debate"
+            OmnisTab.SCENARIOS -> "Scenario Planner"
+            OmnisTab.TENSOR_OVERSIGHT -> "Tensor Oversight & ZK"
+            OmnisTab.GOALS -> "Goals & Missions"
+            OmnisTab.ARTIFACTS -> "Artifacts"
+            OmnisTab.MEMORY -> "Semantic Memory"
+            OmnisTab.SYNC_LOGS -> "Sync Queue"
+            OmnisTab.CORE_TELEMETRY -> "Core & Telemetry"
+            OmnisTab.GUIDE -> "Methodology"
+            OmnisTab.REPUTATION -> "Reputation & Badges"
+            OmnisTab.PROFILE -> "Operator Profile"
             OmnisTab.SETTINGS -> "Settings"
-            OmnisTab.PROFILE -> "My Profile"
-            OmnisTab.REPUTATION -> "Activity & Badges"
+            OmnisTab.ADMIN -> "Admin Hub"
+            OmnisTab.MATRIX -> "Impact Matrix"
+            OmnisTab.NODES -> "Cognitive Nodes"
+            OmnisTab.TELEMETRY -> "System Telemetry"
+            OmnisTab.TEST_SEMANTIC -> "Semantic Weight Lab"
+            OmnisTab.DEV_PROMPT_LAB -> "Prompt & Forensic Lab"
+            OmnisTab.PRODUCTION_AUDIT -> "Production Audit"
             OmnisTab.APEX_DASHBOARD -> "APEX Telemetry"
-            OmnisTab.MULTI_AGENT_DEBATE -> "Specialist Debate"
-            OmnisTab.SYNC_LOGS -> "Sync Status"
-            OmnisTab.CORE_TELEMETRY -> "Overview & Status"
         }
     }
 
@@ -78,7 +78,7 @@ object OmnisStrings {
     // ==========================================
     fun bottomBarChat(lang: AppLanguage = currentLang) = "Chat"
     fun bottomBarNexus(lang: AppLanguage = currentLang) = "Nexus"
-    fun bottomBarCockpit(lang: AppLanguage = currentLang) = if (lang == AppLanguage.EN) "Overview" else "Přehled"
+    fun bottomBarCockpit(lang: AppLanguage = currentLang) = if (lang == AppLanguage.EN) "Cockpit" else "Kokpit"
     fun bottomBarGoals(lang: AppLanguage = currentLang) = if (lang == AppLanguage.EN) "Goals" else "Cíle"
     fun bottomBarAdmin(lang: AppLanguage = currentLang) = "Admin"
     fun bottomBarNodes(lang: AppLanguage = currentLang) = if (lang == AppLanguage.EN) "Nodes" else "Uzly"
@@ -97,30 +97,46 @@ object OmnisStrings {
     // ==========================================
     fun drawerHeaderSubtitle(lang: AppLanguage = currentLang) =
         if (lang == AppLanguage.EN) "O.M.N.I.S. APEX v4.5 Workspace" else "O.M.N.I.S. APEX v4.5 Pracovní plocha"
+    fun drawerSectionMain(lang: AppLanguage = currentLang) =
+        if (lang == AppLanguage.EN) "Main Modules" else "Hlavní moduly"
+    fun drawerSectionCognitive(lang: AppLanguage = currentLang) =
+        if (lang == AppLanguage.EN) "Cognitive Systems" else "Kognitivní systémy"
+    fun drawerSectionWorkspace(lang: AppLanguage = currentLang) =
+        if (lang == AppLanguage.EN) "Workspace" else "Pracovní prostor"
     fun drawerSectionConversation(lang: AppLanguage = currentLang) =
-        if (lang == AppLanguage.EN) "CONVERSATION & MEMORY" else "KONVERZACE & PAMĚŤ"
+        if (lang == AppLanguage.EN) "Main Modules" else "Hlavní moduly"
     fun drawerSectionInfo(lang: AppLanguage = currentLang) =
-        if (lang == AppLanguage.EN) "OVERVIEW & PROGRESS" else "PŘEHLEDY & POKROK"
+        if (lang == AppLanguage.EN) "Workspace" else "Pracovní prostor"
     fun drawerSectionPlanning(lang: AppLanguage = currentLang) =
-        if (lang == AppLanguage.EN) "GOALS & OUTPUTS" else "CÍLE & VÝSTUPY"
+        if (lang == AppLanguage.EN) "Workspace" else "Pracovní prostor"
     fun drawerSectionDiagnostics(lang: AppLanguage = currentLang) =
-        if (lang == AppLanguage.EN) "STATUS & SETTINGS" else "STAV & NASTAVENÍ"
+        if (lang == AppLanguage.EN) "Workspace" else "Pracovní prostor"
     fun drawerThreadsHeader(count: Int, lang: AppLanguage = currentLang) =
-        if (lang == AppLanguage.EN) "CONVERSATIONS ($count)" else "VLÁKNA KONVERZACE ($count)"
+        if (lang == AppLanguage.EN) "Conversation Threads ($count)" else "Konverzační vlákna ($count)"
     fun drawerNewThreadBtn(lang: AppLanguage = currentLang) =
-        if (lang == AppLanguage.EN) "NEW" else "NOVÉ"
+        if (lang == AppLanguage.EN) "+ New" else "+ Nové"
     fun drawerNoThreads(lang: AppLanguage = currentLang) =
-        if (lang == AppLanguage.EN) "No previous threads" else "Žádná předchozí vlákna"
+        if (lang == AppLanguage.EN) "No conversation threads" else "Žádná konverzační vlákna"
     fun drawerRenameTitle(lang: AppLanguage = currentLang) =
         if (lang == AppLanguage.EN) "Rename Thread" else "Přejmenovat vlákno"
     fun drawerRenamePrompt(lang: AppLanguage = currentLang) =
         if (lang == AppLanguage.EN) "Enter new thread name:" else "Zadejte nový název vlákna:"
+    fun drawerDeleteConfirmTitle(lang: AppLanguage = currentLang) =
+        if (lang == AppLanguage.EN) "Delete thread?" else "Smazat vlákno?"
+    fun drawerDeleteConfirmBody(title: String, lang: AppLanguage = currentLang) =
+        if (lang == AppLanguage.EN) "Thread \"$title\" and its messages will be removed." else "Vlákno \"$title\" a jeho zprávy budou odstraněny."
+    fun drawerDeleteAction(lang: AppLanguage = currentLang) =
+        if (lang == AppLanguage.EN) "Delete" else "Smazat"
+    fun drawerCloseCd(lang: AppLanguage = currentLang) =
+        if (lang == AppLanguage.EN) "Close menu" else "Zavřít menu"
+    fun drawerSwitchToUser(lang: AppLanguage = currentLang) = "Switch to User"
+    fun drawerSwitchToAdmin(lang: AppLanguage = currentLang) = "Switch to Admin"
     fun drawerSave(lang: AppLanguage = currentLang) =
         if (lang == AppLanguage.EN) "Save" else "Uložit"
     fun drawerCancel(lang: AppLanguage = currentLang) =
         if (lang == AppLanguage.EN) "Cancel" else "Zrušit"
     fun drawerActiveSession(lang: AppLanguage = currentLang) =
-        if (lang == AppLanguage.EN) "Active Session" else "Uživatelská relace"
+        if (lang == AppLanguage.EN) "Active Session" else "Aktivní relace"
     fun drawerOperatorMode(lang: AppLanguage = currentLang) =
         if (lang == AppLanguage.EN) "Operator Mode" else "Režim Operátora"
     fun drawerStandardUser(lang: AppLanguage = currentLang) =

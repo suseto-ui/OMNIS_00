@@ -158,10 +158,10 @@ private fun HeaderSection(userRole: UserRole) {
                     fontFamily = FontFamily.Monospace
                 )
                 Text(
-                    if (userRole == UserRole.ADMIN_OPERATOR) 
-                        "Systémová příručka, pokročilá metodika SIGMA a diagnostické postupy."
-                    else 
-                        "Kompletní uživatelská příručka, základy metodiky a popis modulů.",
+                    if (userRole == UserRole.ADMIN_OPERATOR)
+                        "APEX v4.5.0-GA • Příručka pro všech 26 modulů (18 uživatelských + 8 administrátorských), metodika SIGMA a diagnostika."
+                    else
+                        "APEX v4.5.0-GA • Uživatelská příručka pro 18 dostupných modulů, základy metodiky a popis funkcí.",
                     color = OmnisTextMuted,
                     fontSize = 11.sp
                 )
@@ -174,12 +174,12 @@ private fun HeaderSection(userRole: UserRole) {
 private fun SigmaMethodologySection(userRole: UserRole) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         MethodologyCard(
-            title = if (userRole == UserRole.ADMIN_OPERATOR) "ADMINISTRÁTORSKÝ RÁMEC" else "O.M.N.I.S. OPERAČNÍ RÁMEC",
+            title = if (userRole == UserRole.ADMIN_OPERATOR) "ADMINISTRÁTORSKÝ RÁMEC (26 TRAS)" else "O.M.N.I.S. OPERAČNÍ RÁMEC (18 TRAS)",
             icon = Icons.Default.Architecture,
             content = if (userRole == UserRole.ADMIN_OPERATOR)
-                "O.M.N.I.S. z pohledu operátora slouží k hloubkové systémové diagnostice, správě kognitivních tenzorů a dohledu nad stabilitou 8D matice v reálném čase."
+                "OMNIS by Suseto (v4.5.0-GA) je online-only Zero-Secret klient napojený na FastAPI a PostgreSQL 17 Server Vault. Role ADMIN_OPERATOR zpřístupňuje všech 26 modulů ve 4 sekcích menu, včetně klientského náhledu Switch to User."
             else
-                "O.M.N.I.S. představuje kognitivní nástroj navržený pro hloubkovou analýzu a simulaci komplexních úloh v 8 klíčových dimenzích pro běžné uživatelské potřeby."
+                "OMNIS by Suseto (v4.5.0-GA) je online-only Zero-Secret kognitivní nástroj pro analýzu, kauzální simulaci a plánování v 8 doménách. Role STANDARD_USER zpřístupňuje 18 modulů ve 3 sekcích menu se šifrovanou mezipamětí Room v19 SQLCipher."
         )
 
         SectionHeader("Klíčové Principy (SIGMA)")
@@ -235,7 +235,7 @@ private fun SigmaMethodologySection(userRole: UserRole) {
             BestPracticeItem(
                 number = "02",
                 title = "Iterativní Refaktoring",
-                description = "Rozdělujte velké úkoly na menší podúkoly v modulu Autonomní Cíle."
+                description = "Rozdělujte velké úkoly na menší podúkoly v modulu Cíle & Mise."
             )
         }
     }
@@ -247,17 +247,19 @@ private fun FullModulesManualSection(userRole: UserRole) {
         SectionHeader(if (userRole == UserRole.ADMIN_OPERATOR) "SYSTÉMOVÁ PŘÍRUČKA MODULŮ (ADMIN / OPERÁTOR)" else "UŽIVATELSKÁ PŘÍRUČKA MODULŮ")
 
         ExpandableManualModule(
-            title = "1. Operační Kokpit, Sémantická Brána & Gatekeeper G1–G6",
+            title = "1. Kokpit, Kognitivní Chat & Gatekeeper G1–G6",
             icon = Icons.AutoMirrored.Filled.Chat,
             color = OmnisCyan,
-            summary = "Primární rozhraní kognitivní interakce s Dual-Gate ochranou vstupu i výstupu a sekvenční vrstvou Gatekeeper G1–G6.",
+            summary = "Rychlý přehled (Kokpit: H_w composite, 8D radar, 28-párová provázanost, Synchronizace Outbox) a Kognitivní Chat s Dual-Gate ochranou G1–G6.",
             details = if (userRole == UserRole.ADMIN_OPERATOR) listOf(
+                "Kokpit & Rychlé akce: Akce + Nové vlákno, přechod do Dialektické arény, reálný počet čekajících položek v omnis_sync_outbox a 3 rychlé čipy (Analyzovat 8D matici, Syntéza priorit cílů, Bezpečnostní prověrka NIS2).",
                 "Sémantická Brána & Dual-Gate G1–G6: Kontroluje vstupní dotaz i vygenerovanou odpověď přes Zero-Secret proxy (/api/v1/inference/*), povyšuje nejasné prompty na standard [Doména] + [Akce] + [Kritérium] a při výpadku aktivuje pohotovostní režim jističe.",
                 "Gatekeeper G1–G6 před Maticí Dopadů: Postupně validuje a sanitizuje data přes všech 6 bran (G1–G6), každou operaci zaznamenává do auditního systému a při NaN, Inf nebo nulovém vektoru řetězec přeruší výjimkou GatekeeperChainException.",
                 "Multimodální Photo Picker, Server OCR & STT: Bezpečný výběr médií přes Android Photo Picker (bez širokých oprávnění úložiště), serverové OCR (/api/v1/inference/vision-ocr) a hlasové diktování.",
-                "Stavový Banner & Autorizace: ChatStatusBanner zobrazuje přesný cooldown při HTTP 429 (5–300 s); admin může spravovat klíče v Server Vaultu a autorizovat pozastavené záznamy."
+                "Konverzační vlákna & Stavový Banner: Správa skutečných vláken z Room v19 (+ Nové, přepínání, přejmenování, mazání s potvrzením) a přesný HTTP 429 cooldown (5–300 s) v ChatStatusBanner."
             ) else listOf(
-                "Sémantický Chat & Dual-Gate: Zadávejte strukturované dotazy podle vzoru [Doména] + [Akce] + [Kritérium]; vstup i výstup hlídá štít Gatekeeper G1–G6.",
+                "Kokpit & Rychlé akce: KPI H_w composite, 8D radar, karta 28-párová provázanost, Synchronizace Outbox z reálné fronty a 3 rychlé čipy pro analýzu matice, priorit cílů a prověrku NIS2.",
+                "Kognitivní Chat & Dual-Gate: Zadávejte strukturované dotazy podle vzoru [Doména] + [Akce] + [Kritérium]; vstup i výstup hlídá štít Gatekeeper G1–G6 a skutečná vlákna se spravují v bočním panelu s potvrzením mazání.",
                 "Photo Picker, Server OCR & Hlas: Obrázky vybíráte bezpečně přes systémový Photo Picker bez udělování oprávnění ke všem souborům; rozpoznání textu i extrakci dokumentů zpracovává šifrovaná serverová brána.",
                 "Stav Sítě & Pohotovostní Režim: O.M.N.I.S. běží výhradně online; při přetížení (HTTP 429) zobrazí horní banner dobu čekání a přepne jistič do pohotovostního režimu do obnovy spojení."
             )
@@ -265,10 +267,10 @@ private fun FullModulesManualSection(userRole: UserRole) {
 
         if (userRole == UserRole.ADMIN_OPERATOR) {
             ExpandableManualModule(
-                title = "2. Dev Prompt Lab (Vývojářská Laboratoř)",
+                title = "2. Prompt & Forenzní Lab",
                 icon = Icons.Default.Science,
                 color = OmnisViolet,
-                summary = "Izolované testovací prostředí pro ověřování odolnosti LLM a ladění sémantických prahů.",
+                summary = "Izolované testovací prostředí pro ověřování odolnosti LLM, forenzní kontroly a ladění sémantických prahů.",
                 details = listOf(
                     "Testování Injekčních Útoků: Simulace a verifikace obrany proti Jailbreaku, nepřímo vloženým promptům (Indirect Injection) a exfiltraci systémových dat.",
                     "Benchmark Parametrů: Kalibrace hyperparametrů modelu (Temperature, Top-K, Top-P, Safety Thresholds).",
@@ -277,26 +279,26 @@ private fun FullModulesManualSection(userRole: UserRole) {
             )
 
             ExpandableManualModule(
-                title = "3. Reaktivní Akční Panel & Produkční Audit",
+                title = "3. Produkční Audit & Tenzorový Dohled & ZK",
                 icon = Icons.Default.PlayCircle,
                 color = OmnisEmerald,
-                summary = "Exekuce servisních operací nad jádrem O.M.N.I.S. a kompletní dohled v tabech Produkční Audit a Tensor Oversight.",
+                summary = "Exekuce servisních operací nad jádrem O.M.N.I.S. a kompletní dohled v modulech Produkční Audit a Tenzorový Dohled & ZK.",
                 details = listOf(
                     "Spouštění ActionPayload: Vyvolání diagnostických skriptů, rekalibrace tenzorů a údržba databáze (včetně pročištění starších záznamů).",
-                    "Tensor Oversight & Produkční Audit: Přehled integrity 8D tenzorů, průchodů branami G1–G6 a kontrola kvality výstupů.",
+                    "Tenzorový Dohled & ZK + Produkční Audit: Přehled integrity 8D tenzorů, průchodů branami G1–G6 a kontrola kvality výstupů.",
                     "Bezpečnostní Zámek: Striktní Zero-Trust ověření identity a zápis každého zásahu do append-only auditního řetězce."
                 )
             )
 
             ExpandableManualModule(
-                title = "4. Admin Hub, Server Vault & 8D Tenzorová Matice",
+                title = "4. Admin Hub, Server Vault & Matice Dopadů",
                 icon = Icons.Default.SettingsSuggest,
                 color = OmnisAmber,
-                summary = "Centrální řízení Zero-Secret Server Vaultu, vzdálené konfigurace a stability 8D matice dopadu chráněné branami G1–G6.",
+                summary = "Centrální řízení Zero-Secret Server Vaultu, vzdálené konfigurace, RBAC náhledu Switch to User a stability 8D matice.",
                 details = listOf(
                     "Server Vault & Remote Config: Šifrovaná správa API klíčů v PostgreSQL 17 (secret_vault, AES-256-GCM s VAULT_MASTER_KEY), živá rotace, ping testování a správa model_registry, prompt_policies a runtime_config bez jakýchkoli klíčů v APK.",
-                    "8D Matice Dopadu: Řízení vah dimenzí SYS, ECON, PSYCH, ECO, LAW, SEC, PHYS, SOC po průchodu vrstvou Gatekeeper G1–G6 a kauzální simulace do(X) v reálném čase.",
-                    "Orchestrace Tenzorů: Úprava váhových vektorů a kontrola integrity klientské SQLCipher mezipaměti vs. PostgreSQL 17 / ElectricSQL 1.8.1."
+                    "Matice Dopadů (8D): Řízení vah dimenzí SYS, ECON, PSYCH, ECO, LAW, SEC, PHYS, SOC po průchodu vrstvou Gatekeeper G1–G6 a kauzální simulace do(X) v reálném čase.",
+                    "Klientský náhled & Synchronizace: Přepínač Switch to User (dostupný výhradně serverově ověřenému ADMIN_OPERATOR) a kontrola integrity klientské SQLCipher mezipaměti vs. PostgreSQL 17 / ElectricSQL 1.8.1."
                 )
             )
 
@@ -332,21 +334,21 @@ private fun FullModulesManualSection(userRole: UserRole) {
                 details = listOf(
                     "Auditní Logy & ZK Ledger: Neodstranitelný SHA-256 řetězec všech operací Gatekeeper G1–G6, výjimek GatekeeperChainException a zásahů operátora.",
                     "Metriky Latence: Trasování délky odezvy sítě, inferenčního času modelu a databázových operací.",
-                    "Spotřeba Tokenů: Monitorování přidělených kvót rolí a automatické přepínání serverové kaskády (Gemini, Groq, OpenRouter, Gemma 4 local) ze šifrovaného Server Vaultu."
+                    "Spotřeba Tokenů: Monitorování přidělených kvót rolí a automatické přepínání serverové cloudové kaskády (Groq, Gemini, OpenRouter — 6 kanonických modelů bez lokální AI) ze šifrovaného Server Vaultu."
                 )
             )
         }
 
         if (userRole == UserRole.STANDARD_USER) {
             ExpandableManualModule(
-                title = "2. Autonomní Cíle & Kauzální Simulátor",
+                title = "2. Cíle & Mise a Kauzální Simulátor",
                 icon = Icons.Default.Flag,
                 color = OmnisEmerald,
                 summary = "Sledování progrese projektů a interaktivní simulace intervencí do(X) v 8D matici.",
                 details = listOf(
                     "Dekompozice & Priority: Tvorba podúkolů s automatickým výpočtem plnění.",
-                    "Kauzální Simulátor & Dialektika: Testování dopadu změn napříč 8 dimenzemi před reálným nasazením.",
-                    "Tensor Oversight: Přehled stability a skóre ověření každé odpovědi."
+                    "Kauzální Simulátor & Dialektická Aréna: Testování dopadu změn napříč 8 dimenzemi před reálným nasazením.",
+                    "Tenzorový Dohled & ZK: Přehled stability a skóre ověření každé odpovědi."
                 )
             )
         }
@@ -419,7 +421,7 @@ private fun FaqAndTooltipsSection(userRole: UserRole) {
                 answer = "Při přetížení LLM providera (HTTP 429) jistič automaticky respektuje hlavičku Retry-After v rozsahu 5–300 s, zobrazí v chatu ChatStatusBanner a přepne do pohotovostního režimu (Standby). Po uplynutí cooldownu přejde do stavu HALF-OPEN, nebo jej operátor může po kontrole Telemetrie či Server Vaultu ručně resetovat v horní liště či Admin Hubu."
             )
             FaqItem(
-                question = "Kdy použít Dev Prompt Lab?",
+                question = "Kdy použít Prompt & Forenzní Lab?",
                 answer = "Před zavedením nových systémových promptů nebo při podezření na bezpečnostní zranitelnost (Prompt Injection / Jailbreak) otestujte vstup v izolovaném prostředí Labu."
             )
             FaqItem(
@@ -440,7 +442,7 @@ private fun FaqAndTooltipsSection(userRole: UserRole) {
 
         FaqItem(
             question = "Jak jsou ukládána data v aplikaci?",
-            answer = "Primárním zdrojem pravdy je serverová databáze PostgreSQL 17 (pgvector + Apache AGE) na OCI. V zařízení jsou data chráněna jako šifrovaná mezipaměť Room v19 s SQLCipher (AES-256-CBC) a klíčem v Android Keystore včetně 64D vektorů a outboxu synchronizovaného přes ElectricSQL 1.8.1."
+            answer = "Primárním zdrojem pravdy je serverová databáze PostgreSQL 17 (pgvector 64D HNSW + Apache AGE + pgcrypto Server Vault) na OCI. V zařízení jsou data chráněna jako šifrovaná mezipaměť Room v19 s SQLCipher (AES-256-CBC) a klíčem v Android Keystore včetně 64D vektorů a fronty omnis_sync_outbox synchronizované přes ElectricSQL 1.8.1."
         )
     }
 }

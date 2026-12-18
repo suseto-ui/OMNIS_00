@@ -1497,15 +1497,28 @@ fun SettingsView(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "O.M.N.I.S. AKGE-8D v4.5.0-GA",
+                    text = "OMNIS by Suseto • O.M.N.I.S. APEX v4.5.0-GA",
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp
                 )
                 Text(
-                    text = if (isEnglish) "Engine: Online-Only Zero-Secret Client • PostgreSQL 17 Server Vault" else "Jádro: Online-Only Zero-Secret klient • PostgreSQL 17 Server Vault",
+                    text = if (isEnglish) {
+                        "Online-only Zero-Secret client • 26 modules (18 User / 8 Admin) • AKGE-8D & Gatekeeper G1–G6"
+                    } else {
+                        "Online-only Zero-Secret klient • 26 modulů (18 uživatelských / 8 administrátorských) • AKGE-8D & Gatekeeper G1–G6"
+                    },
                     color = OmnisTextMuted,
                     fontSize = 11.sp
+                )
+                Text(
+                    text = if (isEnglish) {
+                        "Storage: Room v19 SQLCipher + omnis_sync_outbox + ElectricSQL 1.8.1 ↔ PostgreSQL 17 (pgvector 64D, Apache AGE, Server Vault)"
+                    } else {
+                        "Úložiště: Room v19 SQLCipher + omnis_sync_outbox + ElectricSQL 1.8.1 ↔ PostgreSQL 17 (pgvector 64D, Apache AGE, Server Vault)"
+                    },
+                    color = OmnisTextMuted,
+                    fontSize = 10.sp
                 )
             }
         }

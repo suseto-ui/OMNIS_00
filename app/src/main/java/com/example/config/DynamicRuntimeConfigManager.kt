@@ -39,18 +39,18 @@ data class ClientGateState(
         val DEFAULT_INTRO_HIGHLIGHTS = listOf(
             IntroHighlight(
                 id = "8d_matrix",
-                title = "8D Matice dopadů & AKGE",
-                subtitle = "Víceúrovňová analýza napříč systémy, ekonomikou, právem a bezpečností."
+                title = "8D Oktagon & Kokpit (AKGE-8D)",
+                subtitle = "Harmonický průměr H_w, 28-párová provázanost a Kauzální Simulátor napříč 8 doménami."
             ),
             IntroHighlight(
                 id = "server_vault",
                 title = "Zero-Secret Cloud Orchestrace",
-                subtitle = "Veškeré API klíče, modely a politiky jsou šifrovány na serveru až po přihlášení."
+                subtitle = "6 cloudových modelů, klíče a politiky šifrované v PostgreSQL 17 Server Vaultu bez klíčů v APK."
             ),
             IntroHighlight(
                 id = "audit_forensics",
-                title = "Kryptografická forenzika & RAG",
-                subtitle = "PostgreSQL 17 pgvector paměť, ZK auditní řetězec a kauzální simulace."
+                title = "Kryptografická forenzika & Sync",
+                subtitle = "Room v19 SQLCipher, ElectricSQL 1.8.1, pgvector 64D, Apache AGE a ZK auditní řetězec."
             )
         )
     }

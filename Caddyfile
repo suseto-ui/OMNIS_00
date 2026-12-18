@@ -1,18 +1,46 @@
+(omnis_backend_proxy) {
+    header_up X-Real-IP {remote_host}
+    header_up X-Forwarded-For {remote_host}
+    transport http {
+        dial_timeout 10s
+        read_timeout 70s
+        write_timeout 70s
+    }
+}
+
 {$DOMAIN_NAME:omnisbysuseto.duckdns.org} {
-    reverse_proxy /api/* backend:8000
-    reverse_proxy /sync/* backend:8000
-    reverse_proxy /health backend:8000
-    reverse_proxy /healthz backend:8000
-    reverse_proxy /livez backend:8000
-    reverse_proxy /readyz backend:8000
-    reverse_proxy /download/* backend:8000
+    request_body {
+        max_size 16MB
+    }
+
+    reverse_proxy /api/* backend:8000 {
+        import omnis_backend_proxy
+    }
+    reverse_proxy /sync/* backend:8000 {
+        import omnis_backend_proxy
+    }
+    reverse_proxy /health backend:8000 {
+        import omnis_backend_proxy
+    }
+    reverse_proxy /healthz backend:8000 {
+        import omnis_backend_proxy
+    }
+    reverse_proxy /livez backend:8000 {
+        import omnis_backend_proxy
+    }
+    reverse_proxy /readyz backend:8000 {
+        import omnis_backend_proxy
+    }
+    reverse_proxy /download/* backend:8000 {
+        import omnis_backend_proxy
+    }
 
     header {
         X-Content-Type-Options "nosniff"
         X-Frame-Options "DENY"
         X-XSS-Protection "1; mode=block"
         Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
-        Referrer-Policy "strict-origin-when-cross-origin"
+        Referrer-Policy "no-referrer"
         Strict-Transport-Security "max-age=31536000; includeSubDomains"
         Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
         Cross-Origin-Resource-Policy "same-origin"

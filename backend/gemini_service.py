@@ -165,8 +165,8 @@ class GeminiKeyPool:
                     try:
                         with open(secret_path, "r") as f:
                             val = f.read().strip()
-                    except Exception:
-                        pass
+                    except OSError as exc:
+                        logger.warning("Failed to read secret file for '%s': %s", env_name, exc)
             if not val:
                 val = os.getenv(env_name, "").strip()
             if not val:

@@ -1,0 +1,5 @@
+# Copy this template to `local.properties` ONLY on a local developer machine.
+# Never commit `local.properties`, API keys, or keystore credentials to Git.
+#
+# Android SDK location (auto-configured via ANDROID_SDK_ROOT in CI/containers):
+sdk.dir=/path/to/your/Android/Sdk

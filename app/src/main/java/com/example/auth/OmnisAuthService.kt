@@ -46,6 +46,10 @@ object OmnisAuthService {
     private val _authNotice = MutableStateFlow<String?>(null)
     val authNotice: StateFlow<String?> = _authNotice.asStateFlow()
 
+    // PROČ: Klientský náhled STANDARD_USER je povolen výhradně pro serverově ověřenou roli ADMIN_OPERATOR.
+    private val _isPreviewingAsUser = MutableStateFlow(false)
+    val isPreviewingAsUser: StateFlow<Boolean> = _isPreviewingAsUser.asStateFlow()
+
     private var isEventBusListening = false
     private var serviceScope: CoroutineScope? = null
 
@@ -64,6 +68,7 @@ object OmnisAuthService {
         _currentSession.value = null
         _currentUserRole.value = UserRole.STANDARD_USER
         _isAuthenticated.value = false
+        _isPreviewingAsUser.value = false
         _authNotice.value = null
         com.example.config.DynamicRuntimeConfigManager.clearOnLogout()
     }
@@ -75,10 +80,12 @@ object OmnisAuthService {
             _currentSession.value = session
             _currentUserRole.value = session.role
             _isAuthenticated.value = true
+            _isPreviewingAsUser.value = false
         } else {
             _currentSession.value = null
             _currentUserRole.value = UserRole.STANDARD_USER
             _isAuthenticated.value = false
+            _isPreviewingAsUser.value = false
         }
 
         if (!isEventBusListening) {
@@ -115,6 +122,7 @@ object OmnisAuthService {
                 _currentSession.value = result.session
                 _currentUserRole.value = result.session.role
                 _isAuthenticated.value = true
+                _isPreviewingAsUser.value = false
                 true
             }
             is AuthResult.PendingApproval,
@@ -135,6 +143,7 @@ object OmnisAuthService {
             _currentSession.value = result.session
             _currentUserRole.value = result.session.role
             _isAuthenticated.value = true
+            _isPreviewingAsUser.value = false
             authManager.saveExternalSession(context, result.session)
         }
         return result
@@ -165,6 +174,7 @@ object OmnisAuthService {
             _currentSession.value = session
             _currentUserRole.value = session.role
             _isAuthenticated.value = true
+            _isPreviewingAsUser.value = false
             authManager.saveExternalSession(context, session)
         }
         return result
@@ -175,13 +185,26 @@ object OmnisAuthService {
         UserAuthService.instance.logout(appContext)
         authManager.logout(appContext)
         com.example.config.DynamicRuntimeConfigManager.clearOnLogout()
-        serviceScope?.let { scope ->
-        }
         _currentSession.value = null
         _currentUserRole.value = UserRole.STANDARD_USER
         _isAuthenticated.value = false
+        _isPreviewingAsUser.value = false
     }
 
+    fun isVerifiedAdminOperator(): Boolean {
+        if (!_isAuthenticated.value) return false
+        val authoritativeRole = _currentSession.value?.role ?: _currentUserRole.value
+        return authoritativeRole == UserRole.ADMIN_OPERATOR
+    }
+
+    fun setPreviewAsUser(preview: Boolean): Boolean {
+        if (!isVerifiedAdminOperator()) {
+            _isPreviewingAsUser.value = false
+            return false
+        }
+        _isPreviewingAsUser.value = preview
+        return true
+    }
 
     @androidx.annotation.VisibleForTesting
     fun setRoleForTesting(role: UserRole) {
@@ -190,8 +213,16 @@ object OmnisAuthService {
         }
         _currentUserRole.value = role
         _isAuthenticated.value = true
+        _isPreviewingAsUser.value = false
     }
 
-    fun effectiveRole(): UserRole =
-        _currentSession.value?.role ?: if (_isAuthenticated.value) _currentUserRole.value else UserRole.STANDARD_USER
+    fun effectiveRole(): UserRole {
+        if (!_isAuthenticated.value) return UserRole.STANDARD_USER
+        val authoritativeRole = _currentSession.value?.role ?: _currentUserRole.value
+        return if (authoritativeRole == UserRole.ADMIN_OPERATOR && _isPreviewingAsUser.value) {
+            UserRole.STANDARD_USER
+        } else {
+            authoritativeRole
+        }
+    }
 }

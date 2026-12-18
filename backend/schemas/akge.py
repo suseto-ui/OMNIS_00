@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import math
 import os
 import uuid
+
+logger = logging.getLogger("omnis.schemas.akge")
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -299,8 +302,8 @@ class CryptographicAuditCommitment(BaseModel):
                 if kms_env.kms_signed:
                     object.__setattr__(self, "kms_key_version", kms_env.kms_key_version)
                     object.__setattr__(self, "kms_signature_b64", kms_env.kms_signature_b64)
-            except Exception:
-                pass
+            except Exception as kms_exc:
+                logger.warning("Optional KMS audit digest signing failed: %s", kms_exc)
         return self
 
     @classmethod
