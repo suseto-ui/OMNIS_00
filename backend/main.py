@@ -681,16 +681,24 @@ topology_router = APIRouter(prefix="/api/topology", tags=["Topological & Stabili
 async def get_topology_metrics(
     v: int = 8,
     e: int = 28,
-    f: int = 8,
+    f: int = 0,
     _current_user: User = Depends(get_current_user),
 ):
-    """Vrací Eulerovu charakteristiku a Bettiho čísla kognitivního prostoru."""
+    """Vrací Eulerovu charakteristiku a Bettiho čísla kognitivního prostoru (χ = β₀ − β₁ + β₂)."""
     try:
         from backend.topology import calculate_euler_characteristic, calculate_betti_numbers
 
         chi = calculate_euler_characteristic(v, e, f)
         betti = calculate_betti_numbers(v, e, f)
-        return {"status": "success", "euler_characteristic_chi": chi, "betti_numbers": betti}
+        return {
+            "status": "success",
+            "euler_characteristic_chi": chi,
+            "euler_chi": betti.get("euler_chi", chi),
+            "beta_0": betti.get("beta0", 1),
+            "beta_1": betti.get("beta1", 0),
+            "beta_2": betti.get("beta2", 0),
+            "betti_numbers": betti,
+        }
     except Exception as exc:
         logger.warning("Topology metrics calculation error: %s", exc)
         return {"status": "error", "detail": "Výpočet topologických metrik selhal."}
@@ -833,6 +841,20 @@ async def run_unified_llm_cascade(
         prompt_tokens=est_in,
         completion_tokens=estimate_tokens(completion_text),
     )
+    if is_dict:
+        try:
+            from backend.remote_config_router import _sync_cascade_telemetry
+
+            await _sync_cascade_telemetry(db, result)
+        except Exception as sync_exc:
+            logger.debug("Telemetry sync skipped on /inference/cascade: %s", sync_exc)
+        result["local_quota"] = rate_limiter.local_quota_snapshot(current_user)
+        result["infra_readiness"] = {
+            "ready": bool(getattr(request.app.state, "ready", False)),
+            "database": bool(getattr(request.app.state, "db_initialized", False)),
+            "vault": bool(getattr(request.app.state, "vault_loaded", False)),
+            "migrations": bool(getattr(request.app.state, "migrations_applied", False)),
+        }
     return result
 
 

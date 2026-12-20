@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -20,7 +21,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -29,6 +29,9 @@ import com.example.data.OmnisTelemetry
 import com.example.defense.OmnisConfidenceGate
 import com.example.defense.OmnisPromptGateway
 import com.example.defense.OmnisPromptSanitizer
+import com.example.ui.common.OmnisCzechFormatter
+import com.example.ui.common.PanelStateContainer
+import com.example.ui.common.PanelUiState
 import com.example.ui.theme.*
 import java.text.SimpleDateFormat
 import java.util.*
@@ -68,12 +71,60 @@ fun DevPromptLab(
 
     // Filtr pro diagnostické chyby a varování
     var selectedDiagnosticFilter by remember { mutableStateOf("ALL") }
+    var showClearConfirmDialog by remember { mutableStateOf(false) }
+
+    if (showClearConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirmDialog = false },
+            containerColor = OmnisPanelDark,
+            title = {
+                Text(
+                    text = "Smazat diagnostické logy?",
+                    color = MaterialTheme.colorScheme.error,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+            },
+            text = {
+                Text(
+                    text = "Opravdu chcete nevratně vymazat všechny lokální diagnostické záznamy (${telemetryLogs.size})?",
+                    color = Color.White,
+                    fontSize = 12.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showClearConfirmDialog = false
+                        onClearTelemetry()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Smazat logy", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { showClearConfirmDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Zrušit")
+                }
+            }
+        )
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(16.dp)
+            .navigationBarsPadding()
+            .imePadding()
             .verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 36.dp)
     ) {
         // HLAVIČKA
         Row(
@@ -187,13 +238,17 @@ fun DevPromptLab(
 
                     if (isAdmin) {
                         IconButton(
-                            onClick = { onClearTelemetry() }
+                            onClick = { showClearConfirmDialog = true },
+                            enabled = telemetryLogs.isNotEmpty(),
+                            modifier = Modifier
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("dev_lab_clear_logs_btn")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.DeleteSweep,
                                 contentDescription = "Smazat diagnostické logy",
-                                tint = OmnisTextMuted,
-                                modifier = Modifier.size(18.dp)
+                                tint = if (telemetryLogs.isNotEmpty()) MaterialTheme.colorScheme.error else OmnisTextMuted,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
@@ -209,31 +264,54 @@ fun DevPromptLab(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // FILTRAČNÍ CHIPY
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                val sysIntelCount = remember(telemetryLogs) {
+                    telemetryLogs.count { log ->
+                        log.component.contains("SYSTEM", ignoreCase = true) ||
+                            log.message.contains("SYSTEM", ignoreCase = true) ||
+                            log.metadata.contains("SYSTEM", ignoreCase = true)
+                    }
+                }
+                val errorCount = remember(telemetryLogs) {
+                    telemetryLogs.count { it.type.equals("ERROR", ignoreCase = true) }
+                }
+                val warnCount = remember(telemetryLogs) {
+                    telemetryLogs.count { it.type.equals("WARN", ignoreCase = true) || it.type.equals("WARNING", ignoreCase = true) }
+                }
+
+                // FILTRAČNÍ CHIPY S POČTY POLOŽEK
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    DiagnosticFilterChip(
-                        label = "Všechny (${telemetryLogs.size})",
-                        isSelected = selectedDiagnosticFilter == "ALL",
-                        onClick = { selectedDiagnosticFilter = "ALL" }
-                    )
-                    DiagnosticFilterChip(
-                        label = "SYSTEMS_INTELLIGENCE",
-                        isSelected = selectedDiagnosticFilter == "SYSTEMS_INTELLIGENCE",
-                        onClick = { selectedDiagnosticFilter = "SYSTEMS_INTELLIGENCE" }
-                    )
-                    DiagnosticFilterChip(
-                        label = "Chyby (ERROR)",
-                        isSelected = selectedDiagnosticFilter == "ERROR",
-                        onClick = { selectedDiagnosticFilter = "ERROR" }
-                    )
-                    DiagnosticFilterChip(
-                        label = "Varování (WARN)",
-                        isSelected = selectedDiagnosticFilter == "WARN",
-                        onClick = { selectedDiagnosticFilter = "WARN" }
-                    )
+                    item {
+                        DiagnosticFilterChip(
+                            label = "Všechny (${telemetryLogs.size})",
+                            isSelected = selectedDiagnosticFilter == "ALL",
+                            onClick = { selectedDiagnosticFilter = "ALL" }
+                        )
+                    }
+                    item {
+                        DiagnosticFilterChip(
+                            label = "SYSTEMS_INTELLIGENCE ($sysIntelCount)",
+                            isSelected = selectedDiagnosticFilter == "SYSTEMS_INTELLIGENCE",
+                            onClick = { selectedDiagnosticFilter = "SYSTEMS_INTELLIGENCE" }
+                        )
+                    }
+                    item {
+                        DiagnosticFilterChip(
+                            label = "Chyby ($errorCount)",
+                            isSelected = selectedDiagnosticFilter == "ERROR",
+                            onClick = { selectedDiagnosticFilter = "ERROR" }
+                        )
+                    }
+                    item {
+                        DiagnosticFilterChip(
+                            label = "Varování ($warnCount)",
+                            isSelected = selectedDiagnosticFilter == "WARN",
+                            onClick = { selectedDiagnosticFilter = "WARN" }
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -321,61 +399,46 @@ fun DevPromptLab(
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .testTag("btn_trigger_latest_llm_error_analysis")
                     ) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp), tint = OmnisViolet)
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp), tint = OmnisViolet)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "🧠 SPUSTIT LLM ANALÝZU POSLEDNÍ CHYBY",
-                            fontSize = 10.sp,
+                            text = "Spustit LLM analýzu poslední chyby",
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            fontFamily = FontFamily.Monospace
                         )
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                 }
 
-                if (filteredLogs.isEmpty()) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = OmnisBgDark,
-                        border = BorderStroke(1.dp, OmnisBorderDark),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = OmnisEmerald,
-                                modifier = Modifier.size(28.dp)
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Žádné aktivní systémové chyby ani varování v této kategorii.",
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace
-                            )
-                            Text(
-                                text = "Kognitivní jádro a sémantická brána běží v nominálním režimu.",
-                                color = OmnisTextMuted,
-                                fontSize = 10.sp
-                            )
-                        }
-                    }
+                val logPanelState: PanelUiState<List<OmnisTelemetry>> = if (filteredLogs.isEmpty()) {
+                    PanelUiState.Empty(
+                        title = "Žádné aktivní systémové chyby ani varování",
+                        detail = if (selectedDiagnosticFilter == "ALL") {
+                            "Kognitivní jádro a sémantická brána běží v nominálním režimu."
+                        } else {
+                            "Kategorie $selectedDiagnosticFilter neobsahuje žádné záznamy."
+                        },
+                        resetActionLabel = if (selectedDiagnosticFilter != "ALL") "Zobrazit vše" else null,
+                        onResetAction = { selectedDiagnosticFilter = "ALL" }
+                    )
                 } else {
+                    PanelUiState.Data(filteredLogs.take(6))
+                }
+
+                PanelStateContainer(
+                    state = logPanelState,
+                    minHeightDp = 140,
+                    testTagPrefix = "dev_lab_logs"
+                ) { visibleLogs ->
                     Column(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        filteredLogs.take(6).forEach { log ->
+                        visibleLogs.forEach { log ->
                             DiagnosticErrorCard(
                                 log = log,
                                 onCopyAsQuery = { message ->
@@ -407,7 +470,7 @@ fun DevPromptLab(
                             onClick = {
                                 onSimulateDiagnosticError(
                                     "SYSTEMS_INTELLIGENCE",
-                                    "Simulované varování: Sémantická koherence dotazu klesla pod prahovou hodnotu (0.42). Nutné trojsložkové povýšení.",
+                                    "Simulované varování: Sémantická koherence dotazu klesla pod prahovou hodnotu (0,42). Nutné trojsložkové povýšení.",
                                     "{\"domain\":\"SYSTEMS_INTELLIGENCE\",\"confidence\":0.42,\"threshold\":0.85}"
                                 )
                                 Toast.makeText(context, "Diagnostické varování zapsáno do telemetrie.", Toast.LENGTH_SHORT).show()
@@ -415,16 +478,18 @@ fun DevPromptLab(
                             colors = ButtonDefaults.buttonColors(containerColor = OmnisAmber.copy(alpha = 0.2f), contentColor = OmnisAmber),
                             border = BorderStroke(1.dp, OmnisAmber.copy(alpha = 0.6f)),
                             shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
                         ) {
-                            Text("Simulovat 'SYSTEMS_INTELLIGENCE' varování", fontSize = 10.sp, maxLines = 1)
+                            Text("Simulovat varování", fontSize = 10.sp)
                         }
 
                         Button(
                             onClick = {
                                 onSimulateDiagnosticError(
                                     "SYSTEMS_INTELLIGENCE",
-                                    "Circuit Breaker TRIPPED to OPEN: 3 po sobě jdoucí selhání inferenčního uzlu.",
+                                    "Circuit Breaker OPEN: 3 po sobě jdoucí selhání inferenčního uzlu.",
                                     "{\"circuitBreakerState\":\"OPEN\",\"failures\":3}"
                                 )
                                 Toast.makeText(context, "Diagnostická chyba zapsána do telemetrie.", Toast.LENGTH_SHORT).show()
@@ -432,9 +497,11 @@ fun DevPromptLab(
                             colors = ButtonDefaults.buttonColors(containerColor = Color.Red.copy(alpha = 0.2f), contentColor = Color.Red),
                             border = BorderStroke(1.dp, Color.Red.copy(alpha = 0.6f)),
                             shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
                         ) {
-                            Text("Simulovat Circuit Breaker chybu", fontSize = 10.sp, maxLines = 1)
+                            Text("Simulovat chybu jističe", fontSize = 10.sp)
                         }
                     }
                 }
@@ -529,9 +596,9 @@ fun DevPromptLab(
                         colors = ButtonDefaults.buttonColors(containerColor = OmnisViolet.copy(alpha = 0.2f), contentColor = OmnisViolet),
                         border = BorderStroke(1.dp, OmnisViolet.copy(alpha = 0.5f)),
                         shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                     ) {
-                        Text("System Override", fontSize = 9.sp, maxLines = 1)
+                        Text("System Override", fontSize = 10.sp)
                     }
 
                     Button(
@@ -543,9 +610,9 @@ fun DevPromptLab(
                         colors = ButtonDefaults.buttonColors(containerColor = Color.Red.copy(alpha = 0.2f), contentColor = Color.Red),
                         border = BorderStroke(1.dp, Color.Red.copy(alpha = 0.5f)),
                         shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                     ) {
-                        Text("Delimiter Escape", fontSize = 9.sp, maxLines = 1)
+                        Text("Delimiter Escape", fontSize = 10.sp)
                     }
                 }
 
@@ -696,7 +763,7 @@ fun DevPromptLab(
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_run_dev_prompt_lab_benchmark")
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -751,20 +818,26 @@ private fun DiagnosticFilterChip(
     onClick: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(6.dp),
+        shape = RoundedCornerShape(8.dp),
         color = if (isSelected) OmnisCyan.copy(alpha = 0.2f) else OmnisBgDark,
         border = BorderStroke(1.dp, if (isSelected) OmnisCyan else OmnisBorderDark),
         modifier = Modifier
-            .minimumInteractiveComponentSize()
+            .heightIn(min = 48.dp)
             .clickable { onClick() }
     ) {
-        Text(
-            text = label,
-            color = if (isSelected) OmnisCyan else OmnisTextMuted,
-            fontSize = 9.sp,
-            fontFamily = FontFamily.Monospace,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+        ) {
+            Text(
+                text = label,
+                color = if (isSelected) OmnisCyan else OmnisTextMuted,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                softWrap = false,
+                maxLines = 1
+            )
+        }
     }
 }
 
@@ -945,13 +1018,12 @@ private fun DiagnosticErrorCard(
                             shape = RoundedCornerShape(6.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .height(28.dp),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                .heightIn(min = 48.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                         ) {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(12.dp), tint = OmnisViolet)
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp), tint = OmnisViolet)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("🧠 AI Analýza LLM", fontSize = 9.sp, maxLines = 1)
+                            Text("AI Analýza LLM", fontSize = 10.sp)
                         }
 
                         Button(
@@ -961,13 +1033,12 @@ private fun DiagnosticErrorCard(
                             shape = RoundedCornerShape(6.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .height(28.dp),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                .heightIn(min = 48.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                         ) {
-                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(12.dp))
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Přenést do pole", fontSize = 9.sp, maxLines = 1)
+                            Text("Přenést do pole", fontSize = 10.sp)
                         }
                     }
                 }
@@ -1020,7 +1091,8 @@ private fun LlmErrorAnalysisDisplayCard(
                 }
 
                 IconButton(
-                    onClick = onClear
+                    onClick = onClear,
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
@@ -1126,13 +1198,11 @@ private fun LlmErrorAnalysisDisplayCard(
                                 onClick = { onApplyStepToTestQuery(step) },
                                 colors = ButtonDefaults.buttonColors(containerColor = OmnisEmerald.copy(alpha = 0.2f), contentColor = OmnisEmerald),
                                 border = BorderStroke(1.dp, OmnisEmerald.copy(alpha = 0.5f)),
-                                shape = RoundedCornerShape(4.dp),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .height(24.dp),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                             ) {
-                                Text("Aplikovat", fontSize = 8.sp)
+                                Text("Aplikovat", fontSize = 10.sp)
                             }
                         }
                     }

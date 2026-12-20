@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.llm_cascade import get_llm_cascade
 from backend.config import _is_missing_or_placeholder, is_production_env
 from backend.database import DatabaseUnavailableError, is_mock_session, set_pg_rls_context
-from backend.gemini_service import CANONICAL_GEMINI_SLOTS, key_pool
+from backend.gemini_service import CANONICAL_GEMINI_SLOTS, is_valid_gemini_key_format, key_pool
 from backend.models import (
     AuditLog,
     ModelRegistryEntry,
@@ -28,6 +28,15 @@ from backend.models import (
     SecretVaultEntry,
     User,
     UserProfile,
+)
+from backend.schemas.ssot import (
+    BillingTier,
+    ROTATION_NOTICE_SLOTS,
+    VaultProvider,
+    VaultSelectionMode,
+    mask_tail_only,
+    normalize_slot_alias,
+    normalize_vault_provider,
 )
 from backend.security.gateway_guard import set_vault_sync_keys
 from backend.security.in_memory_store import (
@@ -237,6 +246,8 @@ DEFAULT_MODELS: List[Dict[str, Any]] = [
         "priority": 70,
         "max_tokens": 4096,
         "is_enabled": True,
+        "is_available": True,
+        "availability_reason": None,
         "is_default_eco": False,
         "is_default_pro": False,
     },
@@ -601,11 +612,13 @@ async def _load_all_vault_rows(db: AsyncSession) -> List[Dict[str, Any]]:
             "provider": e.provider,
             "encrypted_value": e.encrypted_value,
             "masked_preview": e.masked_preview,
+            "endpoint_url": getattr(e, "endpoint_url", None),
             "is_active": e.is_active,
             "priority": e.priority,
             "status": e.status,
             "fail_count": e.fail_count,
             "success_count": e.success_count,
+            "last_http_status": getattr(e, "last_http_status", None),
             "last_error": e.last_error,
             "rotated_by": e.rotated_by,
             "last_tested_at": e.last_tested_at.isoformat() if e.last_tested_at else None,
@@ -808,21 +821,25 @@ async def update_user_preferences(
 
 
 def _sanitize_vault_entry_public(entry: Dict[str, Any]) -> Dict[str, Any]:
-    """Vrací striktně maskovaný popis klíče — NIKDY plaintext `encrypted_value`."""
+    """Vrací striktně maskovaný popis klíče (pouze koncové 4 znaky) — NIKDY plaintext ani prefixy."""
+    slot_norm = normalize_slot_alias(str(entry.get("slot_name") or ""))
     return {
         "id": entry.get("id"),
-        "slot_name": entry.get("slot_name"),
+        "slot_name": slot_norm,
         "provider": entry.get("provider"),
-        "masked_preview": entry.get("masked_preview"),
+        "masked_preview": mask_tail_only(str(entry.get("masked_preview") or "")),
+        "endpoint_url": entry.get("endpoint_url"),
         "is_active": bool(entry.get("is_active", True)),
         "priority": int(entry.get("priority", 100)),
         "status": entry.get("status", "ACTIVE"),
         "fail_count": int(entry.get("fail_count", 0)),
         "success_count": int(entry.get("success_count", 0)),
+        "last_http_status": entry.get("last_http_status"),
         "last_error": entry.get("last_error"),
         "rotated_by": entry.get("rotated_by"),
         "last_tested_at": entry.get("last_tested_at"),
         "updated_at": entry.get("updated_at"),
+        "rotation_notice_required": slot_norm in ROTATION_NOTICE_SLOTS,
     }
 
 
@@ -852,6 +869,9 @@ async def build_bootstrap_payload(user: User, db: AsyncSession) -> Dict[str, Any
                 "priority": m.priority,
                 "max_tokens": m.max_tokens,
                 "is_enabled": m.is_enabled,
+                "is_available": bool(getattr(m, "is_available", True)),
+                "availability_reason": getattr(m, "availability_reason", None),
+                "last_verified_at": m.last_verified_at.isoformat() if getattr(m, "last_verified_at", None) else None,
                 "is_default_eco": m.is_default_eco,
                 "is_default_pro": m.is_default_pro,
             }
@@ -861,6 +881,8 @@ async def build_bootstrap_payload(user: User, db: AsyncSession) -> Dict[str, Any
                 **{k: v for k, v in dm.items() if k not in ("capabilities_json", "allowed_roles_json")},
                 "capabilities": dm["capabilities_json"],
                 "allowed_roles": dm["allowed_roles_json"],
+                "is_available": dm.get("is_available", True),
+                "availability_reason": dm.get("availability_reason"),
             }
             for dm in DEFAULT_MODELS
         ]
@@ -897,6 +919,9 @@ async def build_bootstrap_payload(user: User, db: AsyncSession) -> Dict[str, Any
                     "capabilities": caps,
                     "priority": int(m.get("priority", 100)),
                     "max_tokens": int(m.get("max_tokens", 4096)),
+                    "is_available": bool(m.get("is_available", True)),
+                    "availability_reason": m.get("availability_reason"),
+                    "last_verified_at": m.get("last_verified_at"),
                     "is_default_eco": bool(m.get("is_default_eco", False)),
                     "is_default_pro": bool(m.get("is_default_pro", False)),
                 }
@@ -970,8 +995,101 @@ async def build_bootstrap_payload(user: User, db: AsyncSession) -> Dict[str, Any
         vault_rows = await _load_all_vault_rows(db)
         payload["admin_vault_summary"] = [_sanitize_vault_entry_public(r) for r in vault_rows]
         payload["admin_execution_config"] = await get_admin_execution_config(db)
+        payload["vault_snapshot"] = await build_vault_snapshot(db, user=user)
 
     return payload
+
+
+def build_billing_snapshot(
+    *,
+    prompt_tokens: int = 0,
+    completion_tokens: int = 0,
+    billing_tier: str = BillingTier.FREE_TIER.value,
+) -> Dict[str, Any]:
+    """Vrací jednotný finanční a FX výkaz s rozlišením odhadované hodnoty tokenů a skutečně účtované částky."""
+    try:
+        fx_rate = max(1.0, float(os.getenv("OMNIS_FX_USD_CZK", "23.50")))
+    except ValueError:
+        fx_rate = 23.50
+    fx_source = os.getenv("OMNIS_FX_SOURCE", "ČNB / referenční střed")
+    fx_updated = os.getenv("OMNIS_FX_UPDATED_AT", datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00Z"))
+
+    est_usd = round((max(0, prompt_tokens) * 0.00000035) + (max(0, completion_tokens) * 0.00000105), 6)
+    est_czk = round(est_usd * fx_rate, 4)
+    is_paid = str(billing_tier).upper() == BillingTier.PAID_TIER.value
+    actual_usd = est_usd if is_paid else 0.0
+    actual_czk = round(actual_usd * fx_rate, 4)
+
+    eco_baseline_usd = round((max(0, prompt_tokens) * 0.00000125) + (max(0, completion_tokens) * 0.00000500), 6)
+    eco_savings_usd = round(max(0.0, eco_baseline_usd - est_usd), 6)
+    eco_savings_czk = round(eco_savings_usd * fx_rate, 4)
+
+    return {
+        "billing_tier": BillingTier.PAID_TIER.value if is_paid else BillingTier.FREE_TIER.value,
+        "estimated_token_value_usd": est_usd,
+        "estimated_token_value_czk": est_czk,
+        "actual_billed_usd": actual_usd,
+        "actual_billed_czk": actual_czk,
+        "eco_baseline_model": "gemini-3.1-pro-preview",
+        "eco_baseline_usd": eco_baseline_usd,
+        "eco_savings_usd": eco_savings_usd,
+        "eco_savings_czk": eco_savings_czk,
+        "fx_usd_czk_rate": fx_rate,
+        "fx_source": fx_source,
+        "fx_updated_at": fx_updated,
+    }
+
+
+async def build_vault_snapshot(db: AsyncSession, user: Optional[User] = None) -> Dict[str, Any]:
+    """Jediný zdroj pravdy (SSOT) pro počet klíčů, aktivní model, režim výběru a varování rotace."""
+    rows = await _load_all_vault_rows(db)
+    exec_cfg = await get_admin_execution_config(db)
+    total_cnt = len(rows)
+    active_cnt = sum(1 for r in rows if bool(r.get("is_active", True)))
+    paused_cnt = max(0, total_cnt - active_cnt)
+
+    notice_slots = sorted(
+        {
+            normalize_slot_alias(str(r.get("slot_name") or ""))
+            for r in rows
+            if normalize_slot_alias(str(r.get("slot_name") or "")) in ROTATION_NOTICE_SLOTS
+        }
+    )
+
+    from backend.security.rate_limit_guard import rate_limiter
+
+    quota = rate_limiter.local_quota_snapshot(user) if user is not None else {
+        "requests_used": 0,
+        "requests_limit": 5000,
+        "tokens_used": 0,
+        "tokens_limit": 1000000,
+        "persistence_mode": "IN_MEMORY_SINGLE_WORKER",
+        "resets_on_restart": True,
+    }
+    raw_mode = str(exec_cfg.get("key_rotation_mode") or "AUTO").upper()
+    selection_mode = (
+        VaultSelectionMode.MANUAL_OVERRIDE.value
+        if raw_mode == "MANUAL"
+        else VaultSelectionMode.AUTO_ROTATION.value
+    )
+    billing_tier = os.getenv("OMNIS_BILLING_TIER", BillingTier.FREE_TIER.value)
+    billing = build_billing_snapshot(
+        prompt_tokens=int(quota.get("tokens_used", 0) or 0),
+        completion_tokens=0,
+        billing_tier=billing_tier,
+    )
+
+    return {
+        "active_admin_model_id": exec_cfg["execution_model"],
+        "selection_mode": selection_mode,
+        "key_rotation_mode": raw_mode,
+        "total_key_count": total_cnt,
+        "active_key_count": active_cnt,
+        "paused_key_count": paused_cnt,
+        "rotation_notice_required": len(notice_slots) > 0,
+        "rotation_notice_slots": notice_slots,
+        "billing": billing,
+    }
 
 
 async def get_admin_execution_config(db: AsyncSession) -> Dict[str, Any]:
@@ -987,6 +1105,7 @@ async def get_admin_execution_config(db: AsyncSession) -> Dict[str, Any]:
     )
     return {
         "execution_model": execution_model,
+        "active_admin_model_id": execution_model,
         "cascade_mode": str(cascade_cfg.get("mode") or get_llm_cascade().mode or "all"),
         "key_rotation_mode": str(seq_state.get("mode") or cascade_cfg.get("key_rotation_mode") or "AUTO"),
         "pinned_key_slot": seq_state.get("pinned_slot") or cascade_cfg.get("pinned_key_slot"),
@@ -1046,6 +1165,21 @@ async def list_vault_keys_masked(db: AsyncSession) -> List[Dict[str, Any]]:
     return [_sanitize_vault_entry_public(r) for r in rows]
 
 
+def _validate_optional_endpoint_url(endpoint_url: Optional[str], clean_provider: str) -> Optional[str]:
+    if endpoint_url is None:
+        return None
+    cleaned = str(endpoint_url).strip()
+    if not cleaned:
+        return None
+    if clean_provider == "ollama_self_hosted":
+        if not cleaned.startswith(("https://", "http://")):
+            raise ValueError("Endpoint URL musí začínat https:// nebo http://.")
+        return cleaned.rstrip("/")
+    if not cleaned.startswith("https://"):
+        raise ValueError("Endpoint URL musí používat HTTPS (https://).")
+    return cleaned.rstrip("/")
+
+
 async def upsert_vault_key(
     *,
     slot_name: str,
@@ -1055,12 +1189,20 @@ async def upsert_vault_key(
     is_active: bool,
     admin_user: User,
     db: AsyncSession,
+    endpoint_url: Optional[str] = None,
 ) -> Dict[str, Any]:
-    clean_slot = slot_name.strip().upper().replace(" ", "_")
-    clean_provider = provider.strip().lower()
+    clean_slot = normalize_slot_alias(slot_name)
+    raw_prov = (provider or "").strip().lower()
+    if raw_prov in ("gemini", "groq", "openrouter", "sync", "ollama_self_hosted"):
+        clean_provider = normalize_vault_provider(raw_prov)
+    else:
+        clean_provider = raw_prov
     clean_secret = raw_value.strip()
     if not clean_slot or not clean_secret:
         raise ValueError("slot_name a raw_value nesmí být prázdné.")
+    if clean_provider == "gemini" and (any(ch.isspace() for ch in clean_secret) or len(clean_secret) < 10):
+        raise ValueError("Neplatný formát Gemini API klíče (podporovány jsou formáty AIza i AQ.).")
+    clean_endpoint = _validate_optional_endpoint_url(endpoint_url, clean_provider)
 
     encrypted = encrypt_secret(clean_secret)
     masked = mask_secret(clean_secret)
@@ -1074,18 +1216,26 @@ async def upsert_vault_key(
             "provider": clean_provider,
             "encrypted_value": encrypted,
             "masked_preview": masked,
+            "endpoint_url": clean_endpoint if endpoint_url is not None else existing.get("endpoint_url"),
             "is_active": bool(is_active),
             "priority": int(priority),
             "status": "ACTIVE" if is_active else "DISABLED",
             "fail_count": 0,
             "success_count": int(existing.get("success_count", 0)),
+            "last_http_status": existing.get("last_http_status"),
             "last_error": None,
             "rotated_by": admin_user.email,
             "created_at": existing.get("created_at") or _now_iso(),
             "updated_at": _now_iso(),
         }
         fs_set_doc("secret_vault", clean_slot, entry, merge=False)
-        await _record_admin_audit(db, admin_user.email, "VAULT_UPSERT_KEY", clean_slot, {"provider": clean_provider, "masked": masked})
+        await _record_admin_audit(
+            db,
+            admin_user.email,
+            "VAULT_UPSERT_KEY",
+            clean_slot,
+            {"provider": clean_provider, "masked": mask_tail_only(clean_secret)},
+        )
         await reload_runtime_key_pools(db)
         return _sanitize_vault_entry_public(entry)
 
@@ -1095,6 +1245,8 @@ async def upsert_vault_key(
         row.provider = clean_provider
         row.encrypted_value = encrypted
         row.masked_preview = masked
+        if endpoint_url is not None:
+            row.endpoint_url = clean_endpoint
         row.is_active = bool(is_active)
         row.priority = int(priority)
         row.status = "ACTIVE" if is_active else "DISABLED"
@@ -1107,6 +1259,7 @@ async def upsert_vault_key(
             provider=clean_provider,
             encrypted_value=encrypted,
             masked_preview=masked,
+            endpoint_url=clean_endpoint,
             is_active=bool(is_active),
             priority=int(priority),
             status="ACTIVE" if is_active else "DISABLED",
@@ -1115,7 +1268,13 @@ async def upsert_vault_key(
         db.add(row)
 
     await set_pg_rls_context(db, str(admin_user.id), str(admin_user.role or "ADMIN_OPERATOR"))
-    await _record_admin_audit(db, admin_user.email, "VAULT_UPSERT_KEY", clean_slot, {"provider": clean_provider, "masked": masked})
+    await _record_admin_audit(
+        db,
+        admin_user.email,
+        "VAULT_UPSERT_KEY",
+        clean_slot,
+        {"provider": clean_provider, "masked": mask_tail_only(clean_secret)},
+    )
     await _commit_or_rollback(db)
     await db.refresh(row)
     await reload_runtime_key_pools(db)
@@ -1125,11 +1284,13 @@ async def upsert_vault_key(
             "slot_name": row.slot_name,
             "provider": row.provider,
             "masked_preview": row.masked_preview,
+            "endpoint_url": getattr(row, "endpoint_url", None),
             "is_active": row.is_active,
             "priority": row.priority,
             "status": row.status,
             "fail_count": row.fail_count,
             "success_count": row.success_count,
+            "last_http_status": getattr(row, "last_http_status", None),
             "last_error": row.last_error,
             "rotated_by": row.rotated_by,
             "last_tested_at": row.last_tested_at.isoformat() if row.last_tested_at else None,
@@ -1222,27 +1383,95 @@ async def delete_vault_key(slot_name: str, admin_user: User, db: AsyncSession) -
     return True
 
 
-async def test_vault_key_connection(slot_name: str, admin_user: User, db: AsyncSession) -> Optional[Dict[str, Any]]:
-    """Bezpečně otestuje dešifrovaný klíč ze serverového trezoru proti API poskytovatele (klíč neopustí backend)."""
-    clean_slot = slot_name.strip().upper()
-    if is_mock_session(db):
-        _guard_mock_in_prod("test_vault_key_connection")
-        entry = fs_get_doc("secret_vault", clean_slot)
-        if not entry:
-            return None
-        encrypted_val = str(entry.get("encrypted_value", ""))
-        provider = str(entry.get("provider", "")).lower()
+async def sync_vault_key_telemetry(
+    db: Optional[AsyncSession],
+    *,
+    slot_name: str,
+    success: bool,
+    http_status: Optional[int] = None,
+    error_detail: Optional[str] = None,
+) -> None:
+    """Atomicky zapisuje success_count, fail_count, last_http_status a last_tested_at pro daný slot v DB."""
+    if db is None or not slot_name:
+        return
+    clean_slot = normalize_slot_alias(slot_name)
+    now_dt = datetime.now(timezone.utc)
+    if success:
+        next_status = "ACTIVE"
+        err_val = None
+    elif http_status == 429:
+        next_status = "RATE_LIMITED_429"
+        err_val = (error_detail or "HTTP 429 Rate Limit")[:240]
+    elif http_status == 402:
+        next_status = "EXHAUSTED_402"
+        err_val = (error_detail or "HTTP 402 Exhausted")[:240]
+    elif http_status in (401, 403):
+        next_status = "INVALID_KEY"
+        err_val = (error_detail or f"HTTP {http_status}")[:240]
     else:
+        next_status = "FAILED"
+        err_val = (error_detail or f"HTTP {http_status or 'error'}")[:240]
+
+    try:
+        if is_mock_session(db):
+            entry = fs_get_doc("secret_vault", clean_slot)
+            if not entry:
+                return
+            entry["success_count"] = int(entry.get("success_count", 0)) + (1 if success else 0)
+            entry["fail_count"] = int(entry.get("fail_count", 0)) + (0 if success else 1)
+            entry["last_http_status"] = http_status if http_status is not None else (200 if success else entry.get("last_http_status"))
+            entry["status"] = next_status
+            entry["last_error"] = err_val
+            entry["last_tested_at"] = now_dt.isoformat()
+            fs_set_doc("secret_vault", clean_slot, entry, merge=False)
+            return
+
         res = await db.execute(select(SecretVaultEntry).where(SecretVaultEntry.slot_name == clean_slot))
         row = res.scalar_one_or_none()
         if not row:
+            return
+        if success:
+            row.success_count = int(row.success_count or 0) + 1
+        else:
+            row.fail_count = int(row.fail_count or 0) + 1
+        row.last_http_status = http_status if http_status is not None else (200 if success else row.last_http_status)
+        row.status = next_status
+        row.last_error = err_val
+        row.last_tested_at = now_dt
+        await _commit_or_rollback(db)
+    except Exception as exc:
+        logger.warning("sync_vault_key_telemetry selhalo pro slot %s: %s", clean_slot, exc)
+
+
+async def test_vault_key_connection(slot_name: str, admin_user: User, db: AsyncSession) -> Optional[Dict[str, Any]]:
+    """Bezpečně otestuje dešifrovaný klíč ze serverového trezoru proti API poskytovatele (klíč neopustí backend)."""
+    clean_slot = normalize_slot_alias(slot_name)
+    if is_mock_session(db):
+        _guard_mock_in_prod("test_vault_key_connection")
+        entry = fs_get_doc("secret_vault", clean_slot) or fs_get_doc("secret_vault", slot_name.strip().upper())
+        if not entry:
             return None
+        clean_slot = str(entry.get("slot_name") or clean_slot)
+        encrypted_val = str(entry.get("encrypted_value", ""))
+        provider = str(entry.get("provider", "")).lower()
+        endpoint_url = entry.get("endpoint_url")
+    else:
+        res = await db.execute(select(SecretVaultEntry).where(SecretVaultEntry.slot_name == clean_slot))
+        row = res.scalar_one_or_none()
+        if not row and slot_name.strip().upper() != clean_slot:
+            res = await db.execute(select(SecretVaultEntry).where(SecretVaultEntry.slot_name == slot_name.strip().upper()))
+            row = res.scalar_one_or_none()
+        if not row:
+            return None
+        clean_slot = row.slot_name
         encrypted_val = row.encrypted_value
         provider = row.provider.lower()
+        endpoint_url = getattr(row, "endpoint_url", None)
 
     raw_val = decrypt_secret(encrypted_val)
     test_status = "VALID"
     detail = "Klíč je syntakticky platný a připraven."
+    http_status: Optional[int] = None
 
     try:
         import httpx
@@ -1251,29 +1480,47 @@ async def test_vault_key_connection(slot_name: str, admin_user: User, db: AsyncS
 
     if provider == "sync":
         test_status = "ACTIVE" if len(raw_val) >= 16 else "WEAK_KEY"
+        http_status = 200 if test_status == "ACTIVE" else 400
         detail = "Synchronizační klíč úspěšně dešifrován z trezoru."
+    elif provider == "ollama_self_hosted":
+        ollama_base = (endpoint_url or os.getenv("OLLAMA_BASE_URL", "")).strip().rstrip("/")
+        if not ollama_base:
+            test_status = "UNCONFIGURED"
+            http_status = 503
+            detail = "Ollama endpoint není nakonfigurován."
+        elif httpx is not None:
+            try:
+                async with httpx.AsyncClient(timeout=5.0) as client:
+                    resp = await client.get(f"{ollama_base}/api/tags")
+                http_status = resp.status_code
+                if resp.status_code == 200:
+                    test_status = "ACTIVE"
+                    detail = f"HTTP 200 OK ({ollama_base})"
+                else:
+                    test_status = "INVALID"
+                    detail = f"HTTP {resp.status_code}"
+            except Exception as exc:
+                test_status = "NETWORK_ERROR"
+                http_status = 503
+                detail = f"Chyba spojení s Ollama endpointem: {str(exc)[:140]}"
     elif httpx is not None:
         try:
             async with httpx.AsyncClient(timeout=6.0) as client:
                 if provider == "gemini":
-                    resp = await client.get(
-                        "https://generativelanguage.googleapis.com/v1beta/models",
-                        headers={"x-goog-api-key": raw_val},
-                    )
+                    # Nativní Google Generative Language endpoint s x-goog-api-key (nikdy /v1beta/openai Bearer)
+                    base = (endpoint_url or "https://generativelanguage.googleapis.com/v1beta/models").rstrip("/")
+                    resp = await client.get(base, headers={"x-goog-api-key": raw_val})
                 elif provider == "groq":
-                    resp = await client.get(
-                        "https://api.groq.com/openai/v1/models",
-                        headers={"Authorization": f"Bearer {raw_val}"},
-                    )
+                    base = (endpoint_url or "https://api.groq.com/openai/v1/models").rstrip("/")
+                    resp = await client.get(base, headers={"Authorization": f"Bearer {raw_val}"})
                 elif provider == "openrouter":
-                    resp = await client.get(
-                        "https://openrouter.ai/api/v1/models",
-                        headers={"Authorization": f"Bearer {raw_val}"},
-                    )
+                    base = (endpoint_url or "https://openrouter.ai/api/v1/models").rstrip("/")
+                    resp = await client.get(base, headers={"Authorization": f"Bearer {raw_val}"})
                 else:
                     resp = None
 
             if resp is not None:
+                http_status = resp.status_code
                 if resp.status_code == 200:
                     test_status = "ACTIVE"
                     detail = f"HTTP 200 OK ({provider})"
@@ -1291,17 +1538,26 @@ async def test_vault_key_connection(slot_name: str, admin_user: User, db: AsyncS
             detail = f"Chyba sítě při testu: {str(exc)[:140]}"
 
     now_dt = datetime.now(timezone.utc)
+    is_ok = test_status in ("ACTIVE", "VALID")
     if is_mock_session(db):
         entry["status"] = test_status
         entry["last_tested_at"] = now_dt.isoformat()
-        entry["last_error"] = None if test_status in ("ACTIVE", "VALID") else detail
+        entry["last_http_status"] = http_status
+        entry["last_error"] = None if is_ok else detail
+        entry["success_count"] = int(entry.get("success_count", 0)) + (1 if is_ok else 0)
+        entry["fail_count"] = int(entry.get("fail_count", 0)) + (0 if is_ok else 1)
         fs_set_doc("secret_vault", clean_slot, entry, merge=False)
         sanitized = _sanitize_vault_entry_public(entry)
     else:
         await set_pg_rls_context(db, str(admin_user.id), str(admin_user.role or "ADMIN_OPERATOR"))
         row.status = test_status
         row.last_tested_at = now_dt
-        row.last_error = None if test_status in ("ACTIVE", "VALID") else detail
+        row.last_http_status = http_status
+        row.last_error = None if is_ok else detail
+        if is_ok:
+            row.success_count = int(row.success_count or 0) + 1
+        else:
+            row.fail_count = int(row.fail_count or 0) + 1
         await _commit_or_rollback(db)
         await db.refresh(row)
         sanitized = _sanitize_vault_entry_public(
@@ -1310,11 +1566,13 @@ async def test_vault_key_connection(slot_name: str, admin_user: User, db: AsyncS
                 "slot_name": row.slot_name,
                 "provider": row.provider,
                 "masked_preview": row.masked_preview,
+                "endpoint_url": getattr(row, "endpoint_url", None),
                 "is_active": row.is_active,
                 "priority": row.priority,
                 "status": row.status,
                 "fail_count": row.fail_count,
                 "success_count": row.success_count,
+                "last_http_status": getattr(row, "last_http_status", None),
                 "last_error": row.last_error,
                 "rotated_by": row.rotated_by,
                 "last_tested_at": row.last_tested_at.isoformat() if row.last_tested_at else None,
@@ -1322,10 +1580,10 @@ async def test_vault_key_connection(slot_name: str, admin_user: User, db: AsyncS
             }
         )
 
-    await _record_admin_audit(db, admin_user.email, "VAULT_TEST_KEY", clean_slot, {"status": test_status})
+    await _record_admin_audit(db, admin_user.email, "VAULT_TEST_KEY", clean_slot, {"status": test_status, "http_status": http_status})
     if not is_mock_session(db):
         await _commit_or_rollback(db)
-    return {"entry": sanitized, "test_status": test_status, "detail": detail}
+    return {"entry": sanitized, "test_status": test_status, "http_status": http_status, "detail": detail}
 
 
 async def list_models_admin(db: AsyncSession) -> List[Dict[str, Any]]:
@@ -1333,7 +1591,15 @@ async def list_models_admin(db: AsyncSession) -> List[Dict[str, Any]]:
         _guard_mock_in_prod("list_models_admin")
         items = fs_list_collection("model_registry") or list(DEFAULT_MODELS)
         items.sort(key=lambda m: int(m.get("priority", 100)))
-        return items
+        return [
+            {
+                **m,
+                "is_available": bool(m.get("is_available", True)),
+                "availability_reason": m.get("availability_reason"),
+                "last_verified_at": m.get("last_verified_at"),
+            }
+            for m in items
+        ]
     res = await db.execute(select(ModelRegistryEntry).order_by(ModelRegistryEntry.priority.asc()))
     return [
         {
@@ -1346,6 +1612,9 @@ async def list_models_admin(db: AsyncSession) -> List[Dict[str, Any]]:
             "priority": m.priority,
             "max_tokens": m.max_tokens,
             "is_enabled": m.is_enabled,
+            "is_available": bool(getattr(m, "is_available", True)),
+            "availability_reason": getattr(m, "availability_reason", None),
+            "last_verified_at": m.last_verified_at.isoformat() if getattr(m, "last_verified_at", None) else None,
             "is_default_eco": m.is_default_eco,
             "is_default_pro": m.is_default_pro,
         }
@@ -1353,12 +1622,199 @@ async def list_models_admin(db: AsyncSession) -> List[Dict[str, Any]]:
     ]
 
 
+async def verify_model_registry_live(db: AsyncSession) -> Dict[str, Any]:
+    """
+    Živě ověří dostupnost modelů z `model_registry` proti skutečným endpointům poskytovatelů.
+    Vyřazené nebo 404 modely označí `is_available = False` s důvodem (`not_found` / `Ollama endpoint není nakonfigurován`).
+    Bez nakonfigurovaného klíče označí sondu poskytovatele jako `UNVERIFIED_ENV`.
+    """
+    rows = await _load_all_vault_rows(db)
+    provider_keys: Dict[str, str] = {}
+    provider_endpoints: Dict[str, str] = {}
+    for r in rows:
+        if not r.get("is_active", True):
+            continue
+        prov = str(r.get("provider") or "").lower()
+        if prov and prov not in provider_keys:
+            try:
+                raw_k = decrypt_secret(str(r.get("encrypted_value", "")))
+                if raw_k:
+                    provider_keys[prov] = raw_k
+            except Exception:
+                pass
+        if prov and r.get("endpoint_url") and prov not in provider_endpoints:
+            provider_endpoints[prov] = str(r["endpoint_url"]).rstrip("/")
+
+    if "gemini" not in provider_keys and key_pool.entries:
+        provider_keys["gemini"] = key_pool.entries[0].raw_key
+
+    try:
+        import httpx
+    except ImportError:
+        httpx = None  # type: ignore[assignment]
+
+    provider_reports: Dict[str, Dict[str, Any]] = {}
+    discovered_ids: Dict[str, Optional[set[str]]] = {"gemini": None, "groq": None, "openrouter": None, "ollama_self_hosted": None}
+
+    if httpx is not None:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            if "gemini" in provider_keys:
+                try:
+                    resp = await client.get(
+                        provider_endpoints.get("gemini", "https://generativelanguage.googleapis.com/v1beta/models"),
+                        headers={"x-goog-api-key": provider_keys["gemini"]},
+                    )
+                    if resp.status_code == 200:
+                        models_raw = resp.json().get("models") or []
+                        ids = {str(item.get("name", "")).removeprefix("models/") for item in models_raw if item.get("name")}
+                        discovered_ids["gemini"] = ids
+                        provider_reports["gemini"] = {"status": "VERIFIED", "http_status": 200, "count": len(ids)}
+                    else:
+                        provider_reports["gemini"] = {"status": "HTTP_ERROR", "http_status": resp.status_code}
+                except Exception as exc:
+                    provider_reports["gemini"] = {"status": "UNREACHABLE", "detail": str(exc)[:120]}
+            else:
+                provider_reports["gemini"] = {"status": "UNVERIFIED_ENV"}
+
+            if "groq" in provider_keys:
+                try:
+                    resp = await client.get(
+                        provider_endpoints.get("groq", "https://api.groq.com/openai/v1/models"),
+                        headers={"Authorization": f"Bearer {provider_keys['groq']}"},
+                    )
+                    if resp.status_code == 200:
+                        ids = {str(item.get("id", "")) for item in (resp.json().get("data") or []) if item.get("id")}
+                        discovered_ids["groq"] = ids
+                        provider_reports["groq"] = {"status": "VERIFIED", "http_status": 200, "count": len(ids)}
+                    else:
+                        provider_reports["groq"] = {"status": "HTTP_ERROR", "http_status": resp.status_code}
+                except Exception as exc:
+                    provider_reports["groq"] = {"status": "UNREACHABLE", "detail": str(exc)[:120]}
+            else:
+                provider_reports["groq"] = {"status": "UNVERIFIED_ENV"}
+
+            if "openrouter" in provider_keys:
+                try:
+                    resp = await client.get(
+                        provider_endpoints.get("openrouter", "https://openrouter.ai/api/v1/models"),
+                        headers={"Authorization": f"Bearer {provider_keys['openrouter']}"},
+                    )
+                    if resp.status_code == 200:
+                        ids = {str(item.get("id", "")) for item in (resp.json().get("data") or []) if item.get("id")}
+                        discovered_ids["openrouter"] = ids
+                        provider_reports["openrouter"] = {"status": "VERIFIED", "http_status": 200, "count": len(ids)}
+                    else:
+                        provider_reports["openrouter"] = {"status": "HTTP_ERROR", "http_status": resp.status_code}
+                except Exception as exc:
+                    provider_reports["openrouter"] = {"status": "UNREACHABLE", "detail": str(exc)[:120]}
+            else:
+                provider_reports["openrouter"] = {"status": "UNVERIFIED_ENV"}
+
+            ollama_base = (provider_endpoints.get("ollama_self_hosted") or os.getenv("OLLAMA_BASE_URL", "")).strip().rstrip("/")
+            if ollama_base:
+                try:
+                    resp = await client.get(f"{ollama_base}/api/tags")
+                    if resp.status_code == 200:
+                        ids = {str(item.get("name", "")) for item in (resp.json().get("models") or []) if item.get("name")}
+                        discovered_ids["ollama_self_hosted"] = ids
+                        provider_reports["ollama_self_hosted"] = {"status": "VERIFIED", "http_status": 200, "count": len(ids)}
+                    else:
+                        provider_reports["ollama_self_hosted"] = {"status": "UNREACHABLE", "http_status": resp.status_code}
+                        discovered_ids["ollama_self_hosted"] = set()
+                except Exception as exc:
+                    provider_reports["ollama_self_hosted"] = {"status": "UNREACHABLE", "detail": str(exc)[:120]}
+                    discovered_ids["ollama_self_hosted"] = set()
+            else:
+                provider_reports["ollama_self_hosted"] = {"status": "UNCONFIGURED", "detail": "Ollama endpoint není nakonfigurován"}
+                discovered_ids["ollama_self_hosted"] = set()
+    else:
+        for p in ("gemini", "groq", "openrouter", "ollama_self_hosted"):
+            provider_reports[p] = {"status": "UNVERIFIED_ENV"}
+
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.isoformat()
+    models_out: List[Dict[str, Any]] = []
+
+    if is_mock_session(db):
+        _guard_mock_in_prod("verify_model_registry_live")
+        current_models = fs_list_collection("model_registry") or list(DEFAULT_MODELS)
+        for m in current_models:
+            prov = str(m.get("provider", "gemini")).lower()
+            model_id = str(m.get("model_id", ""))
+            ids_set = discovered_ids.get(prov)
+            if prov == "ollama_self_hosted" and not (provider_endpoints.get("ollama_self_hosted") or os.getenv("OLLAMA_BASE_URL", "").strip()):
+                m["is_available"] = False
+                m["availability_reason"] = "Ollama endpoint není nakonfigurován"
+                m["is_default_eco"] = False
+                m["is_default_pro"] = False
+            elif ids_set is not None:
+                if model_id in ids_set:
+                    m["is_available"] = True
+                    m["availability_reason"] = None
+                else:
+                    m["is_available"] = False
+                    m["availability_reason"] = "not_found"
+                    m["is_default_eco"] = False
+                    m["is_default_pro"] = False
+            m["last_verified_at"] = now_iso
+            fs_set_doc("model_registry", model_id, m, merge=False)
+            models_out.append(m)
+    else:
+        res = await db.execute(select(ModelRegistryEntry).order_by(ModelRegistryEntry.priority.asc()))
+        db_models = res.scalars().all()
+        for row in db_models:
+            prov = str(row.provider or "gemini").lower()
+            ids_set = discovered_ids.get(prov)
+            if prov == "ollama_self_hosted" and not (provider_endpoints.get("ollama_self_hosted") or os.getenv("OLLAMA_BASE_URL", "").strip()):
+                row.is_available = False
+                row.availability_reason = "Ollama endpoint není nakonfigurován"
+                row.is_default_eco = False
+                row.is_default_pro = False
+            elif ids_set is not None:
+                if row.model_id in ids_set:
+                    row.is_available = True
+                    row.availability_reason = None
+                else:
+                    row.is_available = False
+                    row.availability_reason = "not_found"
+                    row.is_default_eco = False
+                    row.is_default_pro = False
+            row.last_verified_at = now_dt
+            models_out.append(
+                {
+                    "model_id": row.model_id,
+                    "provider": row.provider,
+                    "display_name": row.display_name,
+                    "is_available": bool(row.is_available),
+                    "availability_reason": row.availability_reason,
+                    "last_verified_at": now_iso,
+                }
+            )
+        await _commit_or_rollback(db)
+
+    return {
+        "verified_at": now_iso,
+        "providers": provider_reports,
+        "models": models_out,
+    }
+
+
 async def upsert_model_entry(model_data: Dict[str, Any], admin_user: User, db: AsyncSession) -> Dict[str, Any]:
     model_id = str(model_data["model_id"]).strip()
+    is_available_val = bool(model_data.get("is_available", True))
+    if not is_available_val and (model_data.get("is_default_eco") or model_data.get("is_default_pro")):
+        raise ValueError(f"Nedostupný model '{model_id}' nelze nastavit jako výchozí.")
+
     if is_mock_session(db):
         _guard_mock_in_prod("upsert_model_entry")
         existing = fs_get_doc("model_registry", model_id) or {}
-        merged = {**existing, **model_data, "model_id": model_id, "updated_at": _now_iso()}
+        merged = {
+            **existing,
+            **model_data,
+            "model_id": model_id,
+            "is_available": is_available_val,
+            "updated_at": _now_iso(),
+        }
         fs_set_doc("model_registry", model_id, merged, merge=False)
         await _record_admin_audit(db, admin_user.email, "CONFIG_UPSERT_MODEL", model_id, {"is_enabled": merged.get("is_enabled", True)})
         return merged
@@ -1375,6 +1831,8 @@ async def upsert_model_entry(model_data: Dict[str, Any], admin_user: User, db: A
             priority=int(model_data.get("priority", 100)),
             max_tokens=int(model_data.get("max_tokens", 4096)),
             is_enabled=bool(model_data.get("is_enabled", True)),
+            is_available=is_available_val,
+            availability_reason=model_data.get("availability_reason"),
             is_default_eco=bool(model_data.get("is_default_eco", False)),
             is_default_pro=bool(model_data.get("is_default_pro", False)),
         )
@@ -1390,9 +1848,11 @@ async def upsert_model_entry(model_data: Dict[str, Any], admin_user: User, db: A
         for attr in ("priority", "max_tokens"):
             if attr in model_data:
                 setattr(row, attr, int(model_data[attr]))
-        for attr in ("is_enabled", "is_default_eco", "is_default_pro"):
+        for attr in ("is_enabled", "is_available", "is_default_eco", "is_default_pro"):
             if attr in model_data:
                 setattr(row, attr, bool(model_data[attr]))
+        if "availability_reason" in model_data:
+            row.availability_reason = model_data.get("availability_reason")
     await set_pg_rls_context(db, str(admin_user.id), str(admin_user.role or "ADMIN_OPERATOR"))
     await _record_admin_audit(db, admin_user.email, "CONFIG_UPSERT_MODEL", model_id, {"is_enabled": row.is_enabled})
     await _commit_or_rollback(db)
@@ -1406,6 +1866,9 @@ async def upsert_model_entry(model_data: Dict[str, Any], admin_user: User, db: A
         "priority": row.priority,
         "max_tokens": row.max_tokens,
         "is_enabled": row.is_enabled,
+        "is_available": bool(getattr(row, "is_available", True)),
+        "availability_reason": getattr(row, "availability_reason", None),
+        "last_verified_at": row.last_verified_at.isoformat() if getattr(row, "last_verified_at", None) else None,
         "is_default_eco": row.is_default_eco,
         "is_default_pro": row.is_default_pro,
     }
@@ -1434,6 +1897,24 @@ async def list_prompt_policies_admin(db: AsyncSession) -> List[Dict[str, Any]]:
     ]
 
 
+def _validate_prompt_policy_payload(policy_key: str, category: str, title: str, config_json: Any) -> None:
+    allowed_categories = {"system_prompt", "persona", "defense_rule"}
+    if category not in allowed_categories:
+        raise ValueError(f"Nepovolená kategorie politiky '{category}'. Povolené: {sorted(allowed_categories)}.")
+    if not title or len(title.strip()) < 2:
+        raise ValueError("Název politiky (title) nesmí být prázdný.")
+    if config_json is not None and not isinstance(config_json, dict):
+        raise ValueError("Pole config_json musí být platný JSON objekt (slovník).")
+    cfg = config_json or {}
+    if policy_key == "gatekeeper_thresholds" and "block_entropy_threshold" in cfg:
+        thr = cfg["block_entropy_threshold"]
+        if not isinstance(thr, (int, float)) or not (0.0 <= float(thr) <= 5.0):
+            raise ValueError("gatekeeper_thresholds.block_entropy_threshold musí být číslo v intervalu 0.0 až 5.0.")
+    if policy_key == "legal_ocr_rules" and "flag_keywords" in cfg:
+        if not isinstance(cfg["flag_keywords"], list) or not all(isinstance(x, str) for x in cfg["flag_keywords"]):
+            raise ValueError("legal_ocr_rules.flag_keywords musí být pole textových řetězců.")
+
+
 async def upsert_prompt_policy(
     policy_key: str,
     patch: Dict[str, Any],
@@ -1441,6 +1922,8 @@ async def upsert_prompt_policy(
     db: AsyncSession,
 ) -> Dict[str, Any]:
     clean_key = policy_key.strip()
+    if not clean_key:
+        raise ValueError("policy_key nesmí být prázdný.")
     if is_mock_session(db):
         _guard_mock_in_prod("upsert_prompt_policy")
         existing = fs_get_doc("prompt_policies", clean_key) or {
@@ -1453,6 +1936,10 @@ async def upsert_prompt_policy(
             "is_active": True,
             "min_role": "STANDARD_USER",
         }
+        next_cat = str(patch.get("category") if patch.get("category") is not None else existing.get("category", "system_prompt"))
+        next_title = str(patch.get("title") if patch.get("title") is not None else existing.get("title", clean_key))
+        next_cfg = patch.get("config_json") if "config_json" in patch and patch["config_json"] is not None else existing.get("config_json", {})
+        _validate_prompt_policy_payload(clean_key, next_cat, next_title, next_cfg)
         for field in ("category", "title", "content_text", "config_json", "is_active", "min_role"):
             if field in patch and patch[field] is not None:
                 existing[field] = patch[field]
@@ -1464,13 +1951,18 @@ async def upsert_prompt_policy(
         return existing
 
     row = await db.get(PromptPolicyEntry, clean_key)
+    next_cat = str(patch.get("category") or (row.category if row else "system_prompt"))
+    next_title = str(patch.get("title") or (row.title if row else clean_key))
+    next_cfg = patch.get("config_json") if "config_json" in patch and patch["config_json"] is not None else (row.config_json if row else {})
+    _validate_prompt_policy_payload(clean_key, next_cat, next_title, next_cfg)
+
     if not row:
         row = PromptPolicyEntry(
             policy_key=clean_key,
-            category=str(patch.get("category") or "system_prompt"),
-            title=str(patch.get("title") or clean_key),
+            category=next_cat,
+            title=next_title,
             content_text=str(patch.get("content_text") or ""),
-            config_json=patch.get("config_json") or {},
+            config_json=next_cfg or {},
             version=1,
             is_active=bool(patch.get("is_active", True)),
             min_role=str(patch.get("min_role") or "STANDARD_USER"),
@@ -1683,7 +2175,12 @@ async def update_vault_sequence_control(
 
     elif clean_action == "RESET_STATUSES":
         key_pool.reset_all_statuses()
-        get_llm_cascade().breakers["gemini"].record_success()
+        cascade_inst = get_llm_cascade()
+        for breaker in cascade_inst.breakers.values():
+            breaker.record_success()
+        for mb in cascade_inst.model_breakers.values():
+            mb.record_success()
+        cascade_inst.skipped_models.clear()
         cascade_patch["key_rotation_mode"] = key_pool.key_mode
         cascade_patch["pinned_key_slot"] = key_pool.pinned_slot
 
@@ -1731,10 +2228,12 @@ async def update_vault_sequence_control(
 
     exec_config = await get_admin_execution_config(db)
     keys = await list_vault_keys_masked(db)
+    vault_snapshot = await build_vault_snapshot(db, user=admin_user)
     return {
         "status": "success",
         "action": clean_action,
         "admin_execution_config": exec_config,
         "pool_runtime": exec_config["pool_runtime"],
         "keys": keys,
+        "vault_snapshot": vault_snapshot,
     }

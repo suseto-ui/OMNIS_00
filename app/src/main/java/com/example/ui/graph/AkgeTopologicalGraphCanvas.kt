@@ -8,9 +8,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -37,6 +37,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.auth.UserRole
 import com.example.engine.AkgeTensorKernel
+import com.example.ui.common.EntropyStatus
+import com.example.ui.common.OmnisCzechFormatter
+import com.example.ui.common.PanelStateContainer
+import com.example.ui.common.PanelUiState
 import java.security.MessageDigest
 import kotlin.math.*
 
@@ -130,14 +134,16 @@ fun AkgeTopologicalGraphCanvas(
                 .padding(14.dp)
         ) {
             // Header with RBAC Toggle & ZK Commitment Tag
-            Row(
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f, fill = false)
                 ) {
                     Box(
                         modifier = Modifier
@@ -146,7 +152,11 @@ fun AkgeTopologicalGraphCanvas(
                             .background(if (kernelSnapshot.percolationStatus.isCascadeRiskActive) GraphRed else GraphCyan)
                     )
                     Column {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
                             Text(
                                 text = "AKGE-8D CSR KOGNITIVNÍ GRAF",
                                 fontWeight = FontWeight.ExtraBold,
@@ -165,6 +175,8 @@ fun AkgeTopologicalGraphCanvas(
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold,
                                     color = if (activeRbacRole == UserRole.ADMIN_OPERATOR) GraphViolet else GraphCyan,
+                                    softWrap = false,
+                                    maxLines = 1,
                                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                                 )
                             }
@@ -180,22 +192,30 @@ fun AkgeTopologicalGraphCanvas(
 
                 // RBAC Mode Switcher
                 Surface(
-                    shape = RoundedCornerShape(4.dp),
+                    shape = RoundedCornerShape(6.dp),
                     color = GraphBg,
                     border = BorderStroke(0.5.dp, GraphCyan.copy(alpha = 0.4f)),
-                    modifier = Modifier.clickable {
-                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                        activeRbacRole = if (activeRbacRole == UserRole.ADMIN_OPERATOR) UserRole.STANDARD_USER else UserRole.ADMIN_OPERATOR
-                    }
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clickable {
+                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            activeRbacRole = if (activeRbacRole == UserRole.ADMIN_OPERATOR) UserRole.STANDARD_USER else UserRole.ADMIN_OPERATOR
+                        }
                 ) {
-                    Text(
-                        text = if (activeRbacRole == UserRole.ADMIN_OPERATOR) "[RBAC: ADMIN]" else "[RBAC: USER]",
-                        fontSize = 9.sp,
-                        color = GraphCyan,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = if (activeRbacRole == UserRole.ADMIN_OPERATOR) "[RBAC: ADMIN]" else "[RBAC: USER]",
+                            fontSize = 9.sp,
+                            color = GraphCyan,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            softWrap = false,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 
@@ -206,9 +226,24 @@ fun AkgeTopologicalGraphCanvas(
             val domainWeights = kernelSnapshot.domainWeights
             val domainKeys = AkgeTensorKernel.DOMAIN_KEYS
 
+            val graphState: PanelUiState<List<String>> = if (domainKeys.isEmpty() || csr.dimension <= 0) {
+                PanelUiState.Empty(
+                    title = "CSR matice grafu je prázdná",
+                    detail = "Žádné doménové uzly k vykreslení."
+                )
+            } else {
+                PanelUiState.Data(domainKeys)
+            }
+
+            PanelStateContainer(
+                state = graphState,
+                minHeightDp = 180,
+                testTagPrefix = "akge_csr_graph"
+            ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 180.dp, max = 320.dp)
                     .height(270.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(GraphBg)
@@ -474,6 +509,7 @@ fun AkgeTopologicalGraphCanvas(
                     }
                 }
             }
+            }
 
             // Case A: Selected Bridge Inspector Card
             AnimatedVisibility(visible = selectedBridge != null) {
@@ -564,14 +600,14 @@ fun AkgeTopologicalGraphCanvas(
                                     )
                                     selectedBridge = null
                                 },
-                                modifier = Modifier.weight(1f).height(32.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                 shape = RoundedCornerShape(6.dp),
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = GraphViolet, contentColor = Color.White)
                             ) {
-                                Icon(Icons.Default.Balance, contentDescription = null, modifier = Modifier.size(12.dp))
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Text("Vyrovnat tenzi mostu", fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                Icon(Icons.Default.Balance, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Vyrovnat tenzi mostu", fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                             }
 
                             if (onNavigateToDialectics != null) {
@@ -580,15 +616,15 @@ fun AkgeTopologicalGraphCanvas(
                                         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                         onNavigateToDialectics("Kauzální harmonizace kognitivního mostu mezi ${bridge.sourceDomain} a ${bridge.targetDomain}")
                                     },
-                                    modifier = Modifier.weight(1f).height(32.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                     shape = RoundedCornerShape(6.dp),
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = GraphCyan),
                                     border = BorderStroke(0.5.dp, GraphCyan)
                                 ) {
-                                    Icon(Icons.Default.Psychology, contentDescription = null, modifier = Modifier.size(12.dp))
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text("Dialektická debata", fontSize = 9.sp)
+                                    Icon(Icons.Default.Psychology, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Dialektická debata", fontSize = 9.5.sp)
                                 }
                             }
                         }
@@ -670,24 +706,22 @@ fun AkgeTopologicalGraphCanvas(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            connections.forEach { conn ->
+                            items(connections) { conn ->
                                 Surface(
                                     shape = RoundedCornerShape(4.dp),
                                     color = GraphCardBg,
                                     border = BorderStroke(0.5.dp, GraphBorder)
                                 ) {
                                     Text(
-                                        text = "${conn.first} (${String.format("%.2f", conn.second)})",
+                                        text = "${conn.first} (${OmnisCzechFormatter.decimal(conn.second, 2)})",
                                         fontSize = 8.5.sp,
                                         color = GraphCyan,
                                         fontFamily = FontFamily.Monospace,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                                     )
                                 }
                             }
@@ -705,13 +739,13 @@ fun AkgeTopologicalGraphCanvas(
                                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                     AkgeTensorKernel.updateDomainWeight(code, (weight + 0.10f).coerceAtMost(1.0f))
                                 },
-                                modifier = Modifier.weight(1f).height(32.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                 shape = RoundedCornerShape(6.dp),
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = GraphGreen),
                                 border = BorderStroke(0.5.dp, GraphGreen.copy(alpha = 0.7f))
                             ) {
-                                Text("+0.10 Zesílit", fontSize = 9.5.sp)
+                                Text("+0,10 Zesílit", fontSize = 9.5.sp)
                             }
 
                             OutlinedButton(
@@ -719,13 +753,13 @@ fun AkgeTopologicalGraphCanvas(
                                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                     AkgeTensorKernel.updateDomainWeight(code, (weight - 0.10f).coerceAtLeast(0.05f))
                                 },
-                                modifier = Modifier.weight(1f).height(32.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                 shape = RoundedCornerShape(6.dp),
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = GraphAmber),
                                 border = BorderStroke(0.5.dp, GraphAmber.copy(alpha = 0.7f))
                             ) {
-                                Text("-0.10 Oslabit", fontSize = 9.5.sp)
+                                Text("-0,10 Oslabit", fontSize = 9.5.sp)
                             }
 
                             if (onNavigateToDialectics != null) {
@@ -734,12 +768,12 @@ fun AkgeTopologicalGraphCanvas(
                                         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                         onNavigateToDialectics("Dialektická analýza a harmonizace domény $code")
                                     },
-                                    modifier = Modifier.weight(1.3f).height(32.dp),
+                                    modifier = Modifier.weight(1.3f).heightIn(min = 48.dp),
                                     shape = RoundedCornerShape(6.dp),
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = GraphCyan, contentColor = Color.Black)
                                 ) {
-                                    Icon(Icons.AutoMirrored.Filled.CompareArrows, contentDescription = null, modifier = Modifier.size(12.dp))
+                                    Icon(Icons.AutoMirrored.Filled.CompareArrows, contentDescription = null, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(3.dp))
                                     Text("Dialektika", fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                                 }
@@ -786,14 +820,12 @@ fun AkgeTopologicalGraphCanvas(
 
                         Spacer(modifier = Modifier.height(6.dp))
 
-                        // 8D Tensor values in compact 2-column or wrapping flow
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
+                        // 8D Tensor values in LazyRow
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            domainKeys.forEach { key ->
+                            items(domainKeys) { key ->
                                 val w = domainWeights[key] ?: 0.5f
                                 Surface(
                                     shape = RoundedCornerShape(3.dp),
@@ -801,34 +833,68 @@ fun AkgeTopologicalGraphCanvas(
                                     border = BorderStroke(0.5.dp, if (w < 0.5f) GraphRed.copy(alpha = 0.5f) else GraphCyan.copy(alpha = 0.3f))
                                 ) {
                                     Text(
-                                        text = "$key:${String.format("%.2f", w)}",
-                                        fontSize = 8.sp,
+                                        text = "$key: ${OmnisCzechFormatter.decimal(w, 2)}",
+                                        fontSize = 8.5.sp,
                                         fontFamily = FontFamily.Monospace,
                                         color = if (w < 0.5f) GraphRed else Color.White,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                        softWrap = false,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                                     )
                                 }
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
 
-                        // Entropy S & Topological Invariants
+                        // Entropy S & Dynamic Topological Invariants
                         val topo = kernelSnapshot.topologicalMetrics
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
+                        val entropyStatus = EntropyStatus.fromEntropy(topo.shannonEntropy, topo.entropyLimit)
+                        val entropyColor = when (entropyStatus) {
+                            EntropyStatus.NOMINAL -> GraphGreen
+                            EntropyStatus.WARNING -> GraphAmber
+                            EntropyStatus.BLOCKED -> GraphRed
+                        }
+                        val entropyStatusLabel = when (entropyStatus) {
+                            EntropyStatus.NOMINAL -> "NOMINAL"
+                            EntropyStatus.WARNING -> "WARNING — blízkost bifurkace"
+                            EntropyStatus.BLOCKED -> "BLOCKED"
+                        }
+                        val sigma = kernelSnapshot.systemStressSigma
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "Entropie S = ${OmnisCzechFormatter.decimal(topo.shannonEntropy, 3)} / ${OmnisCzechFormatter.decimal(topo.entropyLimit, 2)} (rezerva ${OmnisCzechFormatter.decimal(topo.entropyMargin, 3)})",
+                                    fontSize = 9.sp,
+                                    color = entropyColor,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = entropyColor.copy(alpha = 0.15f),
+                                    border = BorderStroke(0.5.dp, entropyColor)
+                                ) {
+                                    Text(
+                                        text = entropyStatusLabel,
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = entropyColor,
+                                        fontFamily = FontFamily.Monospace,
+                                        softWrap = false,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
                             Text(
-                                text = "Entropie S: ${String.format("%.3f", topo.shannonEntropy)} (max 2.079)",
-                                fontSize = 8.5.sp,
-                                color = Color.Gray,
-                                fontFamily = FontFamily.Monospace
-                            )
-                            Text(
-                                text = "χ:${topo.eulerCharacteristic} | β1:${topo.betti1} | σ:${String.format("%.2f", kernelSnapshot.systemStressSigma)}",
-                                fontSize = 8.5.sp,
-                                color = GraphCyan,
+                                text = "β₀=${topo.betti0}, β₁=${topo.betti1}, β₂=${topo.betti2} → χ=${topo.eulerCharacteristic} | Pnutí σ = ${OmnisCzechFormatter.decimal(sigma, 2)} (< 0,85 = OK)",
+                                fontSize = 9.sp,
+                                color = if (sigma < 0.85f) GraphCyan else GraphRed,
                                 fontFamily = FontFamily.Monospace
                             )
                         }
@@ -836,22 +902,24 @@ fun AkgeTopologicalGraphCanvas(
                         Spacer(modifier = Modifier.height(8.dp))
 
                         // Admin Kernel Control Buttons
-                        Row(
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             OutlinedButton(
                                 onClick = {
                                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                     AkgeTensorKernel.injectCascadeStress(listOf("SEC", "SYS"))
                                 },
-                                modifier = Modifier.weight(1f).height(28.dp),
-                                shape = RoundedCornerShape(4.dp),
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 1.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(6.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = GraphRed),
                                 border = BorderStroke(0.5.dp, GraphRed.copy(alpha = 0.7f))
                             ) {
-                                Text("Test kaskády", fontSize = 8.5.sp)
+                                Text("Test kaskády", fontSize = 9.5.sp)
                             }
 
                             OutlinedButton(
@@ -859,13 +927,13 @@ fun AkgeTopologicalGraphCanvas(
                                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                     AkgeTensorKernel.updateDomainWeights(emptyMap())
                                 },
-                                modifier = Modifier.weight(1f).height(28.dp),
-                                shape = RoundedCornerShape(4.dp),
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 1.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(6.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = GraphCyan),
                                 border = BorderStroke(0.5.dp, GraphCyan.copy(alpha = 0.7f))
                             ) {
-                                Text("Difúze pole", fontSize = 8.5.sp)
+                                Text("Difúze pole", fontSize = 9.5.sp)
                             }
 
                             OutlinedButton(
@@ -873,13 +941,13 @@ fun AkgeTopologicalGraphCanvas(
                                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                     AkgeTensorKernel.resetToEquilibrium()
                                 },
-                                modifier = Modifier.weight(1f).height(28.dp),
-                                shape = RoundedCornerShape(4.dp),
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 1.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(6.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = GraphGreen),
                                 border = BorderStroke(0.5.dp, GraphGreen.copy(alpha = 0.7f))
                             ) {
-                                Text("Rovnováha", fontSize = 8.5.sp)
+                                Text("Rovnováha", fontSize = 9.5.sp)
                             }
 
                             Button(
@@ -887,12 +955,12 @@ fun AkgeTopologicalGraphCanvas(
                                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                     showProofOfNecessityModal = true
                                 },
-                                modifier = Modifier.weight(0.9f).height(28.dp),
-                                shape = RoundedCornerShape(4.dp),
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 1.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(6.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = GraphViolet, contentColor = Color.White)
                             ) {
-                                Text("PoN Log", fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+                                Text("PoN Log", fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }

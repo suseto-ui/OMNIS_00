@@ -195,9 +195,25 @@ class ProviderCircuitBreaker:
 
 def _mask_key_preview(raw_key: str) -> str:
     cleaned = (raw_key or "").strip()
-    if len(cleaned) > 10:
-        return f"{cleaned[:6]}...{cleaned[-4:]}"
+    if len(cleaned) >= 4:
+        return f"••••{cleaned[-4:]}"
     return "***" if cleaned else ""
+
+
+def _resolve_canonical_slot_name(slot_name: Optional[str]) -> str:
+    raw = str(slot_name or "").strip().upper().replace(" ", "_")
+    alias_map = {
+        "GEMINI_API_KEY": "GEMINI_PRIMARY",
+        "GEMINI_API_KEY1": "GEMINI_PRIMARY",
+        "GEMINI_API_KEY_1": "GEMINI_PRIMARY",
+        "GEMINI_API_KEY2": "GEMINI_BACKUP_2",
+        "GEMINI_API_KEY_2": "GEMINI_BACKUP_2",
+        "GEMINI_API_KEY3": "GEMINI_BACKUP_3",
+        "GEMINI_API_KEY_3": "GEMINI_BACKUP_3",
+        "GROQ_API_KEY": "GROQ_PRIMARY",
+        "OPENROUTER_API_KEY": "OPENROUTER_PRIMARY",
+    }
+    return alias_map.get(raw, raw or "UNSPECIFIED")
 
 
 def _resolve_provider_for_model(model_id: Optional[str]) -> Optional[str]:
@@ -597,6 +613,16 @@ class LLMCascadeRouter:
             + [s["cooldown_remaining_seconds"] for s in model_snapshots.values()],
             default=0.0,
         )
+        cascade_state = CircuitState.CLOSED
+        if any(b.state == CircuitState.OPEN for b in self.breakers.values()) or any(
+            mb.state == CircuitState.OPEN for mb in self.model_breakers.values()
+        ) or len(active_skips) > 0:
+            cascade_state = CircuitState.OPEN
+        elif any(b.state == CircuitState.HALF_OPEN for b in self.breakers.values()) or any(
+            mb.state == CircuitState.HALF_OPEN for mb in self.model_breakers.values()
+        ):
+            cascade_state = CircuitState.HALF_OPEN
+
         return {
             "mode": self.mode,
             "execution_model": self.execution_model,
@@ -605,7 +631,8 @@ class LLMCascadeRouter:
             "active_key_slot": self.active_key_slot,
             "allow_failover_on_manual": self.allow_failover_on_manual,
             "gemini_pool_size": len(self.gemini_entries) or (1 if self.gemini_key else 0),
-            "degraded_mode": len(tripped_providers) > 0 or len(tripped_models) > 0 or len(active_skips) > 0,
+            "cascade_state": cascade_state.value,
+            "degraded_mode": cascade_state != CircuitState.CLOSED,
             "tripped_providers": tripped_providers,
             "tripped_models": tripped_models,
             "skipped_models": active_skips,
@@ -921,6 +948,7 @@ class LLMCascadeRouter:
         )
 
         tiers_tried: List[str] = []
+        tier_attempts: List[Dict[str, Any]] = []
         skipped_open_breakers: List[str] = []
         provider_auth_failed: set[str] = set()
         had_rate_limit = False
@@ -931,8 +959,18 @@ class LLMCascadeRouter:
 
         tier_labels = {
             "groq": "Tier 1 (GroqCloud)",
-            "gemini": "Tier 3 (Google Gemini Free Tier)",
-            "openrouter": "Tier 4 (OpenRouter Free)",
+            "gemini": "Tier 2 (Google Gemini Free Tier)",
+            "openrouter": "Tier 3 (OpenRouter Free)",
+        }
+        tier_indices = {
+            "groq": 1,
+            "gemini": 2,
+            "openrouter": 3,
+        }
+        provider_ssot = {
+            "groq": "GROQ",
+            "gemini": "GEMINI",
+            "openrouter": "OPENROUTER",
         }
 
         for provider, model_id in execution_plan:
@@ -965,10 +1003,35 @@ class LLMCascadeRouter:
                     rem = provider_breaker.cooldown_remaining_seconds()
                     if rem > 0:
                         min_retry_after = rem if min_retry_after is None else min(min_retry_after, rem)
+                tier_attempts.append(
+                    {
+                        "tier_index": tier_indices[provider],
+                        "provider": provider_ssot[provider],
+                        "model_id": model_id,
+                        "slot_alias": "GROQ_PRIMARY" if provider == "groq" else ("OPENROUTER_PRIMARY" if provider == "openrouter" else (self.active_key_slot or "GEMINI_PRIMARY")),
+                        "http_status": provider_breaker.last_status_code,
+                        "latency_ms": 0,
+                        "error_code": "CIRCUIT_OPEN",
+                        "error_detail": f"Jistič poskytovatele {provider} je OPEN ({provider_breaker.last_error or 'cooldown'}).",
+                    }
+                )
                 continue
 
             # Izolovaný skip & circuit breaker pro konkrétní (provider, model_id)
             if self._is_model_skipped(provider, model_id):
+                skip_info = self.skipped_models.get(f"{provider}:{model_id}", {})
+                tier_attempts.append(
+                    {
+                        "tier_index": tier_indices[provider],
+                        "provider": provider_ssot[provider],
+                        "model_id": model_id,
+                        "slot_alias": "GROQ_PRIMARY" if provider == "groq" else ("OPENROUTER_PRIMARY" if provider == "openrouter" else (self.active_key_slot or "GEMINI_PRIMARY")),
+                        "http_status": skip_info.get("status_code"),
+                        "latency_ms": 0,
+                        "error_code": "MODEL_SKIPPED",
+                        "error_detail": str(skip_info.get("reason") or f"Model {model_id} byl přeskočen (404/vyřazen)."),
+                    }
+                )
                 continue
 
             model_breaker = self._get_model_breaker(provider, model_id)
@@ -979,6 +1042,18 @@ class LLMCascadeRouter:
                 rem = model_breaker.cooldown_remaining_seconds()
                 if rem > 0:
                     min_retry_after = rem if min_retry_after is None else min(min_retry_after, rem)
+                tier_attempts.append(
+                    {
+                        "tier_index": tier_indices[provider],
+                        "provider": provider_ssot[provider],
+                        "model_id": model_id,
+                        "slot_alias": "GROQ_PRIMARY" if provider == "groq" else ("OPENROUTER_PRIMARY" if provider == "openrouter" else (self.active_key_slot or "GEMINI_PRIMARY")),
+                        "http_status": model_breaker.last_status_code,
+                        "latency_ms": 0,
+                        "error_code": "MODEL_CIRCUIT_OPEN",
+                        "error_detail": f"Jistič modelu {model_id} je OPEN ({model_breaker.last_error or 'cooldown'}).",
+                    }
+                )
                 continue
 
             label = tier_labels[provider]
@@ -986,26 +1061,55 @@ class LLMCascadeRouter:
                 tiers_tried.append(label)
 
             if provider in ("groq", "openrouter"):
+                slot_alias = "GROQ_PRIMARY" if provider == "groq" else "OPENROUTER_PRIMARY"
+                attempt_start = self.clock()
                 res_text, meta = await self._invoke_slot_with_recovery(
                     provider=provider,
                     model_id=model_id,
                     messages=messages,
                     deadline_monotonic=effective_deadline,
                 )
+                latency_ms = max(0, int(round((self.clock() - attempt_start) * 1000.0)))
                 if res_text:
                     provider_breaker.record_success()
                     model_breaker.record_success()
+                    tier_attempts.append(
+                        {
+                            "tier_index": tier_indices[provider],
+                            "provider": provider_ssot[provider],
+                            "model_id": model_id,
+                            "slot_alias": slot_alias,
+                            "http_status": 200,
+                            "latency_ms": latency_ms,
+                            "error_code": None,
+                            "error_detail": None,
+                        }
+                    )
                     return {
                         "status": "success",
-                        "provider": "Tier 2: GroqCloud" if provider == "groq" else "Tier 4: OpenRouter Free",
+                        "provider": "Tier 1: GroqCloud" if provider == "groq" else "Tier 3: OpenRouter Free",
                         "model_used": model_id,
-                        "key_slot_used": "GROQ_PRIMARY" if provider == "groq" else "OPENROUTER_PRIMARY",
+                        "key_slot_used": slot_alias,
+                        "cascade_state": CircuitState.CLOSED.value,
+                        "tier_attempts": tier_attempts,
                         "content": res_text,
                     }
 
                 status_code = meta.get("status_code")
                 detail_str = str(meta.get("detail") or "Provider failure")
                 provider_errors.append(f"{provider}:{model_id}={status_code or 'err'}")
+                tier_attempts.append(
+                    {
+                        "tier_index": tier_indices[provider],
+                        "provider": provider_ssot[provider],
+                        "model_id": model_id,
+                        "slot_alias": slot_alias,
+                        "http_status": status_code,
+                        "latency_ms": latency_ms,
+                        "error_code": f"HTTP_{status_code}" if status_code else "PROVIDER_ERROR",
+                        "error_detail": _sanitize_error_snippet(detail_str),
+                    }
+                )
                 if meta.get("timeout") or status_code == 504:
                     had_timeout = True
 
@@ -1013,6 +1117,7 @@ class LLMCascadeRouter:
                     had_auth_error = True
                     provider_auth_failed.add(provider)
                     self._provider_auth_blocked_until[provider] = self.clock() + AUTH_SKIP_TTL_SECONDS
+                    provider_breaker.record_failure(detail_str, status_code=status_code)
                     self._record_admin_alert(
                         provider=provider,
                         model_id=model_id,
@@ -1035,6 +1140,11 @@ class LLMCascadeRouter:
                     status_code=status_code,
                     retry_after_seconds=retry_sec,
                 )
+                provider_breaker.record_failure(
+                    detail_str,
+                    status_code=status_code,
+                    retry_after_seconds=retry_sec,
+                )
             else:
                 # Gemini: projdeme kandidátní sloty klíčů pro vybraný model
                 last_meta: Dict[str, Any] = {}
@@ -1043,8 +1153,9 @@ class LLMCascadeRouter:
                     if (effective_deadline - self.clock()) <= 0.6:
                         had_timeout = True
                         break
-                    slot_name = cand["slot_name"]
+                    slot_name = _resolve_canonical_slot_name(cand["slot_name"])
                     raw_key = cand["raw_key"]
+                    attempt_start = self.clock()
                     res_text, meta = await self._invoke_slot_with_recovery(
                         provider="gemini",
                         model_id=model_id,
@@ -1052,18 +1163,33 @@ class LLMCascadeRouter:
                         deadline_monotonic=effective_deadline,
                         gemini_candidate=cand,
                     )
+                    latency_ms = max(0, int(round((self.clock() - attempt_start) * 1000.0)))
                     if res_text:
                         self.active_key_slot = slot_name
                         self.gemini_key = raw_key
                         self._sync_key_pool_slot(slot_name, success=True)
                         provider_breaker.record_success()
                         model_breaker.record_success()
+                        tier_attempts.append(
+                            {
+                                "tier_index": tier_indices["gemini"],
+                                "provider": "GEMINI",
+                                "model_id": model_id,
+                                "slot_alias": slot_name,
+                                "http_status": 200,
+                                "latency_ms": latency_ms,
+                                "error_code": None,
+                                "error_detail": None,
+                            }
+                        )
                         return {
                             "status": "success",
-                            "provider": "Tier 3: Google Gemini",
+                            "provider": "Tier 2: Google Gemini",
                             "model_used": model_id,
                             "key_slot_used": slot_name,
-                            "key_masked": cand.get("masked", _mask_key_preview(raw_key)),
+                            "key_masked": _mask_key_preview(raw_key),
+                            "cascade_state": CircuitState.CLOSED.value,
+                            "tier_attempts": tier_attempts,
                             "content": res_text,
                         }
 
@@ -1071,6 +1197,18 @@ class LLMCascadeRouter:
                     status_code = meta.get("status_code")
                     detail_str = str(meta.get("detail") or f"HTTP {status_code or 'empty'}")
                     self._sync_key_pool_slot(slot_name, success=False, error_detail=f"HTTP {status_code or 'empty'}: {detail_str}")
+                    tier_attempts.append(
+                        {
+                            "tier_index": tier_indices["gemini"],
+                            "provider": "GEMINI",
+                            "model_id": model_id,
+                            "slot_alias": slot_name,
+                            "http_status": status_code,
+                            "latency_ms": latency_ms,
+                            "error_code": f"HTTP_{status_code}" if status_code else "PROVIDER_ERROR",
+                            "error_detail": _sanitize_error_snippet(detail_str),
+                        }
+                    )
                     if meta.get("timeout") or status_code == 504:
                         had_timeout = True
 
@@ -1105,7 +1243,26 @@ class LLMCascadeRouter:
                         status_code=last_code,
                         retry_after_seconds=retry_sec,
                     )
+                    provider_breaker.record_failure(
+                        last_detail,
+                        status_code=last_code,
+                        retry_after_seconds=retry_sec,
+                    )
                     provider_errors.append(f"gemini:{model_id}={last_code or 'err'}")
+                else:
+                    provider_breaker.record_failure(last_detail, status_code=last_code)
+
+        # Atomicky zajistíme, že vyčerpání kaskády přepne jistič do OPEN (nikdy CLOSED s 0 selháními při degraded fallbacku)
+        if not any(b.state == CircuitState.OPEN for b in self.breakers.values()) and (tier_attempts or had_timeout):
+            last_attempt = tier_attempts[-1] if tier_attempts else {}
+            last_p = str(last_attempt.get("provider", "gemini")).lower()
+            target_b = self.breakers.get(last_p) or self.breakers["gemini"]
+            target_b.failure_count = max(target_b.failure_count, target_b.failure_threshold)
+            target_b.record_failure(
+                str(last_attempt.get("error_detail") or "LLM cascade exhausted"),
+                status_code=last_attempt.get("http_status"),
+                retry_after_seconds=min_retry_after,
+            )
 
         breaker_status = self.get_breaker_status()
         retry_after_final = round(min_retry_after, 1) if min_retry_after is not None else None
@@ -1124,11 +1281,14 @@ class LLMCascadeRouter:
             error_code = "UNAUTHENTICATED_PROVIDER"
             user_message = "Přístup k AI poskytovateli je dočasně nedostupný. Kontaktujte prosím správce."
         else:
-            error_code = "PROVIDER_UNAVAILABLE"
+            error_code = "PROVIDERS_UNAVAILABLE"
             user_message = "AI služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu."
 
+        cascade_state_val = breaker_status.get("cascade_state") or CircuitState.OPEN.value
         provider_summary = {
+            "cascade_state": cascade_state_val,
             "tiers_tried": tiers_tried,
+            "tier_attempts": tier_attempts,
             "open_circuit_breakers": skipped_open_breakers,
             "skipped_models": list(breaker_status.get("skipped_models", {}).keys()),
             "failures": provider_errors[-10:],
@@ -1137,19 +1297,21 @@ class LLMCascadeRouter:
         return {
             "status": "fallback",
             "degraded_mode": True,
-            "provider": "CircuitBreaker Standby",
+            "cascade_state": cascade_state_val,
+            "provider": f"CircuitBreaker {cascade_state_val}",
             "error_code": error_code,
             "user_message": user_message,
             "retry_after_seconds": retry_after_final,
             "provider_summary": provider_summary,
             "tiers_tried": tiers_tried,
+            "tier_attempts": tier_attempts,
             "open_circuit_breakers": skipped_open_breakers,
             "breaker_status": breaker_status,
             "content": "",
             "error": (
-                "All Server Vault cloud LLM cascade providers are unreachable or isolated "
-                f"(Tiers tried: {', '.join(tiers_tried) or 'NONE'}; "
-                f"Open breakers: {', '.join(skipped_open_breakers) or 'NONE'})."
+                "Všechny cloudové LLM tiery v Server Vaultu jsou dočasně nedostupné nebo izolované "
+                f"(Stav jističe: {cascade_state_val}; Vyzkoušeno tierů: {len(tier_attempts)}; "
+                f"Otevřené jističe: {', '.join(skipped_open_breakers) or 'NONE'})."
             ),
         }
 

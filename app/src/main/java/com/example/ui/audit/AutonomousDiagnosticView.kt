@@ -26,6 +26,7 @@ import com.example.engine.AkgeTensorKernel
 import com.example.engine.AutoRemediationRecord
 import com.example.engine.AutonomousRemediationEngine
 import com.example.engine.TopologicalInferenceEngine
+import com.example.ui.common.OmnisCzechFormatter
 import com.example.ui.theme.*
 
 @Composable
@@ -67,6 +68,7 @@ fun AutonomousDiagnosticView(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -85,7 +87,7 @@ fun AutonomousDiagnosticView(
                             fontFamily = FontFamily.Monospace
                         )
                         Text(
-                            text = if (isAutoEnabled) "Aktivní autonomní dohled nad 8D grafikou" else "Autonomní remediace pozastavena",
+                            text = if (isAutoEnabled) "Aktivní autonomní dohled nad 8D grafem" else "Autonomní remediace pozastavena",
                             color = if (isAutoEnabled) OmnisEmerald else OmnisAmber,
                             fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace
@@ -119,7 +121,7 @@ fun AutonomousDiagnosticView(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "STATUS TOPOLOCICKÉ INTEGRITY (AKGE-8D)",
+                    text = "STAV TOPOLOGICKÉ INTEGRITY (AKGE-8D)",
                     color = if (topoResult.metrics.isValid) OmnisCyan else OmnisRed,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -131,9 +133,9 @@ fun AutonomousDiagnosticView(
                     horizontalArrangement = Arrangement.SpaceAround
                 ) {
                     DiagnosticMetricChip("Euler χ", topoResult.metrics.eulerCharacteristic.toString(), topoResult.metrics.eulerCharacteristic in -4..6)
-                    DiagnosticMetricChip("Betti β1", topoResult.metrics.betti1.toString(), topoResult.metrics.betti1 in 0..7)
-                    DiagnosticMetricChip("Entropie S", String.format("%.2f", topoResult.metrics.shannonEntropy), topoResult.metrics.shannonEntropy < 2.08f)
-                    DiagnosticMetricChip("Pnutí σ", String.format("%.2f", kernelSnapshot.systemStressSigma), kernelSnapshot.systemStressSigma < 0.40f)
+                    DiagnosticMetricChip("Betti β₁", topoResult.metrics.betti1.toString(), topoResult.metrics.betti1 in 0..7)
+                    DiagnosticMetricChip("Entropie S", OmnisCzechFormatter.decimal(topoResult.metrics.shannonEntropy, 2), topoResult.metrics.shannonEntropy < 2.08f)
+                    DiagnosticMetricChip("Pnutí σ", OmnisCzechFormatter.decimal(kernelSnapshot.systemStressSigma, 2), kernelSnapshot.systemStressSigma < 0.85f)
                 }
 
                 if (topoResult.remediationSteps.isNotEmpty()) {
@@ -166,12 +168,12 @@ fun AutonomousDiagnosticView(
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .height(42.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("force_remediation_button")
             ) {
                 Icon(Icons.Default.Build, contentDescription = null, tint = OmnisBgDark, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Vynutit Opravu", color = OmnisBgDark, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("Vynutit opravu", color = OmnisBgDark, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
 
             OutlinedButton(
@@ -181,18 +183,18 @@ fun AutonomousDiagnosticView(
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .height(42.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("inject_stress_button")
             ) {
                 Icon(Icons.Default.Warning, contentDescription = null, tint = OmnisRed, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Simulovat Šok", color = OmnisRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("Simulovat šok", color = OmnisRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
 
             IconButton(
                 onClick = { AutonomousRemediationEngine.clearRemediationHistory() },
                 modifier = Modifier
-                    .size(42.dp)
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     .background(OmnisPanelDark, RoundedCornerShape(8.dp))
                     .border(1.dp, OmnisBorderDark, RoundedCornerShape(8.dp))
             ) {
@@ -226,7 +228,7 @@ fun AutonomousDiagnosticView(
                 if (remediationHistory.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            text = "Žádná remediace zatím nebola vyžádána. Systém je v nominálním ekvilibriu.",
+                            text = "Žádná remediace zatím nebyla vyžádána. Systém je v nominálním ekvilibriu.",
                             color = OmnisTextMuted,
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace

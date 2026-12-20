@@ -96,7 +96,7 @@ object OmnisStrings {
     // BOČNÍ MENU (DRAWER)
     // ==========================================
     fun drawerHeaderSubtitle(lang: AppLanguage = currentLang) =
-        if (lang == AppLanguage.EN) "O.M.N.I.S. APEX v4.5 Workspace" else "O.M.N.I.S. APEX v4.5 Pracovní plocha"
+        if (lang == AppLanguage.EN) "O.M.N.I.S. APEX v4.5.1 Workspace" else "O.M.N.I.S. APEX v4.5.1 Pracovní plocha"
     fun drawerSectionMain(lang: AppLanguage = currentLang) =
         if (lang == AppLanguage.EN) "Main Modules" else "Hlavní moduly"
     fun drawerSectionCognitive(lang: AppLanguage = currentLang) =

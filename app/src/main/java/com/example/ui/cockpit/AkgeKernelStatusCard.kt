@@ -21,8 +21,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.engine.AkgeTensorKernel
+import com.example.ui.common.OmnisCzechFormatter
 import kotlinx.coroutines.launch
 
 private val AkgeCyan = Color(0xFF00E5FF)
@@ -64,6 +66,7 @@ fun AkgeKernelStatusCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
                     .clickable {
                         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                         isExpanded = !isExpanded
@@ -71,7 +74,11 @@ fun AkgeKernelStatusCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Box(
                         modifier = Modifier
                             .size(10.dp)
@@ -86,10 +93,12 @@ fun AkgeKernelStatusCard(
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
                             color = Color.White,
-                            fontFamily = FontFamily.Monospace
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (kernelSnapshot.percolationStatus.isCascadeRiskActive) "KASKÁDOVÉ RIZIKO (pc >= 0.38)" else "INTEGRITA ZACHOVÁNA",
+                            text = if (kernelSnapshot.percolationStatus.isCascadeRiskActive) "KASKÁDOVÉ RIZIKO (p꜀ ≥ 0,38)" else "INTEGRITA ZACHOVÁNA",
                             fontSize = 9.sp,
                             color = if (kernelSnapshot.percolationStatus.isCascadeRiskActive) AkgeRed else AkgeCyan,
                             fontFamily = FontFamily.Monospace
@@ -109,6 +118,8 @@ fun AkgeKernelStatusCard(
                             fontSize = 9.5.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.SemiBold,
+                            softWrap = false,
+                            maxLines = 1,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                         )
                     }
@@ -133,19 +144,19 @@ fun AkgeKernelStatusCard(
                     isAlert = !kernelSnapshot.topologicalMetrics.isValid
                 )
                 MetricPill(
-                    label = "Betti β1",
+                    label = "Betti β₁",
                     value = "${kernelSnapshot.topologicalMetrics.betti1}",
                     isAlert = kernelSnapshot.topologicalMetrics.betti1 > 7
                 )
                 MetricPill(
                     label = "Entropie S",
-                    value = String.format("%.2f", kernelSnapshot.topologicalMetrics.shannonEntropy),
-                    isAlert = kernelSnapshot.topologicalMetrics.shannonEntropy >= 2.07f
+                    value = OmnisCzechFormatter.decimal(kernelSnapshot.topologicalMetrics.shannonEntropy, 2),
+                    isAlert = kernelSnapshot.topologicalMetrics.shannonEntropy >= 1.90f
                 )
                 MetricPill(
                     label = "Pnutí σ",
-                    value = String.format("%.2f", kernelSnapshot.systemStressSigma),
-                    isAlert = kernelSnapshot.systemStressSigma > 0.6f
+                    value = OmnisCzechFormatter.decimal(kernelSnapshot.systemStressSigma, 2),
+                    isAlert = kernelSnapshot.systemStressSigma >= 0.75f
                 )
             }
 
@@ -195,7 +206,7 @@ fun AkgeKernelStatusCard(
                                             color = if (entry.value < 0.5f) AkgeAmber else AkgeCyan
                                         )
                                         Text(
-                                            String.format("%.2f", entry.value),
+                                            OmnisCzechFormatter.decimal(entry.value, 2),
                                             fontSize = 9.sp,
                                             fontFamily = FontFamily.Monospace,
                                             color = Color.White
@@ -262,12 +273,15 @@ fun AkgeKernelStatusCard(
                                         fontSize = 8.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (stabilizerState.isAutonomousTriggerEnabled) AkgeGreen else Color.Gray,
+                                        softWrap = false,
+                                        maxLines = 1,
                                         modifier = Modifier
+                                            .minimumInteractiveComponentSize()
                                             .clickable {
                                                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                                 com.example.engine.AkgeAutonomousStabilizer.setAutonomousTriggerEnabled(!stabilizerState.isAutonomousTriggerEnabled)
                                             }
-                                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                                            .padding(horizontal = 6.dp, vertical = 4.dp)
                                     )
                                 }
                             }
@@ -277,7 +291,7 @@ fun AkgeKernelStatusCard(
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp, color = AkgeAmber)
                                     Text(
-                                        text = "Probíhá dialektická debata pro eliminaci napětí...",
+                                        text = "Probíhá dialektická debata pro eliminaci pnutí…",
                                         fontSize = 8.5.sp,
                                         color = AkgeAmber,
                                         fontFamily = FontFamily.Monospace
@@ -287,7 +301,7 @@ fun AkgeKernelStatusCard(
                                 stabilizerState.lastEvent?.let { ev ->
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "Poslední intervence: ZK #${ev.zkCommitmentHash} | Konsensus ${(ev.consensusIndex * 100).toInt()}% (σ: ${String.format("%.2f", ev.initialStressSigma)} -> ${String.format("%.2f", ev.resolvedStressSigma)})",
+                                        text = "Poslední intervence: ZK #${ev.zkCommitmentHash} | Konsensus ${(ev.consensusIndex * 100).toInt()} % (σ: ${OmnisCzechFormatter.decimal(ev.initialStressSigma, 2)} -> ${OmnisCzechFormatter.decimal(ev.resolvedStressSigma, 2)})",
                                         fontSize = 8.sp,
                                         color = AkgeCyan,
                                         fontFamily = FontFamily.Monospace
@@ -311,16 +325,16 @@ fun AkgeKernelStatusCard(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(38.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("akge_simulate_stress_button"),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = AkgeAmber),
                             border = BorderStroke(1.dp, AkgeAmber.copy(alpha = 0.6f)),
                             shape = RoundedCornerShape(6.dp),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                         ) {
                             Icon(Icons.Default.Warning, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Simulovat stres", fontSize = 10.sp)
+                            Text("Simulovat pnutí", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
 
                         Button(
@@ -335,15 +349,15 @@ fun AkgeKernelStatusCard(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(38.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("akge_stabilize_button"),
                             colors = ButtonDefaults.buttonColors(containerColor = AkgeGreen, contentColor = Color.Black),
                             shape = RoundedCornerShape(6.dp),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                         ) {
                             Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Stabilizovat", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text("Stabilizovat", fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
 
                         Button(
@@ -353,15 +367,15 @@ fun AkgeKernelStatusCard(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(38.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("akge_reset_equilibrium_button"),
                             colors = ButtonDefaults.buttonColors(containerColor = AkgeCyan, contentColor = Color.Black),
                             shape = RoundedCornerShape(6.dp),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Rovnováha", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text("Rovnováha", fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }

@@ -1,9 +1,12 @@
 package com.example.api
 
+import com.example.ui.common.BillingTier
+import com.example.ui.common.OmnisCzechFormatter
+
 /**
- * Ceník a kalkulátor nákladů pro modely Gemini (v USD za 1M tokenů).
- * Poskytuje přesné stanovení ceny za vstupní i výstupní tokeny pro nejvýhodnější Flash modely
- * a vypočítává úspory z tokenového šetřiče (Eco Mode).
+ * Ceník a kalkulátor nákladů pro modely Gemini a kompatibilní proxy modely (v USD za 1M tokenů).
+ * Rozlišuje odhadovanou hodnotu tokenů od skutečně účtované částky (Free Tier = 0,00 USD)
+ * a uvádí zdroj i datum referenčního kurzu USD/CZK.
  */
 data class ModelPricingSpec(
     val modelName: String,
@@ -19,14 +22,18 @@ data class ModelPricingSpec(
 
 object GeminiModelPricing {
 
-    // Převodní kurz CZK / USD pro lokální zobrazení v českých korunách
+    // Referenční převodní kurz CZK / USD pro lokální zobrazení
     const val CZK_PER_USD = 23.50
+    const val FX_SOURCE_LABEL = "ČNB referenční kurz"
+    const val FX_UPDATED_AT = "2026-04-01"
+    const val ECO_BASELINE_MODEL = "gemini-3.1-pro-preview"
 
     private val PRICING_MAP = mapOf(
         "gemini-3.5-flash" to ModelPricingSpec("gemini-3.5-flash", 0.15, 0.60),
         "gemini-2.5-flash" to ModelPricingSpec("gemini-2.5-flash", 0.15, 0.60),
         "gemini-flash-latest" to ModelPricingSpec("gemini-flash-latest", 0.10, 0.40),
         "gemini-3.1-pro-preview" to ModelPricingSpec("gemini-3.1-pro-preview", 1.25, 5.00),
+        "gemma4:e4b" to ModelPricingSpec("gemma4:e4b", 0.0, 0.0),
         "llama-3.3-70b-versatile" to ModelPricingSpec("llama-3.3-70b-versatile", 0.59, 0.79),
         "openrouter/free" to ModelPricingSpec("openrouter/free", 0.0, 0.0)
     )
@@ -37,42 +44,38 @@ object GeminiModelPricing {
         return PRICING_MAP[modelName] ?: PRICING_MAP.entries.firstOrNull { modelName.contains(it.key) }?.value ?: DEFAULT_PRICING
     }
 
-    /**
-     * Vypočítá celkovou cenu dotazu v USD na základě aktivního modelu a spotřebovaných tokenů.
-     */
     fun calculatePromptCostUsd(modelName: String, inputTokens: Long, outputTokens: Long): Double {
         val spec = getPricing(modelName)
         return spec.calculateCostUsd(inputTokens, outputTokens)
     }
 
-    /**
-     * Vypočítá odhadovanou finanční úsporu v USD při použití Eco Mode (1-Call Batched syntéza)
-     * oproti 8 samostatným nezávislým voláním pro jednotlivé domény.
-     */
+    fun calculateEcoBaselineUsd(inputTokens: Long, outputTokens: Long): Double {
+        val baselineSpec = getPricing(ECO_BASELINE_MODEL)
+        return baselineSpec.calculateCostUsd(inputTokens * 6L, outputTokens * 3L)
+    }
+
     fun calculateEcoModeSavingsUsd(modelName: String, inputTokens: Long, outputTokens: Long): Double {
-        val spec = getPricing(modelName)
-        // Bez Eco Mode: 8 paralelních syntetických dotazů s duplicitním kontextem (cca 8x násobek částky za vstupní kontext)
-        val nonEcoInputTokens = inputTokens * 6L
-        val nonEcoOutputTokens = outputTokens * 3L
-        val nonEcoCost = spec.calculateCostUsd(nonEcoInputTokens, nonEcoOutputTokens)
-        val ecoCost = spec.calculateCostUsd(inputTokens, outputTokens)
+        val nonEcoCost = calculateEcoBaselineUsd(inputTokens, outputTokens)
+        val ecoCost = getPricing(modelName).calculateCostUsd(inputTokens, outputTokens)
         return (nonEcoCost - ecoCost).coerceAtLeast(0.0)
     }
 
-    fun formatUsd(amountUsd: Double): String {
-        return if (amountUsd < 0.0001) {
-            String.format(java.util.Locale.US, "$%.6f", amountUsd)
+    fun resolveBillingTier(modelName: String): BillingTier {
+        return if (modelName == "openrouter/free" || modelName.contains("flash", ignoreCase = true) || modelName.startsWith("gemma4:")) {
+            BillingTier.FREE_TIER
         } else {
-            String.format(java.util.Locale.US, "$%.4f", amountUsd)
+            BillingTier.PAID_TIER
         }
+    }
+
+    fun formatUsd(amountUsd: Double): String {
+        val decimals = if (amountUsd > 0.0 && amountUsd < 0.0001) 6 else 4
+        return "${OmnisCzechFormatter.decimal(amountUsd, decimals)} USD"
     }
 
     fun formatCzk(amountUsd: Double): String {
         val czk = amountUsd * CZK_PER_USD
-        return if (czk < 0.01) {
-            String.format(java.util.Locale.US, "%.4f Kč", czk)
-        } else {
-            String.format(java.util.Locale.US, "%.2f Kč", czk)
-        }
+        val decimals = if (czk > 0.0 && czk < 0.01) 4 else 2
+        return "${OmnisCzechFormatter.decimal(czk, decimals)} Kč"
     }
 }

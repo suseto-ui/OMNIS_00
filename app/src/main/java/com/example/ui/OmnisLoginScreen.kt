@@ -735,9 +735,9 @@ private fun OmnisIntroPreviewScreen(
                         )
                         Text(
                             text = if (isEnglish) {
-                                "OMNIS by Suseto (v4.5.0-GA) runs strictly online with zero API keys inside this APK. Sign in to unlock 18 user modules (26 for admins): Cockpit, 8D Octagon, Causal Simulator, Dialectical Arena, Goals, OCR, and encrypted PostgreSQL 17 memory."
+                                "OMNIS by Suseto (v4.5.1-GA) runs strictly online with zero API keys inside this APK. Sign in to unlock 18 user modules (26 for admins): Cockpit, 8D Octagon, Causal Simulator, Dialectical Arena, Goals, OCR, and encrypted PostgreSQL 17 memory."
                             } else {
-                                "OMNIS by Suseto (v4.5.0-GA) pracuje výhradně online bez jakýchkoli API klíčů v aplikaci. Po přihlášení zpřístupní 18 uživatelských modulů (26 pro adminy): Kokpit, 8D Oktagon, Kauzální Simulátor, Dialektickou Arénu, Cíle & Mise, OCR a šifrovanou paměť PostgreSQL 17."
+                                "OMNIS by Suseto (v4.5.1-GA) pracuje výhradně online bez jakýchkoli API klíčů v aplikaci. Po přihlášení zpřístupní 18 uživatelských modulů (26 pro adminy): Kokpit, 8D Oktagon, Kauzální Simulátor, Dialektickou Arénu, Cíle & Mise, OCR a šifrovanou paměť PostgreSQL 17."
                             },
                             color = Color.White,
                             fontSize = 12.sp,

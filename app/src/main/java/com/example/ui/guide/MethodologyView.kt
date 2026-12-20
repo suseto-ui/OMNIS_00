@@ -159,9 +159,9 @@ private fun HeaderSection(userRole: UserRole) {
                 )
                 Text(
                     if (userRole == UserRole.ADMIN_OPERATOR)
-                        "APEX v4.5.0-GA • Příručka pro všech 26 modulů (18 uživatelských + 8 administrátorských), metodika SIGMA a diagnostika."
+                        "APEX v4.5.1-GA • Příručka pro všech 26 modulů (18 uživatelských + 8 administrátorských), metodika SIGMA a diagnostika."
                     else
-                        "APEX v4.5.0-GA • Uživatelská příručka pro 18 dostupných modulů, základy metodiky a popis funkcí.",
+                        "APEX v4.5.1-GA • Uživatelská příručka pro 18 dostupných modulů, základy metodiky a popis funkcí.",
                     color = OmnisTextMuted,
                     fontSize = 11.sp
                 )
@@ -177,9 +177,9 @@ private fun SigmaMethodologySection(userRole: UserRole) {
             title = if (userRole == UserRole.ADMIN_OPERATOR) "ADMINISTRÁTORSKÝ RÁMEC (26 TRAS)" else "O.M.N.I.S. OPERAČNÍ RÁMEC (18 TRAS)",
             icon = Icons.Default.Architecture,
             content = if (userRole == UserRole.ADMIN_OPERATOR)
-                "OMNIS by Suseto (v4.5.0-GA) je online-only Zero-Secret klient napojený na FastAPI a PostgreSQL 17 Server Vault. Role ADMIN_OPERATOR zpřístupňuje všech 26 modulů ve 4 sekcích menu, včetně klientského náhledu Switch to User."
+                "OMNIS by Suseto (v4.5.1-GA) je online-only Zero-Secret klient napojený na FastAPI a PostgreSQL 17 Server Vault (AES-256-GCM). Role ADMIN_OPERATOR zpřístupňuje všech 26 modulů ve 4 sekcích menu, včetně klientského náhledu Switch to User."
             else
-                "OMNIS by Suseto (v4.5.0-GA) je online-only Zero-Secret kognitivní nástroj pro analýzu, kauzální simulaci a plánování v 8 doménách. Role STANDARD_USER zpřístupňuje 18 modulů ve 3 sekcích menu se šifrovanou mezipamětí Room v19 SQLCipher."
+                "OMNIS by Suseto (v4.5.1-GA) je online-only Zero-Secret kognitivní nástroj pro analýzu, kauzální simulaci a plánování v 8 doménách. Role STANDARD_USER zpřístupňuje 18 modulů ve 3 sekcích menu se šifrovanou mezipamětí Room v19 SQLCipher (AES-256-CBC)."
         )
 
         SectionHeader("Klíčové Principy (SIGMA)")

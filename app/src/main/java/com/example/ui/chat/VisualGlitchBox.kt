@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.TopologicalVerificationResult
+import com.example.ui.common.OmnisCzechFormatter
 import com.example.ui.theme.*
 
 /**
@@ -221,14 +222,14 @@ fun VisualGlitchBox(
                     ) {
                         Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(
-                                text = "METRIKY: Euler χ = ${m.eulerCharacteristic} | Betti β1 = ${m.betti1} | Entropie S = ${String.format("%.3f", m.shannonEntropy)}",
+                                text = "METRIKY: Euler χ = ${m.eulerCharacteristic} | Betti β₁ = ${m.betti1} | Entropie S = ${OmnisCzechFormatter.decimal(m.shannonEntropy, 3)}",
                                 color = OmnisCyan,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "PERKOLACE: Zasaženo ${String.format("%.1f", p.failingRatio * 100)}% domén (Kritický práh pc = 38.0%)",
+                                text = "PERKOLACE: Zasaženo ${OmnisCzechFormatter.percent(p.failingRatio, 1)} domén (Kritický práh p꜀ = 38,0 %)",
                                 color = if (p.isCascadeRiskActive) Color.Red else OmnisEmerald,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 10.sp
@@ -249,7 +250,7 @@ fun VisualGlitchBox(
                         shape = RoundedCornerShape(6.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(36.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("executive_override_button")
                     ) {
                         Icon(

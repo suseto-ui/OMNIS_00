@@ -86,7 +86,9 @@ class ProductionAuditHardeningTest {
 
     @Test
     fun unifiedModelRegistry_matchesBackendDefaultsAndRespectsRole() {
-        val modelIds = DynamicRuntimeConfigManager.UNIFIED_FALLBACK_MODELS.map { it.modelId }
+        val selectableIds = DynamicRuntimeConfigManager.UNIFIED_FALLBACK_MODELS
+            .filter { it.isAvailable && it.isReachable }
+            .map { it.modelId }
         assertEquals(
             listOf(
                 "gemini-3.5-flash",
@@ -96,8 +98,11 @@ class ProductionAuditHardeningTest {
                 "llama-3.3-70b-versatile",
                 "openrouter/free"
             ),
-            modelIds
+            selectableIds
         )
+        val gemma4 = DynamicRuntimeConfigManager.UNIFIED_FALLBACK_MODELS.first { it.modelId == "gemma4:e4b" }
+        assertFalse(gemma4.isAvailable)
+        assertFalse(gemma4.isReachable)
 
         val stdToken = JwtTokenManager.createToken("std_user", UserRole.STANDARD_USER.name, 3600)
         AuthenticationManager.instance.saveExternalSession(

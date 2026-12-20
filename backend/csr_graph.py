@@ -392,25 +392,39 @@ class CsrKnowledgeGraph:
         self,
         domain_scores: Dict[str, float],
         vertices: int = 8,
-        faces: int = 4
+        faces: int = 0
     ) -> Dict[str, Any]:
-        """Vypočte Eulerovu charakteristiku χ = V - E + F, Bettiho čísla a entropii S."""
+        """Vypočte Bettova čísla β₀, β₁, β₂, Eulerovu charakteristiku χ = β₀ − β₁ + β₂ a entropii S."""
         edges = max(1, len(self.indices) // 2)
-        chi = vertices - edges + faces
-        beta_0 = 1
-        beta_1 = max(0, edges - vertices + beta_0 - faces)
+        beta_0 = 1 if vertices > 0 else 0
+        beta_2 = max(0, int(faces))
+        raw_chi = int(vertices) - int(edges) + beta_2
+        beta_1 = max(0, beta_0 + beta_2 - raw_chi)
+        chi = beta_0 - beta_1 + beta_2
         vals = [_sanitize_unit_float(domain_scores.get(d, 0.5), default=0.5, low=0.01, high=1.0) for d in DOMAINS_8D]
         total = sum(vals) or 1.0
         probs = [v / total for v in vals]
         entropy = self.calculate_entropy(probs)
+        entropy_margin = round(SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS - entropy, 6)
+        if entropy >= SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS:
+            entropy_status = "BLOCKED"
+        elif entropy >= 1.90:
+            entropy_status = "WARNING"
+        else:
+            entropy_status = "NOMINAL"
         return {
             "euler_characteristic_chi": chi,
+            "euler_chi": chi,
             "betti_0": beta_0,
             "betti_1": beta_1,
+            "betti_2": beta_2,
             "shannon_entropy": entropy,
+            "entropy_limit": SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS,
+            "entropy_margin": entropy_margin,
+            "entropy_status": entropy_status,
             "vertices": vertices,
             "edges": edges,
-            "faces": faces,
+            "faces": beta_2,
         }
 
     def evaluate_do_calculus(self, intervention_node: str, target_node: str) -> Dict[str, Any]:

@@ -6,8 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,6 +28,9 @@ import androidx.compose.ui.unit.sp
 import com.example.monitoring.AuditCheckItem
 import com.example.monitoring.ProductionAuditManager
 import com.example.monitoring.ProductionAuditReport
+import com.example.ui.common.OmnisCzechFormatter
+import com.example.ui.common.PanelStateContainer
+import com.example.ui.common.PanelUiState
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -60,17 +63,19 @@ fun ProductionAuditView(
             .fillMaxSize()
             .background(OmnisBgDark)
     ) {
-        // Tab přepínač
+        // Pinned sub-tab bar with unified OmnisCyan active accent
         ScrollableTabRow(
             selectedTabIndex = activeSubTab,
             containerColor = OmnisPanelDark,
             contentColor = OmnisCyan,
-            edgePadding = 8.dp,
+            edgePadding = 12.dp,
             divider = { HorizontalDivider(color = OmnisBorderDark) }
         ) {
             Tab(
                 selected = activeSubTab == 0,
                 onClick = { activeSubTab = 0 },
+                selectedContentColor = OmnisCyan,
+                unselectedContentColor = OmnisTextMuted,
                 text = {
                     Text(
                         "360° AUDIT",
@@ -80,11 +85,13 @@ fun ProductionAuditView(
                     )
                 },
                 icon = { Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                modifier = Modifier.testTag("tab_audit_checklist")
+                modifier = Modifier.heightIn(min = 48.dp).testTag("tab_audit_checklist")
             )
             Tab(
                 selected = activeSubTab == 1,
                 onClick = { activeSubTab = 1 },
+                selectedContentColor = OmnisCyan,
+                unselectedContentColor = OmnisTextMuted,
                 text = {
                     Text(
                         "BENCHMARK",
@@ -94,11 +101,13 @@ fun ProductionAuditView(
                     )
                 },
                 icon = { Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                modifier = Modifier.testTag("tab_stress_benchmark")
+                modifier = Modifier.heightIn(min = 48.dp).testTag("tab_stress_benchmark")
             )
             Tab(
                 selected = activeSubTab == 2,
                 onClick = { activeSubTab = 2 },
+                selectedContentColor = OmnisCyan,
+                unselectedContentColor = OmnisTextMuted,
                 text = {
                     Text(
                         "DIAGNOSTIKA",
@@ -108,11 +117,13 @@ fun ProductionAuditView(
                     )
                 },
                 icon = { Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                modifier = Modifier.testTag("tab_autonomous_diagnostic")
+                modifier = Modifier.heightIn(min = 48.dp).testTag("tab_autonomous_diagnostic")
             )
             Tab(
                 selected = activeSubTab == 3,
                 onClick = { activeSubTab = 3 },
+                selectedContentColor = OmnisCyan,
+                unselectedContentColor = OmnisTextMuted,
                 text = {
                     Text(
                         "SIMULÁTOR 8D",
@@ -122,11 +133,13 @@ fun ProductionAuditView(
                     )
                 },
                 icon = { Icon(Icons.Default.SettingsInputComponent, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                modifier = Modifier.testTag("tab_cascade_simulator")
+                modifier = Modifier.heightIn(min = 48.dp).testTag("tab_cascade_simulator")
             )
             Tab(
                 selected = activeSubTab == 4,
                 onClick = { activeSubTab = 4 },
+                selectedContentColor = OmnisCyan,
+                unselectedContentColor = OmnisTextMuted,
                 text = {
                     Text(
                         "PGVECTOR & MATICE",
@@ -136,7 +149,7 @@ fun ProductionAuditView(
                     )
                 },
                 icon = { Icon(Icons.Default.Storage, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                modifier = Modifier.testTag("tab_pgvector_impact_matrix")
+                modifier = Modifier.heightIn(min = 48.dp).testTag("tab_pgvector_impact_matrix")
             )
         }
 
@@ -149,7 +162,8 @@ fun ProductionAuditView(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(16.dp),
+                        .navigationBarsPadding(),
+                    contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 36.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     // Hero Banner
@@ -161,14 +175,16 @@ fun ProductionAuditView(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
-                                Row(
+                                @OptIn(ExperimentalLayoutApi::class)
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.weight(1f, fill = false)
                                     ) {
                                         Box(
                                             modifier = Modifier
@@ -209,11 +225,13 @@ fun ProductionAuditView(
                                             shape = RoundedCornerShape(8.dp)
                                         ) {
                                             Text(
-                                                text = "${report.overallReadinessScore}%",
+                                                text = "Připravenost: ${report.overallReadinessScore} %",
                                                 color = scoreColor,
                                                 fontWeight = FontWeight.Bold,
-                                                fontSize = 16.sp,
+                                                fontSize = 13.sp,
                                                 fontFamily = FontFamily.Monospace,
+                                                softWrap = false,
+                                                maxLines = 1,
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                             )
                                         }
@@ -250,7 +268,9 @@ fun ProductionAuditView(
                                         },
                                         enabled = !isRunningAudit,
                                         colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan, contentColor = Color.Black),
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
                                     ) {
                                         if (isRunningAudit) {
                                             CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.Black, strokeWidth = 2.dp)
@@ -267,7 +287,9 @@ fun ProductionAuditView(
                                         onClick = onPruneOldData,
                                         colors = ButtonDefaults.outlinedButtonColors(contentColor = OmnisEmerald),
                                         border = androidx.compose.foundation.BorderStroke(1.dp, OmnisEmerald.copy(alpha = 0.6f)),
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
                                     ) {
                                         Icon(Icons.Default.CleaningServices, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
@@ -392,10 +414,11 @@ fun ProductionAuditView(
                                 } else {
                                     "Izolace OK"
                                 }
+                                val currentP = OmnisCzechFormatter.decimal(kernelSnapshot.percolationStatus.failingRatio, 2)
                                 Text(
-                                    text = "CSR Topologie: ${csrGraph.nodeCount} doménových uzlů | ${csrGraph.weights.size} hran | p_c ≈ 0.38 ($percolationLabel)",
-                                    fontSize = 8.sp,
-                                    color = if (kernelSnapshot.percolationStatus.isCascadeRiskActive) Color(0xFFF59E0B) else Color.Gray,
+                                    text = "CSR Topologie: ${csrGraph.nodeCount} doménových uzlů | ${csrGraph.weights.size} hran | p = $currentP (práh p꜀ ≈ 0,38 • $percolationLabel)",
+                                    fontSize = 9.sp,
+                                    color = if (kernelSnapshot.percolationStatus.isCascadeRiskActive) Color(0xFFF59E0B) else OmnisTextMuted,
                                     fontFamily = FontFamily.Monospace
                                 )
                             }
@@ -418,28 +441,40 @@ fun ProductionAuditView(
                         )
                     }
 
-                    // Category Filter Chips
+                    // Category Filter Chips with counts
                     item {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
+                        val categories = remember(auditReport) {
+                            val allItems = auditReport?.items.orEmpty()
+                            listOf(
+                                "ALL" to "Vše (${allItems.size})",
+                                "EU_AI_ACT_NIS2" to "EU AI Act & NIS2 (${allItems.count { it.category == "EU_AI_ACT_NIS2" }})",
+                                "TECHNOLOGY" to "Technologie (${allItems.count { it.category == "TECHNOLOGY" }})",
+                                "FACTUAL" to "Fakta (${allItems.count { it.category == "FACTUAL" }})",
+                                "LEGAL" to "Právo & Play (${allItems.count { it.category == "LEGAL" }})",
+                                "FUNCTIONAL" to "Funkce (${allItems.count { it.category == "FUNCTIONAL" }})",
+                                "ARCHITECTURAL" to "Architektura (${allItems.count { it.category == "ARCHITECTURAL" }})"
+                            )
+                        }
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            listOf(
-                                "ALL" to "Vše",
-                                "EU_AI_ACT_NIS2" to "🇪🇺 EU AI Act & NIS2",
-                                "TECHNOLOGY" to "1. Technologie",
-                                "FACTUAL" to "2. Fakta",
-                                "LEGAL" to "3. Právo & Play",
-                                "FUNCTIONAL" to "4. Funkce",
-                                "ARCHITECTURAL" to "5. Architektura"
-                            ).forEach { (catKey, catLabel) ->
+                            items(categories) { (catKey, catLabel) ->
                                 val isSelected = selectedCategoryFilter == catKey
                                 FilterChip(
                                     selected = isSelected,
                                     onClick = { selectedCategoryFilter = catKey },
-                                    label = { Text(catLabel, fontFamily = FontFamily.Monospace, fontSize = 11.sp) },
+                                    label = {
+                                        Text(
+                                            text = catLabel,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 11.sp,
+                                            softWrap = false,
+                                            maxLines = 1
+                                        )
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp),
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = OmnisCyan.copy(alpha = 0.2f),
                                         selectedLabelColor = OmnisCyan
@@ -449,19 +484,41 @@ fun ProductionAuditView(
                         }
                     }
 
-                    // Checklist Items
-                    auditReport?.let { report ->
-                        val filteredItems = report.items.filter {
-                            selectedCategoryFilter == "ALL" || it.category == selectedCategoryFilter
-                        }
-
-                        items(filteredItems) { check ->
-                            AuditItemCard(check)
-                        }
-                    }
-
+                    // Checklist Items wrapped in 4-state PanelStateContainer
                     item {
-                        Spacer(modifier = Modifier.height(24.dp))
+                        val checklistState: PanelUiState<List<AuditCheckItem>> = when {
+                            isRunningAudit && auditReport == null -> PanelUiState.Loading("Spouštím 360° produkční audit…")
+                            auditReport == null -> PanelUiState.Empty(
+                                title = "Zatím žádný auditní report",
+                                detail = "Spusťte ‚PŘEZKOUMAT SYSTÉM‘ pro kompletní kontrolu."
+                            )
+                            else -> {
+                                val filteredItems = auditReport!!.items.filter {
+                                    selectedCategoryFilter == "ALL" || it.category == selectedCategoryFilter
+                                }
+                                if (filteredItems.isEmpty()) {
+                                    PanelUiState.Empty(
+                                        title = "Žádné kontrolní body v kategorii",
+                                        detail = "Vybraná kategorie neobsahuje žádné položky auditu.",
+                                        resetActionLabel = if (selectedCategoryFilter != "ALL") "Zobrazit vše" else null,
+                                        onResetAction = { selectedCategoryFilter = "ALL" }
+                                    )
+                                } else {
+                                    PanelUiState.Data(filteredItems)
+                                }
+                            }
+                        }
+                        PanelStateContainer(
+                            state = checklistState,
+                            minHeightDp = 180,
+                            testTagPrefix = "production_audit_checklist"
+                        ) { visibleItems ->
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                visibleItems.forEach { check ->
+                                    AuditItemCard(check)
+                                }
+                            }
+                        }
                     }
                 }
             }

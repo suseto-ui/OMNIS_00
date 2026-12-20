@@ -518,6 +518,16 @@ object GeminiDiagnosticService {
         return "${key.take(6)}...${key.takeLast(4)}"
     }
 
+    /**
+     * Bezpečné zkrácené maskování pro přehledy v UI (pouze poslední 4 znaky bez prefixu).
+     */
+    fun maskTailOnly(key: String): String {
+        val trimmed = key.trim()
+        if (trimmed.isEmpty()) return "[NENÍ NASTAVEN]"
+        val tail = if (trimmed.length >= 4) trimmed.takeLast(4) else trimmed
+        return "••••$tail"
+    }
+
     fun validateSingleKeyFormat(slot: Int, slotName: String, rawKey: String?): KeyFormatValidationResult {
         val key = rawKey?.trim().orEmpty()
         val isPresent = key.isNotEmpty()
@@ -528,8 +538,10 @@ object GeminiDiagnosticService {
                 key.equals("YOUR_GEMINI_API_KEY_3", ignoreCase = true) ||
                 key.equals("YOUR_KEY", ignoreCase = true) ||
                 key.equals("TODO", ignoreCase = true)
-        val hasValidPrefix = key.startsWith("AIzaSy")
-        val hasStandardLength = key.length == 39
+        val isLegacyGeminiPrefix = key.startsWith("AIzaSy")
+        val isModernGeminiPrefix = key.startsWith("AQ.")
+        val hasValidPrefix = isLegacyGeminiPrefix || isModernGeminiPrefix
+        val hasStandardLength = if (isModernGeminiPrefix) key.length >= 20 else key.length == 39
         val hasWhitespace = rawKey?.let { it.startsWith(" ") || it.endsWith(" ") } ?: false
 
         val checklist = listOf(
@@ -541,15 +553,18 @@ object GeminiDiagnosticService {
                 else "Hodnota pro $slotName připravena k šifrovanému uložení."
             ),
             KeyChecklistItem(
-                title = "Standardní prefix Gemini API ('AIzaSy')",
+                title = "Prefix Gemini API ('AIzaSy' nebo 'AQ.')",
                 isPassed = isPresent && !isPlaceholder && hasValidPrefix,
-                detail = if (hasValidPrefix) "Klíč začíná standardním identifikátorem 'AIzaSy'."
-                else "Klíč nemá standardní prefix 'AIzaSy'."
+                detail = when {
+                    isLegacyGeminiPrefix -> "Klíč začíná standardním identifikátorem 'AIzaSy'."
+                    isModernGeminiPrefix -> "Klíč používá podporovaný novější formát 'AQ.'."
+                    else -> "Klíč nemá standardní prefix 'AIzaSy' ani 'AQ.' (pro Groq/OpenRouter/Sync může být v pořádku)."
+                }
             ),
             KeyChecklistItem(
-                title = "Délka klíče (39 znaků)",
+                title = if (isModernGeminiPrefix) "Délka klíče (≥ 20 znaků)" else "Délka klíče (39 znaků)",
                 isPassed = isPresent && !isPlaceholder && hasStandardLength,
-                detail = "Délka: ${key.length} znaků ${if (hasStandardLength) "(Standardní)" else "(Očekáváno 39 znaků)"}"
+                detail = "Délka: ${key.length} znaků ${if (hasStandardLength) "(V pořádku)" else "(Mimo očekávanou délku)"}"
             ),
             KeyChecklistItem(
                 title = "Sanitizace mezer",
@@ -655,7 +670,10 @@ object GeminiDiagnosticService {
         if (apiKey.isNotBlank()) {
             cleaned = cleaned.replace(apiKey, "[REDACTED]")
         }
-        return cleaned.replace(Regex("AIza[0-9A-Za-z_-]{20,}"), "[REDACTED]")
+        return cleaned
+            .replace(Regex("AIza[0-9A-Za-z_-]{20,}"), "[REDACTED]")
+            .replace(Regex("AQ\\.[0-9A-Za-z_.\\-]{12,}"), "[REDACTED]")
+            .replace(Regex("sk-[0-9A-Za-z_-]{12,}"), "[REDACTED]")
     }
 
     private fun extractErrorMessage(jsonBody: String): String {

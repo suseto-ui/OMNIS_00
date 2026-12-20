@@ -20,9 +20,15 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.monitoring.BigDataBenchmarkManager
 import com.example.monitoring.QueryBenchmarkResult
+import com.example.ui.common.OmnisCzechFormatter
+import com.example.ui.common.PanelStateContainer
+import com.example.ui.common.PanelUiState
 import com.example.ui.theme.*
 
 /**
@@ -40,10 +46,28 @@ fun StressBenchmarkView(
     val stressState by BigDataBenchmarkManager.stressState.collectAsStateWithLifecycle()
 
     var showPurgeConfirmDialog by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     LaunchedEffect(Unit) {
         BigDataBenchmarkManager.refreshDatabaseStats(context)
-        BigDataBenchmarkManager.startMemoryMonitoring()
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> BigDataBenchmarkManager.startMemoryMonitoring()
+                Lifecycle.Event.ON_STOP -> BigDataBenchmarkManager.pauseMemoryMonitoring()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            BigDataBenchmarkManager.startMemoryMonitoring()
+        }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            BigDataBenchmarkManager.pauseMemoryMonitoring()
+        }
     }
 
     if (showPurgeConfirmDialog) {
@@ -89,7 +113,8 @@ fun StressBenchmarkView(
         modifier = modifier
             .fillMaxSize()
             .background(OmnisBgDark)
-            .padding(16.dp),
+            .navigationBarsPadding(),
+        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // 1. Živý graf alokace paměti
@@ -116,7 +141,8 @@ fun StressBenchmarkView(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Storage,
@@ -137,9 +163,11 @@ fun StressBenchmarkView(
                             onClick = {
                                 BigDataBenchmarkManager.refreshDatabaseStats(context)
                             },
-                            modifier = Modifier.size(32.dp).testTag("refresh_stats_btn")
+                            modifier = Modifier
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("refresh_stats_btn")
                         ) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Obnovit statistiky", tint = OmnisTextLight, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Refresh, contentDescription = "Obnovit statistiky", tint = OmnisTextLight, modifier = Modifier.size(18.dp))
                         }
                     }
 
@@ -151,12 +179,12 @@ fun StressBenchmarkView(
                     ) {
                         BenchmarkMetricChip(
                             label = "Záznamů celkem",
-                            value = "${stressState.totalDatabaseRecords}",
+                            value = OmnisCzechFormatter.integer(stressState.totalDatabaseRecords.toLong()),
                             color = Color.White
                         )
                         BenchmarkMetricChip(
                             label = "Syntetických dat",
-                            value = "${stressState.benchmarkRecordsInDb}",
+                            value = OmnisCzechFormatter.integer(stressState.benchmarkRecordsInDb.toLong()),
                             color = OmnisCyan
                         )
                         BenchmarkMetricChip(
@@ -253,12 +281,14 @@ fun StressBenchmarkView(
 
                             OutlinedButton(
                                 onClick = { BigDataBenchmarkManager.cancelGeneration() },
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFEF4444)),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.6f)),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                modifier = Modifier.height(28.dp).testTag("cancel_generation_button")
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("cancel_generation_button")
                             ) {
-                                Text("PŘERUŠIT", fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                                Text("PŘERUŠIT", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                             }
                         }
                     }
@@ -377,40 +407,18 @@ fun StressBenchmarkView(
 
         // 5. Výsledky testu latence dotazů
         item {
-            stressState.lastBenchmarkResult?.let { result ->
+            val benchmarkPanelState: PanelUiState<QueryBenchmarkResult> =
+                stressState.lastBenchmarkResult?.let { PanelUiState.Data(it) }
+                    ?: PanelUiState.Empty(
+                        title = "Žádný nedávný test latence",
+                        detail = "Klepněte na ‚TEST DOTAZŮ‘ pro exaktní změření latence čtení a propustnosti Room databáze."
+                    )
+            PanelStateContainer(
+                state = benchmarkPanelState,
+                minHeightDp = 180,
+                testTagPrefix = "query_benchmark_panel"
+            ) { result ->
                 QueryBenchmarkResultCard(result)
-            } ?: Card(
-                colors = CardDefaults.cardColors(containerColor = OmnisCardDark),
-                border = androidx.compose.foundation.BorderStroke(1.dp, OmnisBorderDark),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Speed,
-                        contentDescription = null,
-                        tint = OmnisTextLight,
-                        modifier = Modifier.size(32.dp)
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Žádný nedávný test latence",
-                        fontFamily = FontFamily.Monospace,
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Klepněte na 'TEST DOTAZŮ' pro exaktní změření latence čtení a propustnosti Room databáze.",
-                        fontFamily = FontFamily.Monospace,
-                        color = OmnisTextLight,
-                        fontSize = 10.sp,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
-                }
             }
         }
 

@@ -34,6 +34,7 @@ from backend.security.rate_limit_guard import (
 from backend.vault_config_service import (
     build_bootstrap_payload,
     build_client_gate_payload,
+    build_vault_snapshot,
     delete_vault_key,
     get_active_prompt_policy,
     get_admin_execution_config,
@@ -42,6 +43,7 @@ from backend.vault_config_service import (
     list_prompt_policies_admin,
     list_vault_keys_masked,
     resolve_execution_preferences,
+    sync_vault_key_telemetry,
     test_vault_key_connection,
     update_runtime_config_section,
     update_user_preferences,
@@ -50,6 +52,7 @@ from backend.vault_config_service import (
     upsert_model_entry,
     upsert_prompt_policy,
     upsert_vault_key,
+    verify_model_registry_live,
 )
 
 logger = logging.getLogger("omnis.remote_config")
@@ -187,6 +190,12 @@ class VaultKeyUpsertRequest(BaseModel):
     raw_value: str = Field(..., min_length=6, max_length=512)
     priority: int = Field(default=100, ge=1, le=9999)
     is_active: bool = Field(default=True)
+    endpoint_url: Optional[str] = Field(default=None, max_length=512)
+
+    @field_validator("endpoint_url", mode="before")
+    @classmethod
+    def _clean_endpoint(cls, v: Any) -> Any:
+        return _coerce_blank_str(v)
 
 
 class VaultKeyMetaPatch(BaseModel):
@@ -310,10 +319,37 @@ def _invoke_generate_raw_safe(**kwargs: Any):
     return fn(**kwargs)
 
 
+async def _sync_cascade_telemetry(db: Optional[AsyncSession], cascade_res: Optional[Dict[str, Any]]) -> None:
+    if db is None or not isinstance(cascade_res, dict):
+        return
+    attempts = cascade_res.get("tier_attempts")
+    if not isinstance(attempts, list):
+        return
+    for item in attempts:
+        if not isinstance(item, dict):
+            continue
+        slot_alias = str(item.get("slot_alias") or "").strip()
+        if not slot_alias:
+            continue
+        http_status = item.get("http_status")
+        err_code = item.get("error_code")
+        if err_code in ("CIRCUIT_OPEN", "MODEL_CIRCUIT_OPEN", "MODEL_SKIPPED"):
+            continue
+        ok = http_status == 200 and not err_code
+        await sync_vault_key_telemetry(
+            db,
+            slot_name=slot_alias,
+            success=ok,
+            http_status=http_status,
+            error_detail=item.get("error_detail"),
+        )
+
+
 def _raise_providers_unavailable(
     *,
     last_cascade_res: Optional[Dict[str, Any]] = None,
     err_detail: Optional[str] = None,
+    local_quota: Optional[Dict[str, Any]] = None,
 ) -> None:
     retry_after = int((last_cascade_res or {}).get("retry_after_seconds") or 0)
     user_msg = str(
@@ -324,6 +360,8 @@ def _raise_providers_unavailable(
             else "AI služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu."
         )
     )
+    cascade_state = str((last_cascade_res or {}).get("cascade_state") or "OPEN")
+    tier_attempts = (last_cascade_res or {}).get("tier_attempts") or []
     raise HTTPException(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         detail={
@@ -331,9 +369,12 @@ def _raise_providers_unavailable(
             "user_message": user_msg,
             "message": user_msg,
             "retry_after_seconds": retry_after,
+            "cascade_state": cascade_state,
+            "tier_attempts": tier_attempts,
             "provider_summary": (last_cascade_res or {}).get("provider_summary") or (
                 {"detail": err_detail[:180]} if err_detail else {}
             ),
+            "local_quota": local_quota,
             "degraded_mode": True,
         },
     )
@@ -405,13 +446,15 @@ async def proxy_vision_ocr(
         prompt_tokens=est_in,
         completion_tokens=estimate_tokens(text or ""),
     )
+    local_quota = rate_limiter.local_quota_snapshot(current_user)
     if not text:
-        _raise_providers_unavailable(err_detail=err)
+        _raise_providers_unavailable(err_detail=err, local_quota=local_quota)
     return {
         "status": "success",
         "text": text,
         "model_used": model_used or "gemini-vision-server",
         "mode": req.mode,
+        "local_quota": local_quota,
     }
 
 
@@ -472,13 +515,15 @@ async def proxy_document_extract(
         prompt_tokens=est_in,
         completion_tokens=estimate_tokens(text or ""),
     )
+    local_quota = rate_limiter.local_quota_snapshot(current_user)
     if not text:
-        _raise_providers_unavailable(err_detail=err)
+        _raise_providers_unavailable(err_detail=err, local_quota=local_quota)
     return {
         "status": "success",
         "text": text,
         "model_used": model_used or "gemini-document-server",
         "filename": doc_label,
+        "local_quota": local_quota,
     }
 
 
@@ -581,9 +626,11 @@ async def proxy_dialectic_debate(
         prompt_tokens=est_in,
         completion_tokens=estimate_tokens(raw_text or ""),
     )
+    await _sync_cascade_telemetry(db, last_cascade_res)
+    local_quota = rate_limiter.local_quota_snapshot(current_user)
 
     if not raw_text or not raw_text.strip():
-        _raise_providers_unavailable(last_cascade_res=last_cascade_res, err_detail=last_err)
+        _raise_providers_unavailable(last_cascade_res=last_cascade_res, err_detail=last_err, local_quota=local_quota)
 
     parsed, plain_synthesis = parse_llm_json_or_text(raw_text)
     if parsed and isinstance(parsed, dict):
@@ -704,14 +751,17 @@ async def proxy_compare_records(
         prompt_tokens=est_in,
         completion_tokens=estimate_tokens(text or ""),
     )
+    await _sync_cascade_telemetry(db, last_cascade_res)
+    local_quota = rate_limiter.local_quota_snapshot(current_user)
 
     if not text or not text.strip():
-        _raise_providers_unavailable(last_cascade_res=last_cascade_res, err_detail=last_err)
+        _raise_providers_unavailable(last_cascade_res=last_cascade_res, err_detail=last_err, local_quota=local_quota)
 
     return {
         "status": "success",
         "synthesis": text.strip(),
         "model_used": model_used or "server-vault",
+        "local_quota": local_quota,
     }
 
 
@@ -797,11 +847,18 @@ async def proxy_summarize_thread(
         prompt_tokens=est_in,
         completion_tokens=estimate_tokens(text or ""),
     )
+    await _sync_cascade_telemetry(db, last_cascade_res)
+    local_quota = rate_limiter.local_quota_snapshot(current_user)
 
     if not text or not text.strip():
-        _raise_providers_unavailable(last_cascade_res=last_cascade_res, err_detail=last_err)
+        _raise_providers_unavailable(last_cascade_res=last_cascade_res, err_detail=last_err, local_quota=local_quota)
 
-    return {"status": "success", "summary": text.strip(), "model_used": model_used or "server-vault"}
+    return {
+        "status": "success",
+        "summary": text.strip(),
+        "model_used": model_used or "server-vault",
+        "local_quota": local_quota,
+    }
 
 
 # ==========================================================
@@ -810,16 +867,18 @@ async def proxy_summarize_thread(
 
 @remote_config_router.get("/admin/vault/keys")
 async def admin_list_vault_keys(
-    _admin: User = Depends(get_current_admin),
+    admin: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
     keys = await list_vault_keys_masked(db)
     exec_cfg = await get_admin_execution_config(db)
+    vault_snapshot = await build_vault_snapshot(db, user=admin)
     return {
         "keys": keys,
-        "total": len(keys),
+        "total": vault_snapshot["total_key_count"],
         "pool_runtime": exec_cfg["pool_runtime"],
         "admin_execution_config": exec_cfg,
+        "vault_snapshot": vault_snapshot,
     }
 
 
@@ -869,6 +928,7 @@ async def admin_upsert_vault_key(
             is_active=req.is_active,
             admin_user=admin,
             db=db,
+            endpoint_url=req.endpoint_url,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -920,11 +980,25 @@ async def admin_test_vault_key(
 
 @remote_config_router.get("/admin/config/models")
 async def admin_get_models(
+    verify_live: bool = False,
     _admin: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
+    verification = await verify_model_registry_live(db) if verify_live else None
     models = await list_models_admin(db)
-    return {"models": models, "total": len(models)}
+    payload: Dict[str, Any] = {"models": models, "total": len(models)}
+    if verification is not None:
+        payload["verification"] = verification
+    return payload
+
+
+@remote_config_router.post("/admin/config/models/verify")
+async def admin_verify_models_live(
+    _admin: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    result = await verify_model_registry_live(db)
+    return {"status": "success", **result}
 
 
 @remote_config_router.put("/admin/config/models")
@@ -933,7 +1007,10 @@ async def admin_upsert_model(
     admin: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
-    saved = await upsert_model_entry(req.model_dump(), admin, db)
+    try:
+        saved = await upsert_model_entry(req.model_dump(), admin, db)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     return {"status": "success", "model": saved}
 
 
@@ -953,7 +1030,10 @@ async def admin_put_prompt(
     admin: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
-    saved = await upsert_prompt_policy(policy_key, req.model_dump(exclude_none=True), admin, db)
+    try:
+        saved = await upsert_prompt_policy(policy_key, req.model_dump(exclude_none=True), admin, db)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     return {"status": "success", "policy": saved}
 
 

@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.sync.PostgresPgVectorEngine
 import com.example.defense.SigmaOmegaRedTeamingEngine
 import com.example.engine.OmnisFivePhaseExecutor
+import com.example.ui.common.OmnisCzechFormatter
 import com.example.ui.theme.*
 
 @Composable
@@ -59,18 +60,21 @@ fun PgVectorImpactMatrixView(
         modifier = modifier
             .fillMaxSize()
             .background(OmnisBgDark)
-            .padding(16.dp)
+            .navigationBarsPadding()
+            .padding(start = 16.dp, top = 16.dp, end = 16.dp)
             .testTag("pgvector_impact_matrix_container")
     ) {
         // Header Row
-        Row(
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f, fill = false)
             ) {
                 Icon(
                     imageVector = Icons.Default.Storage,
@@ -106,6 +110,8 @@ fun PgVectorImpactMatrixView(
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
+                    softWrap = false,
+                    maxLines = 1,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                 )
             }
@@ -115,6 +121,7 @@ fun PgVectorImpactMatrixView(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. Hybrid Architecture Status Card
@@ -279,34 +286,34 @@ private fun ImpactBarRow(label: String, value: Float, color: Color) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
             text = label,
             color = OmnisTextMuted,
             fontSize = 10.sp,
             fontFamily = FontFamily.Monospace,
-            modifier = Modifier.width(200.dp)
+            modifier = Modifier.weight(1.1f)
         )
 
         LinearProgressIndicator(
             progress = { (value / 100f).coerceIn(0f, 1f) },
             modifier = Modifier
-                .weight(1f)
+                .weight(0.9f)
                 .height(6.dp)
                 .clip(RoundedCornerShape(3.dp)),
             color = color,
             trackColor = OmnisBgDark
         )
 
-        Spacer(modifier = Modifier.width(8.dp))
-
         Text(
-            text = "${value.toInt()}%",
+            text = "${OmnisCzechFormatter.decimal(value, 0)} %",
             color = color,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace
+            fontFamily = FontFamily.Monospace,
+            softWrap = false,
+            maxLines = 1
         )
     }
 }

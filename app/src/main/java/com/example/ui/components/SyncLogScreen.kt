@@ -3,11 +3,10 @@ package com.example.ui.components
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -27,6 +26,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.SyncLogEntry
 import com.example.data.SyncLogManager
+import com.example.ui.common.OmnisCzechFormatter
+import com.example.ui.common.PanelStateContainer
+import com.example.ui.common.PanelUiState
 import com.example.ui.localization.AppLanguage
 import com.example.ui.localization.AppLocaleManager
 import com.example.ui.theme.*
@@ -44,6 +46,7 @@ fun SyncLogScreen(
     val isEnglish = currentLang == AppLanguage.EN
     val logs by SyncLogManager.logs.collectAsStateWithLifecycle()
     var filterMode by remember { mutableStateOf("ALL") }
+    var showClearConfirm by remember { mutableStateOf(false) }
 
     val stats = remember(logs) {
         val total = logs.size
@@ -62,13 +65,66 @@ fun SyncLogScreen(
         }
     }
 
-    val dateFormat = remember { SimpleDateFormat("HH:mm:ss dd.MM.yyyy", Locale.getDefault()) }
+    val dateFormat = remember(isEnglish) {
+        SimpleDateFormat(
+            "HH:mm:ss dd.MM.yyyy",
+            if (isEnglish) Locale.US else Locale.forLanguageTag("cs-CZ")
+        )
+    }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            containerColor = OmnisPanelDark,
+            title = {
+                Text(
+                    text = if (isEnglish) "Clear sync logs?" else "Vymazat záznamy synchronizace?",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = if (isEnglish) {
+                        "Are you sure you want to delete all ${logs.size} synchronization diagnostic entries?"
+                    } else {
+                        "Opravdu chcete odstranit všechny záznamy historie synchronizace (${logs.size})?"
+                    },
+                    color = OmnisTextLight,
+                    fontSize = 12.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        SyncLogManager.clearLogs()
+                        showClearConfirm = false
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(if (isEnglish) "Clear All" else "Vymazat")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showClearConfirm = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(if (isEnglish) "Cancel" else "Zrušit", color = Color.White)
+                }
+            }
+        )
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(OmnisBgDark)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .navigationBarsPadding()
             .padding(16.dp)
             .testTag("sync_log_screen")
     ) {
@@ -91,14 +147,14 @@ fun SyncLogScreen(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = if (isEnglish) "Back" else "Zpět",
-                        tint = OmnisCyan
+                        tint = Color.White
                     )
                 }
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = if (isEnglish) "SYNC DIAGNOSTIC LOGS" else "DIAGNOSTIKA SYNCHRONIZACE",
                         color = Color.White,
-                        fontSize = 18.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.ExtraBold,
                         fontFamily = FontFamily.Monospace
                     )
@@ -112,7 +168,8 @@ fun SyncLogScreen(
             }
 
             IconButton(
-                onClick = { SyncLogManager.clearLogs() },
+                onClick = { showClearConfirm = true },
+                enabled = logs.isNotEmpty(),
                 modifier = Modifier
                     .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     .testTag("btn_clear_sync_logs")
@@ -120,7 +177,7 @@ fun SyncLogScreen(
                 Icon(
                     imageVector = Icons.Default.ClearAll,
                     contentDescription = if (isEnglish) "Clear logs" else "Vymazat záznamy",
-                    tint = OmnisRed
+                    tint = if (logs.isNotEmpty()) MaterialTheme.colorScheme.error else OmnisTextMuted
                 )
             }
         }
@@ -131,57 +188,88 @@ fun SyncLogScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            FilterChip(
-                selected = filterMode == "ALL",
-                onClick = { filterMode = "ALL" },
-                label = { Text(if (isEnglish) "All (${logs.size})" else "Všechny (${logs.size})") },
-                modifier = Modifier.testTag("chip_sync_all")
-            )
-            FilterChip(
-                selected = filterMode == "SUCCESS",
-                onClick = { filterMode = "SUCCESS" },
-                label = { Text(if (isEnglish) "Succeeded (${stats.succeededCount})" else "Úspěšné (${stats.succeededCount})") },
-                modifier = Modifier.testTag("chip_sync_success")
-            )
-            FilterChip(
-                selected = filterMode == "FAILURE",
-                onClick = { filterMode = "FAILURE" },
-                label = { Text(if (isEnglish) "Failed (${stats.totalRuns - stats.succeededCount})" else "Chyby (${stats.totalRuns - stats.succeededCount})") },
-                modifier = Modifier.testTag("chip_sync_failure")
-            )
+            item {
+                FilterChip(
+                    selected = filterMode == "ALL",
+                    onClick = { filterMode = "ALL" },
+                    label = {
+                        Text(
+                            if (isEnglish) "All (${logs.size})" else "Všechny (${logs.size})",
+                            softWrap = false,
+                            maxLines = 1
+                        )
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("chip_sync_all")
+                )
+            }
+            item {
+                FilterChip(
+                    selected = filterMode == "SUCCESS",
+                    onClick = { filterMode = "SUCCESS" },
+                    label = {
+                        Text(
+                            if (isEnglish) "Succeeded (${stats.succeededCount})" else "Úspěšné (${stats.succeededCount})",
+                            softWrap = false,
+                            maxLines = 1
+                        )
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("chip_sync_success")
+                )
+            }
+            item {
+                val failureCount = stats.totalRuns - stats.succeededCount
+                FilterChip(
+                    selected = filterMode == "FAILURE",
+                    onClick = { filterMode = "FAILURE" },
+                    label = {
+                        Text(
+                            if (isEnglish) "Failed ($failureCount)" else "Chyby ($failureCount)",
+                            softWrap = false,
+                            maxLines = 1
+                        )
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("chip_sync_failure")
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        if (filteredLogs.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .weight(1f),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (isEnglish) "No synchronization logs to display." else "Žádné záznamy synchronizace k zobrazení.",
-                    color = OmnisTextMuted,
-                    fontSize = 13.sp,
-                    fontFamily = FontFamily.Monospace
-                )
-            }
+        val panelState: PanelUiState<List<SyncLogEntry>> = if (filteredLogs.isEmpty()) {
+            PanelUiState.Empty(
+                title = if (isEnglish) "No synchronization logs" else "Žádné záznamy synchronizace",
+                detail = if (isEnglish) "Synchronization queue and history match zero entries for this filter." else "Pro zvolený filtr nejsou zaznamenány žádné operace synchronizace.",
+                resetActionLabel = if (filterMode != "ALL") (if (isEnglish) "Show all" else "Zobrazit vše") else null,
+                onResetAction = if (filterMode != "ALL") ({ filterMode = "ALL" }) else null
+            )
         } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(filteredLogs, key = { it.id }) { entry ->
-                    SyncLogItemCard(entry, dateFormat, isEnglish)
+            PanelUiState.Data(filteredLogs)
+        }
+
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            PanelStateContainer(
+                state = panelState,
+                minHeightDp = 180,
+                testTagPrefix = "sync_logs_panel"
+            ) { itemsList ->
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(itemsList, key = { it.id }) { entry ->
+                        SyncLogItemCard(entry, dateFormat, isEnglish)
+                    }
                 }
             }
         }
@@ -196,10 +284,11 @@ private data class SyncDiagnosticSummary(
     val avgDurationMs: Long
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SyncDiagnosticSummaryStrip(stats: SyncDiagnosticSummary, isEnglish: Boolean = false) {
-    val totalPayloadText = remember(stats.totalPayloadBytes) {
-        formatSyncPayloadBytes(stats.totalPayloadBytes)
+    val totalPayloadText = remember(stats.totalPayloadBytes, isEnglish) {
+        formatSyncPayloadBytes(stats.totalPayloadBytes, isEnglish)
     }
     Card(
         modifier = Modifier
@@ -209,21 +298,33 @@ private fun SyncDiagnosticSummaryStrip(stats: SyncDiagnosticSummary, isEnglish: 
         colors = CardDefaults.cardColors(containerColor = OmnisCardDark),
         border = BorderStroke(1.dp, OmnisBorderDark)
     ) {
-        Row(
+        FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            SummaryMetricCell(if (isEnglish) "RUNS" else "OPERACÍ", "${stats.totalRuns}", Color.White)
             SummaryMetricCell(
-                if (isEnglish) "SUCCESS" else "ÚSPĚŠNOST",
-                "${stats.successRatePercent}%",
-                if (stats.successRatePercent >= 80 || stats.totalRuns == 0) OmnisEmerald else OmnisAmber
+                label = if (isEnglish) "RUNS" else "OPERACÍ",
+                value = OmnisCzechFormatter.integer(stats.totalRuns.toLong()),
+                valueColor = Color.White
             )
-            SummaryMetricCell(if (isEnglish) "TRANSFERRED" else "PŘENESENO", totalPayloadText, OmnisCyan)
-            SummaryMetricCell(if (isEnglish) "AVG TIME" else "PRŮM. ČAS", "${stats.avgDurationMs} ms", OmnisViolet)
+            SummaryMetricCell(
+                label = if (isEnglish) "SUCCESS" else "ÚSPĚŠNOST",
+                value = "${stats.successRatePercent} %",
+                valueColor = if (stats.successRatePercent >= 80 || stats.totalRuns == 0) OmnisEmerald else OmnisAmber
+            )
+            SummaryMetricCell(
+                label = if (isEnglish) "TRANSFERRED" else "PŘENESENO",
+                value = totalPayloadText,
+                valueColor = OmnisCyan
+            )
+            SummaryMetricCell(
+                label = if (isEnglish) "AVG TIME" else "PRŮM. ČAS",
+                value = "${OmnisCzechFormatter.integer(stats.avgDurationMs)} ms",
+                valueColor = OmnisViolet
+            )
         }
     }
 }
@@ -249,17 +350,23 @@ private fun SummaryMetricCell(label: String, value: String, valueColor: Color) {
     }
 }
 
-private fun formatSyncPayloadBytes(bytes: Long): String {
-    return if (bytes < 1024L) "$bytes B"
-    else String.format(Locale.US, "%.2f KB", bytes / 1024.0)
+private fun formatSyncPayloadBytes(bytes: Long, isEnglish: Boolean): String {
+    return if (bytes < 1024L) {
+        "$bytes B"
+    } else if (isEnglish) {
+        String.format(Locale.US, "%.2f KB", bytes / 1024.0)
+    } else {
+        "${OmnisCzechFormatter.decimal(bytes / 1024.0, 2)} KB"
+    }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SyncLogItemCard(entry: SyncLogEntry, dateFormat: SimpleDateFormat, isEnglish: Boolean = false) {
-    val statusColor = if (entry.success) OmnisEmerald else OmnisRed
+    val statusColor = if (entry.success) OmnisEmerald else MaterialTheme.colorScheme.error
     val statusIcon = if (entry.success) Icons.Default.CheckCircle else Icons.Default.Error
     val formattedTime = remember(entry.timestamp) { dateFormat.format(Date(entry.timestamp)) }
-    val payloadText = remember(entry.payloadSizeBytes) { formatSyncPayloadBytes(entry.payloadSizeBytes) }
+    val payloadText = remember(entry.payloadSizeBytes, isEnglish) { formatSyncPayloadBytes(entry.payloadSizeBytes, isEnglish) }
 
     Card(
         modifier = Modifier
@@ -275,13 +382,12 @@ fun SyncLogItemCard(entry: SyncLogEntry, dateFormat: SimpleDateFormat, isEnglish
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
-                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -309,15 +415,15 @@ fun SyncLogItemCard(entry: SyncLogEntry, dateFormat: SimpleDateFormat, isEnglish
 
             Text(
                 text = entry.message,
-                color = if (entry.success) Color.White.copy(alpha = 0.9f) else OmnisRed,
+                color = if (entry.success) Color.White.copy(alpha = 0.9f) else MaterialTheme.colorScheme.error,
                 fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace
             )
 
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
                     text = if (isEnglish) "Items: ${entry.syncedCount}" else "Položky: ${entry.syncedCount}",
@@ -326,7 +432,7 @@ fun SyncLogItemCard(entry: SyncLogEntry, dateFormat: SimpleDateFormat, isEnglish
                     fontFamily = FontFamily.Monospace
                 )
                 Text(
-                    text = if (isEnglish) "Time: ${entry.durationMs} ms" else "Čas: ${entry.durationMs} ms",
+                    text = if (isEnglish) "Time: ${entry.durationMs} ms" else "Čas: ${OmnisCzechFormatter.integer(entry.durationMs)} ms",
                     color = OmnisViolet,
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace

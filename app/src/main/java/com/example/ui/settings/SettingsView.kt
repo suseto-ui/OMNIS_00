@@ -1497,7 +1497,7 @@ fun SettingsView(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "OMNIS by Suseto • O.M.N.I.S. APEX v4.5.0-GA",
+                    text = "OMNIS by Suseto • O.M.N.I.S. APEX v4.5.1-GA",
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp
@@ -1513,9 +1513,9 @@ fun SettingsView(
                 )
                 Text(
                     text = if (isEnglish) {
-                        "Storage: Room v19 SQLCipher + omnis_sync_outbox + ElectricSQL 1.8.1 ↔ PostgreSQL 17 (pgvector 64D, Apache AGE, Server Vault)"
+                        "Storage: Client Room v19 SQLCipher (AES-256-CBC) + omnis_sync_outbox ↔ PostgreSQL 17 Server Vault (AES-256-GCM)"
                     } else {
-                        "Úložiště: Room v19 SQLCipher + omnis_sync_outbox + ElectricSQL 1.8.1 ↔ PostgreSQL 17 (pgvector 64D, Apache AGE, Server Vault)"
+                        "Úložiště: Klient Room v19 SQLCipher (AES-256-CBC) + omnis_sync_outbox ↔ PostgreSQL 17 Server Vault (AES-256-GCM)"
                     },
                     color = OmnisTextMuted,
                     fontSize = 10.sp

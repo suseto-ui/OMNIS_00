@@ -156,7 +156,7 @@ fun AdminDrawerContent(
                         threadToDelete = null
                     },
                     modifier = Modifier.testTag("admin_drawer_confirm_delete_thread_button"),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.Red, contentColor = Color.White)
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)
                 ) {
                     Text(OmnisStrings.drawerDeleteAction(currentLang), fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                 }
@@ -182,6 +182,7 @@ fun AdminDrawerContent(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
             // Hlavička Admin se skutečnou identitou relace a tlačítkem zavření ×

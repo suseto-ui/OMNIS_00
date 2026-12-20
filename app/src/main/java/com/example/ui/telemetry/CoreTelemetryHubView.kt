@@ -2,9 +2,8 @@ package com.example.ui.telemetry
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,6 +32,7 @@ import com.example.TestSemanticChatView
 import com.example.api.OmnisGeminiClient
 import com.example.auth.UserRole
 import com.example.data.OmnisRecord
+import com.example.gateway.CircuitState
 import com.example.gateway.OmnisCircuitBreaker
 import com.example.mapOmnisRecordsToSemanticRecords
 import com.example.ui.CognitiveNodesView
@@ -44,6 +44,8 @@ import com.example.ui.apex.ApexTelemetryDashboardView
 import com.example.ui.audit.ProductionAuditView
 import com.example.ui.audit.TensorOversightView
 import com.example.ui.causal.CausalSimulatorView
+import com.example.ui.common.CircuitBreakerState
+import com.example.ui.common.OmnisCzechFormatter
 import com.example.ui.components.SyncLogScreen
 import com.example.ui.debate.MultiAgentDebateView
 import com.example.ui.dialectics.DialecticEngineView
@@ -73,6 +75,7 @@ fun CoreTelemetryHubView(
     val isEnglish = currentLang == AppLanguage.EN
 
     val isAdmin = userRole == UserRole.ADMIN_OPERATOR
+    val unifiedTabAccent = OmnisCyan
 
     Column(
         modifier = modifier
@@ -91,25 +94,21 @@ fun CoreTelemetryHubView(
             border = BorderStroke(1.dp, OmnisBorderDark),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
+            LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
-                    .horizontalScroll(rememberScrollState()),
+                    .padding(vertical = 8.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                sections.forEach { (index, label, icon) ->
+                items(sections.size) { idx ->
+                    val (index, label, icon) = sections[idx]
                     val isSelected = selectedSection == index
-                    val accent = when (index) {
-                        0 -> OmnisCyan
-                        1 -> OmnisViolet
-                        else -> OmnisEmerald
-                    }
                     HubFilterChip(
                         label = label,
                         icon = icon,
                         selected = isSelected,
-                        accentColor = accent,
+                        accentColor = unifiedTabAccent,
                         testTag = "core_hub_section_$index",
                         onClick = { selectedSection = index }
                     )
@@ -127,34 +126,40 @@ fun CoreTelemetryHubView(
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     )
 
-                    Row(
+                    LazyRow(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                            .horizontalScroll(rememberScrollState()),
+                            .padding(vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        HubSubToolChip(
-                            label = if (isEnglish) "System Logs" else "Systémové logy",
-                            selected = telemetrySubTool == 0,
-                            accent = OmnisCyan,
-                            testTag = "core_sub_telemetry_logs",
-                            onClick = { telemetrySubTool = 0 }
-                        )
-                        HubSubToolChip(
-                            label = if (isEnglish) "APEX Metrics" else "APEX Metriky",
-                            selected = telemetrySubTool == 1,
-                            accent = OmnisCyan,
-                            testTag = "core_sub_apex_metrics",
-                            onClick = { telemetrySubTool = 1 }
-                        )
-                        HubSubToolChip(
-                            label = if (isEnglish) "Sync Logs" else "Sync Logy",
-                            selected = telemetrySubTool == 2,
-                            accent = OmnisEmerald,
-                            testTag = "core_sub_sync_logs",
-                            onClick = { telemetrySubTool = 2 }
-                        )
+                        item {
+                            HubSubToolChip(
+                                label = if (isEnglish) "System Logs" else "Systémové logy",
+                                selected = telemetrySubTool == 0,
+                                accent = unifiedTabAccent,
+                                testTag = "core_sub_telemetry_logs",
+                                onClick = { telemetrySubTool = 0 }
+                            )
+                        }
+                        item {
+                            HubSubToolChip(
+                                label = if (isEnglish) "APEX Metrics" else "APEX Metriky",
+                                selected = telemetrySubTool == 1,
+                                accent = unifiedTabAccent,
+                                testTag = "core_sub_apex_metrics",
+                                onClick = { telemetrySubTool = 1 }
+                            )
+                        }
+                        item {
+                            HubSubToolChip(
+                                label = if (isEnglish) "Sync Logs" else "Sync Logy",
+                                selected = telemetrySubTool == 2,
+                                accent = unifiedTabAccent,
+                                testTag = "core_sub_sync_logs",
+                                onClick = { telemetrySubTool = 2 }
+                            )
+                        }
                     }
 
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -177,49 +182,59 @@ fun CoreTelemetryHubView(
 
             1 -> {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    Row(
+                    LazyRow(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                            .horizontalScroll(rememberScrollState()),
+                            .padding(vertical = 8.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        HubSubToolChip(
-                            label = if (isEnglish) "Dialectics" else "Dialektika",
-                            selected = redTeamSubTool == 0,
-                            accent = OmnisViolet,
-                            testTag = "core_sub_dialectics",
-                            onClick = { redTeamSubTool = 0 }
-                        )
-                        HubSubToolChip(
-                            label = if (isEnglish) "Multi-Agent Debate" else "Multi-Agent Debata",
-                            selected = redTeamSubTool == 1,
-                            accent = OmnisCyan,
-                            testTag = "core_sub_multi_agent",
-                            onClick = { redTeamSubTool = 1 }
-                        )
+                        item {
+                            HubSubToolChip(
+                                label = if (isEnglish) "Dialectics" else "Dialektika",
+                                selected = redTeamSubTool == 0,
+                                accent = unifiedTabAccent,
+                                testTag = "core_sub_dialectics",
+                                onClick = { redTeamSubTool = 0 }
+                            )
+                        }
+                        item {
+                            HubSubToolChip(
+                                label = if (isEnglish) "Multi-Agent Debate" else "Multi-Agent Debata",
+                                selected = redTeamSubTool == 1,
+                                accent = unifiedTabAccent,
+                                testTag = "core_sub_multi_agent",
+                                onClick = { redTeamSubTool = 1 }
+                            )
+                        }
                         if (isAdmin) {
-                            HubSubToolChip(
-                                label = if (isEnglish) "Production Audit" else "Produkční Audit",
-                                selected = redTeamSubTool == 2,
-                                accent = OmnisEmerald,
-                                testTag = "core_sub_prod_audit",
-                                onClick = { redTeamSubTool = 2 }
-                            )
-                            HubSubToolChip(
-                                label = "Dev Prompt Lab",
-                                selected = redTeamSubTool == 3,
-                                accent = OmnisAmber,
-                                testTag = "core_sub_dev_prompt_lab",
-                                onClick = { redTeamSubTool = 3 }
-                            )
-                            HubSubToolChip(
-                                label = if (isEnglish) "Semantic Test" else "Sémantický Test",
-                                selected = redTeamSubTool == 4,
-                                accent = OmnisCyan,
-                                testTag = "core_sub_semantic_test",
-                                onClick = { redTeamSubTool = 4 }
-                            )
+                            item {
+                                HubSubToolChip(
+                                    label = if (isEnglish) "Production Audit" else "Produkční Audit",
+                                    selected = redTeamSubTool == 2,
+                                    accent = unifiedTabAccent,
+                                    testTag = "core_sub_prod_audit",
+                                    onClick = { redTeamSubTool = 2 }
+                                )
+                            }
+                            item {
+                                HubSubToolChip(
+                                    label = "Dev Prompt Lab",
+                                    selected = redTeamSubTool == 3,
+                                    accent = unifiedTabAccent,
+                                    testTag = "core_sub_dev_prompt_lab",
+                                    onClick = { redTeamSubTool = 3 }
+                                )
+                            }
+                            item {
+                                HubSubToolChip(
+                                    label = if (isEnglish) "Semantic Test" else "Sémantický Test",
+                                    selected = redTeamSubTool == 4,
+                                    accent = unifiedTabAccent,
+                                    testTag = "core_sub_semantic_test",
+                                    onClick = { redTeamSubTool = 4 }
+                                )
+                            }
                         }
                     }
 
@@ -300,42 +315,50 @@ fun CoreTelemetryHubView(
 
             else -> {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    Row(
+                    LazyRow(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                            .horizontalScroll(rememberScrollState()),
+                            .padding(vertical = 8.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        HubSubToolChip(
-                            label = if (isEnglish) "8D Matrix" else "8D Matice",
-                            selected = matrixSubTool == 0,
-                            accent = OmnisViolet,
-                            testTag = "core_sub_8d_matrix",
-                            onClick = { matrixSubTool = 0 }
-                        )
-                        HubSubToolChip(
-                            label = if (isEnglish) "Causal Simulator" else "Kauzální Simulátor",
-                            selected = matrixSubTool == 1,
-                            accent = OmnisCyan,
-                            testTag = "core_sub_causal",
-                            onClick = { matrixSubTool = 1 }
-                        )
-                        HubSubToolChip(
-                            label = if (isEnglish) "Tensor Oversight" else "Tenzorový Dohled",
-                            selected = matrixSubTool == 2,
-                            accent = OmnisEmerald,
-                            testTag = "core_sub_tensor_oversight",
-                            onClick = { matrixSubTool = 2 }
-                        )
-                        if (isAdmin) {
+                        item {
                             HubSubToolChip(
-                                label = if (isEnglish) "Cognitive Nodes" else "Kognitivní Uzly",
-                                selected = matrixSubTool == 3,
-                                accent = OmnisAmber,
-                                testTag = "core_sub_cognitive_nodes",
-                                onClick = { matrixSubTool = 3 }
+                                label = if (isEnglish) "8D Matrix" else "8D Matice",
+                                selected = matrixSubTool == 0,
+                                accent = unifiedTabAccent,
+                                testTag = "core_sub_8d_matrix",
+                                onClick = { matrixSubTool = 0 }
                             )
+                        }
+                        item {
+                            HubSubToolChip(
+                                label = if (isEnglish) "Causal Simulator" else "Kauzální Simulátor",
+                                selected = matrixSubTool == 1,
+                                accent = unifiedTabAccent,
+                                testTag = "core_sub_causal",
+                                onClick = { matrixSubTool = 1 }
+                            )
+                        }
+                        item {
+                            HubSubToolChip(
+                                label = if (isEnglish) "Tensor Oversight" else "Tenzorový Dohled",
+                                selected = matrixSubTool == 2,
+                                accent = unifiedTabAccent,
+                                testTag = "core_sub_tensor_oversight",
+                                onClick = { matrixSubTool = 2 }
+                            )
+                        }
+                        if (isAdmin) {
+                            item {
+                                HubSubToolChip(
+                                    label = if (isEnglish) "Cognitive Nodes" else "Kognitivní Uzly",
+                                    selected = matrixSubTool == 3,
+                                    accent = unifiedTabAccent,
+                                    testTag = "core_sub_cognitive_nodes",
+                                    onClick = { matrixSubTool = 3 }
+                                )
+                            }
                         }
                     }
 
@@ -424,6 +447,7 @@ fun CoreTelemetryHubView(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LiveCascadeTelemetryCard(modifier: Modifier = Modifier) {
     val activeModel by OmnisGeminiClient.activeModel.collectAsStateWithLifecycle()
@@ -437,8 +461,63 @@ private fun LiveCascadeTelemetryCard(modifier: Modifier = Modifier) {
     val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
     val isEnglish = currentLang == AppLanguage.EN
 
-    val isDegraded = breaker.isDegraded || !lastError.isNullOrBlank()
-    val statusColor = if (isDegraded) OmnisAmber else OmnisEmerald
+    var showResetConfirm by remember { mutableStateOf(false) }
+
+    val canonicalState = when (breaker.state) {
+        CircuitState.CLOSED -> CircuitBreakerState.CLOSED
+        CircuitState.HALF_OPEN -> CircuitBreakerState.HALF_OPEN
+        CircuitState.OPEN -> CircuitBreakerState.OPEN
+    }
+    val isDegraded = canonicalState != CircuitBreakerState.CLOSED
+    val statusColor = if (isDegraded) MaterialTheme.colorScheme.error else OmnisEmerald
+
+    if (showResetConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirm = false },
+            containerColor = OmnisPanelDark,
+            title = {
+                Text(
+                    text = if (isEnglish) "Confirm Circuit Breaker Reset?" else "Potvrdit reset jističe?",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = if (isEnglish) {
+                        "Manual reset transitions the cascade breaker to CLOSED. Provider rate limits or invalid API keys will re-open it if unresolved."
+                    } else {
+                        "Ruční reset přepne jistič kaskády do stavu CLOSED. Pokud přetrvává kvóta nebo neplatný klíč poskytovatele, jistič se znovu otevře."
+                    },
+                    color = OmnisTextLight,
+                    fontSize = 12.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        OmnisCircuitBreaker.reset()
+                        showResetConfirm = false
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(if (isEnglish) "Reset Breaker" else "Resetovat jistič")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showResetConfirm = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(if (isEnglish) "Cancel" else "Zrušit", color = Color.White)
+                }
+            }
+        )
+    }
 
     Surface(
         modifier = modifier.testTag("live_cascade_telemetry_card"),
@@ -450,15 +529,15 @@ private fun LiveCascadeTelemetryCard(modifier: Modifier = Modifier) {
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth(if (isDegraded) 0.72f else 1f)
                 ) {
                     Box(
                         modifier = Modifier
@@ -493,56 +572,63 @@ private fun LiveCascadeTelemetryCard(modifier: Modifier = Modifier) {
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
+                            softWrap = false,
+                            maxLines = 1,
                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                         )
                     }
                 }
 
-                if (breaker.isDegraded) {
+                if (isDegraded) {
                     val canDirectReset = OmnisCircuitBreaker.canManualReset()
                     OutlinedButton(
                         enabled = canDirectReset,
-                        onClick = { OmnisCircuitBreaker.reset() },
+                        onClick = { showResetConfirm = true },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("core_hub_breaker_reset"),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        border = BorderStroke(1.dp, if (canDirectReset) OmnisEmerald else OmnisTextMuted)
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (canDirectReset) MaterialTheme.colorScheme.error else OmnisTextMuted
+                        )
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = if (isEnglish) "Reset breaker" else "Resetovat jistič",
-                            tint = if (canDirectReset) OmnisEmerald else OmnisTextMuted,
+                            tint = if (canDirectReset) MaterialTheme.colorScheme.error else OmnisTextMuted,
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = if (breaker.isRateLimitCooldownActive) {
-                                "Reset (${breaker.cooldownRemainingSeconds}s)"
+                                "Reset (${breaker.cooldownRemainingSeconds} s)"
                             } else {
                                 "Reset"
                             },
-                            color = if (canDirectReset) OmnisEmerald else OmnisTextMuted,
+                            color = if (canDirectReset) MaterialTheme.colorScheme.error else OmnisTextMuted,
                             fontSize = 10.5.sp,
-                            fontFamily = FontFamily.Monospace
+                            fontFamily = FontFamily.Monospace,
+                            softWrap = false,
+                            maxLines = 1
                         )
                     }
                 }
             }
 
             val quotaText = breaker.quota?.takeIf { it.hasRpmData }?.let {
-                if (isEnglish) " • Quota: ${it.remaining ?: "?"}/${it.limit ?: "?"}"
-                else " • Kvóta: ${it.remaining ?: "?"}/${it.limit ?: "?"}"
+                if (isEnglish) " • Local proxy quota: ${it.remaining ?: "?"}/${it.limit ?: "?"}"
+                else " • Lokální proxy kvóta: ${it.remaining ?: "?"}/${it.limit ?: "?"}"
             }.orEmpty()
             val cooldownText = if (breaker.cooldownRemainingSeconds > 0L) {
-                " • Cooldown: ${breaker.cooldownRemainingSeconds}s"
+                " • Cooldown: ${OmnisCzechFormatter.integer(breaker.cooldownRemainingSeconds)} s"
             } else ""
 
             Text(
                 text = if (isEnglish) {
-                    "Source: $activeKeyName • Breaker: ${breaker.state.name} (Failures: ${breaker.consecutiveFailures})$cooldownText$quotaText"
+                    "Source: $activeKeyName • Breaker: ${canonicalState.name} (Failures: ${breaker.consecutiveFailures})$cooldownText$quotaText"
                 } else {
-                    "Zdroj: $activeKeyName • Breaker: ${breaker.state.name} (Selhání: ${breaker.consecutiveFailures})$cooldownText$quotaText"
+                    "Zdroj: $activeKeyName • Jistič: ${canonicalState.name} (Selhání: ${breaker.consecutiveFailures})$cooldownText$quotaText"
                 },
                 color = OmnisCyan,
                 fontSize = 10.5.sp,
@@ -558,7 +644,7 @@ private fun LiveCascadeTelemetryCard(modifier: Modifier = Modifier) {
                 overflow = TextOverflow.Ellipsis
             )
 
-            if (!lastError.isNullOrBlank()) {
+            if (isDegraded && !lastError.isNullOrBlank()) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -566,12 +652,12 @@ private fun LiveCascadeTelemetryCard(modifier: Modifier = Modifier) {
                     Icon(
                         imageVector = Icons.Default.BugReport,
                         contentDescription = if (isEnglish) "Last cascade error" else "Poslední chyba kaskády",
-                        tint = OmnisAmber,
+                        tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
                         text = lastError.orEmpty(),
-                        color = OmnisAmber,
+                        color = MaterialTheme.colorScheme.error,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
                         maxLines = 2,

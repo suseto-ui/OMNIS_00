@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.CascadeRiskSimulatorEngine
 import com.example.engine.DomainTensionState
+import com.example.ui.common.OmnisCzechFormatter
 import com.example.ui.theme.*
 import kotlin.math.cos
 import kotlin.math.sin
@@ -66,18 +67,21 @@ fun CascadeRiskSimulatorView(
         modifier = modifier
             .fillMaxSize()
             .background(OmnisBgDark)
-            .padding(16.dp)
+            .navigationBarsPadding()
+            .padding(start = 16.dp, top = 16.dp, end = 16.dp)
             .testTag("cascade_simulator_container")
     ) {
         // Header Row
-        Row(
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f, fill = false)
             ) {
                 Icon(
                     imageVector = Icons.Default.Speed,
@@ -113,6 +117,8 @@ fun CascadeRiskSimulatorView(
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
+                    softWrap = false,
+                    maxLines = 1,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                 )
             }
@@ -122,6 +128,7 @@ fun CascadeRiskSimulatorView(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. Dynamic Octagon Tension Canvas Card
@@ -143,7 +150,7 @@ fun CascadeRiskSimulatorView(
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("run_8d_stabilization_button")
                 ) {
                     Icon(
@@ -166,7 +173,7 @@ fun CascadeRiskSimulatorView(
             // 3. 8 Domain Tension Sliders
             item {
                 Text(
-                    text = "INTERAKTIVNÍ NASTAVENÍ PNUTÍ DOMÉN (0.0 - 1.0):",
+                    text = "INTERAKTIVNÍ NASTAVENÍ PNUTÍ DOMÉN (0,0 – 1,0):",
                     color = OmnisCyan,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -259,10 +266,11 @@ private fun OctagonTensionCard(
             modifier = Modifier.padding(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Row(
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = "DIAGRAM 8D TENZOROVÉHO NAPĚTÍ",
@@ -272,7 +280,7 @@ private fun OctagonTensionCard(
                     fontFamily = FontFamily.Monospace
                 )
                 Text(
-                    text = "T_sys = ${String.format(java.util.Locale.US, "%.3f", tensionIndex)}",
+                    text = "T_sys = ${OmnisCzechFormatter.decimal(tensionIndex, 3)}",
                     color = badgeColor,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,

@@ -305,7 +305,14 @@ class TestUnifiedDatabaseIntegrity(unittest.TestCase):
         version_files = sorted(
             p.name for p in (self.ROOT / "alembic" / "versions").glob("*.py") if not p.name.startswith("__")
         )
-        self.assertEqual(version_files, ["0001_initial_schema.py", "0002_schema_variable_parity.py"])
+        self.assertEqual(
+            version_files,
+            [
+                "0001_initial_schema.py",
+                "0002_schema_variable_parity.py",
+                "0003_vault_telemetry_and_slot_aliases.py",
+            ],
+        )
 
         ingest_py = (self.ROOT / "scripts" / "ingest_open_data.py").read_text(encoding="utf-8")
         migrate_py = (self.ROOT / "scripts" / "migrate_and_verify_db.py").read_text(encoding="utf-8")

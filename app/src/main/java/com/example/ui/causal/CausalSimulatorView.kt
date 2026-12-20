@@ -8,9 +8,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -43,6 +43,9 @@ import com.example.causal.CausalNode
 import com.example.causal.CausalSimulationState
 import com.example.causal.NodeInterventionResult
 import com.example.data.OmnisRecord
+import com.example.ui.common.OmnisCzechFormatter
+import com.example.ui.common.PanelStateContainer
+import com.example.ui.common.PanelUiState
 import com.example.ui.theme.*
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -91,8 +94,9 @@ fun CausalSimulatorView(
         modifier = modifier
             .fillMaxSize()
             .background(OmnisBgDark)
+            .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(12.dp),
+            .padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Hlavička obrazovky
@@ -159,19 +163,35 @@ fun CausalSimulatorView(
                     modifier = Modifier.padding(vertical = 4.dp)
                 )
 
-                CausalGraphCanvas(
-                    nodes = CausalEngine.nodes,
-                    edges = CausalEngine.edges,
-                    simulationState = simulationState,
-                    selectedNodeId = selectedNodeId,
-                    onNodeClick = { node ->
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        selectedNodeId = node.id
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(230.dp)
-                )
+                val graphState: PanelUiState<List<CausalNode>> = if (CausalEngine.nodes.isEmpty()) {
+                    PanelUiState.Empty(
+                        title = "Kauzální DAG nemá definované uzly",
+                        detail = "Spusťte simulaci nebo vyberte přednastavený scénář."
+                    )
+                } else {
+                    PanelUiState.Data(CausalEngine.nodes)
+                }
+
+                PanelStateContainer(
+                    state = graphState,
+                    minHeightDp = 180,
+                    testTagPrefix = "causal_dag_canvas"
+                ) { nodes ->
+                    CausalGraphCanvas(
+                        nodes = nodes,
+                        edges = CausalEngine.edges,
+                        simulationState = simulationState,
+                        selectedNodeId = selectedNodeId,
+                        onNodeClick = { node ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            selectedNodeId = node.id
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 180.dp, max = 320.dp)
+                            .height(230.dp)
+                    )
+                }
             }
         }
 
@@ -250,14 +270,15 @@ private fun CausalSimulatorHeader(
         border = BorderStroke(1.dp, OmnisBorderDark),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f, fill = false)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(
                         imageVector = Icons.Default.AccountTree,
@@ -345,27 +366,28 @@ private fun PresetScenariosRow(
             fontFamily = FontFamily.Monospace,
             modifier = Modifier.padding(start = 2.dp)
         )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // Tlačítko Reset
-            OutlinedButton(
-                onClick = onReset,
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, OmnisBorderDark),
-                colors = ButtonDefaults.outlinedButtonColors(containerColor = OmnisPanelDark),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.height(32.dp)
-            ) {
-                Icon(Icons.Default.Refresh, contentDescription = null, tint = OmnisTextMuted, modifier = Modifier.size(13.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Reset", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+            item {
+                OutlinedButton(
+                    onClick = onReset,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, OmnisBorderDark),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = OmnisPanelDark),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, tint = OmnisTextMuted, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Reset", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                }
             }
 
-            CausalEngine.presets.forEach { preset ->
+            items(CausalEngine.presets) { preset ->
                 val isSelected = activePresetId == preset.title
                 Button(
                     onClick = { onSelectPreset(preset) },
@@ -378,14 +400,16 @@ private fun PresetScenariosRow(
                         1.dp,
                         if (isSelected) OmnisCyan else OmnisBorderDark
                     ),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(32.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text(
                         text = preset.title,
                         fontSize = 10.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = FontFamily.Monospace,
+                        softWrap = false,
+                        maxLines = 1
                     )
                 }
             }
@@ -638,8 +662,7 @@ private fun InterventionControlConsole(
                             checkedTrackColor = Color.Red,
                             uncheckedThumbColor = OmnisTextMuted,
                             uncheckedTrackColor = OmnisBorderDark
-                        ),
-                        modifier = Modifier.height(26.dp)
+                        )
                     )
                 }
             }
@@ -846,8 +869,8 @@ private fun ActionDispatchPanel(
                     ),
                     shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(1.dp, OmnisCyan),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    modifier = Modifier.weight(1f).height(38.dp)
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.Default.Inventory2, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
@@ -863,8 +886,8 @@ private fun ActionDispatchPanel(
                     ),
                     shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(1.dp, OmnisAmber),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    modifier = Modifier.weight(1f).height(38.dp)
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.Default.Flag, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
@@ -880,8 +903,8 @@ private fun ActionDispatchPanel(
                     ),
                     shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(1.dp, OmnisViolet),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    modifier = Modifier.weight(1f).height(38.dp)
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
@@ -941,14 +964,16 @@ private fun CsrGraphPercolationCard(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f, fill = false)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Share,
@@ -957,7 +982,7 @@ private fun CsrGraphPercolationCard(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "KAUZÁLNÍ CSR GRAF & PERKOLACE (p_c ≈ 0.38)",
+                        text = "KAUZÁLNÍ CSR GRAF & PERKOLACE (p꜀ ≈ 0,38)",
                         color = OmnisCyan,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -971,11 +996,13 @@ private fun CsrGraphPercolationCard(
                     border = BorderStroke(1.dp, if (csrGraph.isCriticalThresholdTripped) Color(0xFFFF5252) else OmnisEmerald)
                 ) {
                     Text(
-                        text = if (csrGraph.isCriticalThresholdTripped) "FÁZOVÝ ŠOK (p >= 0.38)" else "BEZPEČNÁ PERKOLACE",
+                        text = if (csrGraph.isCriticalThresholdTripped) "FÁZOVÝ ŠOK (p ≥ 0,38)" else "BEZPEČNÁ PERKOLACE",
                         color = if (csrGraph.isCriticalThresholdTripped) Color(0xFFFF5252) else OmnisEmerald,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
+                        softWrap = false,
+                        maxLines = 1,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
@@ -993,9 +1020,9 @@ private fun CsrGraphPercolationCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     Column(modifier = Modifier.padding(8.dp)) {
-                        Text("Perkolační Skóre (p)", color = OmnisTextMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                        Text("Perkolační skóre (p)", color = OmnisTextMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
                         Text(
-                            text = String.format("%.2f", csrGraph.percolationScore),
+                            text = OmnisCzechFormatter.decimal(csrGraph.percolationScore, 2),
                             color = if (csrGraph.isCriticalThresholdTripped) Color(0xFFFF5252) else OmnisEmerald,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
@@ -1011,9 +1038,9 @@ private fun CsrGraphPercolationCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     Column(modifier = Modifier.padding(8.dp)) {
-                        Text("Práh Perkolace (p_c)", color = OmnisTextMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                        Text("Práh perkolace (p꜀)", color = OmnisTextMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
                         Text(
-                            text = "0.38",
+                            text = "0,38",
                             color = OmnisAmber,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
@@ -1050,7 +1077,7 @@ private fun CsrGraphPercolationCard(
                 ) {
                     Column(modifier = Modifier.padding(8.dp)) {
                         Text(
-                            text = "⚠️ KRITICKÁ PERKOLACE V SÍTI – Překročen fázový práh p_c ≈ 0.38!",
+                            text = "KRITICKÁ PERKOLACE V SÍTI – Překročen fázový práh p꜀ ≈ 0,38!",
                             color = Color(0xFFFF5252),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,

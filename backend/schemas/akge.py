@@ -161,12 +161,12 @@ class GateEvaluationResult(BaseModel):
     """
     model_config = ConfigDict(frozen=True)
 
-    g1_entry_point: bool = Field(default=True, description="G1: Mapování vstupních uzlů do 8D ontologie")
-    g2_concept_coupling: bool = Field(default=True, description="G2: Sémantické provázání min. 2 konceptů")
-    g3_causal_path: bool = Field(default=True, description="G3: Existence spojité kauzální cesty v CsrKnowledgeGraph")
-    g4_quotable_evidence: bool = Field(default=True, description="G4: Regulatorní shoda EU AI Act & NIS2")
-    g5_retraction_integrity: bool = Field(default=True, description="G5: Ochrana proti falzifikovaným/zastaralým premisám")
-    g6_entailment_entropy: bool = Field(default=True, description="G6: Logická dedukce & Shannonova entropie")
+    g1_entry_point: bool = Field(default=True, description="G1 (ISO/IEC 42001 Sec. 8.2): Epistemická sanitizace vstupu a obrana proti prompt injection")
+    g2_concept_coupling: bool = Field(default=True, description="G2 (EU AI Act (EU) 2024/1689 čl. 5, 50): Zakázané praktiky, transparence a sémantická hustota")
+    g3_causal_path: bool = Field(default=True, description="G3 (NIS2 čl. 21 & národní kybernetický zákon): Prevence útočných vektorů a kauzalita SYS -> LAW")
+    g4_quotable_evidence: bool = Field(default=True, description="G4 (NIST SP 800-207 & GDPR čl. 5, 25, 32): Zero-Trust autorizace a redakce PII/tajemství")
+    g5_retraction_integrity: bool = Field(default=True, description="G5 (AKGE-8D Invariant): Konečnost (NaN/Inf) a systémové pnutí 0,0 ≤ σ < 0,85")
+    g6_entailment_entropy: bool = Field(default=True, description="G6 (L2 & Shannon S < 2,08): L2 integrita vektoru a bifurkační práh entropie")
 
     all_passed: bool = Field(default=True)
     failed_gate: Optional[str] = None
@@ -189,12 +189,12 @@ class GateEvaluationResult(BaseModel):
         object.__setattr__(self, "g6_entailment_entropy", g6_effective)
 
         gates = [
-            ("G1", self.g1_entry_point, "Mapování uzlů selhalo - vstup neodpovídá 8D ontologii"),
-            ("G2", self.g2_concept_coupling, "Nedostatečné provázání konceptů - chybí min. 2 sémantické relace"),
-            ("G3", self.g3_causal_path, "Chybí spojitá kauzální cesta v CsrKnowledgeGraph"),
-            ("G4", self.g4_quotable_evidence, "Regulatorní neshoda s EU AI Act nebo NIS2 směrnicí"),
-            ("G5", self.g5_retraction_integrity, "Detekovány falzifikované nebo zastaralé premisy"),
-            ("G6", g6_effective, "Vysoká nebo nekonečná entropie / logický rozpad dedukce"),
+            ("G1", self.g1_entry_point, "ISO/IEC 42001 Sec. 8.2: Epistemická sanitizace selhala"),
+            ("G2", self.g2_concept_coupling, "EU AI Act (EU) 2024/1689 čl. 5/50 nebo nedostatečná sémantická hustota"),
+            ("G3", self.g3_causal_path, "NIS2 čl. 21: Útočný vektor nebo přerušená kauzální cesta SYS -> LAW"),
+            ("G4", self.g4_quotable_evidence, "NIST SP 800-207 & GDPR čl. 5, 25, 32: Zero-Trust / integrita PII redakce selhala"),
+            ("G5", self.g5_retraction_integrity, "AKGE-8D G5 Invariant: Detekovány ne-konečné hodnoty nebo překročení σ < 0,85"),
+            ("G6", g6_effective, "L2 integrita nebo bifurkační práh Shannonovy entropie S < 2,08 překročen"),
         ]
 
         all_ok = True
@@ -217,10 +217,11 @@ class GateEvaluationResult(BaseModel):
                 "@context": "https://schema.org/omnis-compliance-v1.jsonld",
                 "@type": "AiCompliancePassport",
                 "frameworks": [
-                    "EU_AI_ACT_2024_1689_ANNEX_IV",
+                    "EU_AI_ACT_2024_1689_ART_5_50",
                     "NIS2_DIRECTIVE_2022_2555_ART_21",
-                    "ISO_IEC_42001:2023",
+                    "ISO_IEC_42001_SEC_8_2",
                     "NIST_SP_800_207",
+                    "GDPR_ART_5_25_32",
                 ],
                 "gate_status": {
                     "G1": self.g1_entry_point,

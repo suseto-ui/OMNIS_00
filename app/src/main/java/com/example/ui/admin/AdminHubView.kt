@@ -3,6 +3,7 @@ package com.example.ui.admin
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -78,99 +79,122 @@ fun AdminHubView(
         modifier = Modifier
             .fillMaxSize()
             .background(OmnisBgDark)
+            .imePadding()
     ) {
-        // Horizontal Navigation across all Admin Hub domains
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+        // Horizontal Navigation across all Admin Hub domains (LazyRow with edge content padding)
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            AdminNavChip(
-                title = if (isEnglish) "DB Health" else "DB Health",
-                icon = Icons.Default.Storage,
-                isSelected = selectedSection == "DB_HEALTH",
-                onClick = { selectedSection = "DB_HEALTH" },
-                modifier = Modifier.testTag("admin_hub_chip_db_health")
-            )
-            AdminNavChip(
-                title = "Server Vault",
-                icon = Icons.Default.VpnKey,
-                isSelected = selectedSection == "VAULT",
-                onClick = { selectedSection = "VAULT" },
-                modifier = Modifier.testTag("admin_hub_chip_vault")
-            )
-            AdminNavChip(
-                title = if (isEnglish) "Requests" else "Žádosti",
-                icon = Icons.Default.PersonAdd,
-                isSelected = selectedSection == "PENDING_USERS",
-                onClick = { selectedSection = "PENDING_USERS" },
-                modifier = Modifier.testTag("admin_hub_chip_pending_users")
-            )
-            AdminNavChip(
-                title = if (isEnglish) "Memory" else "Paměť",
-                icon = Icons.Default.Memory,
-                isSelected = selectedSection == "MEMORY",
-                onClick = { selectedSection = "MEMORY" },
-                modifier = Modifier.testTag("admin_hub_chip_memory")
-            )
-            AdminNavChip(
-                title = if (isEnglish) "Orchestration" else "Orchestrace",
-                icon = Icons.Default.SettingsSuggest,
-                isSelected = selectedSection == "ORCHESTRATION",
-                onClick = { selectedSection = "ORCHESTRATION" },
-                modifier = Modifier.testTag("admin_hub_chip_orchestration")
-            )
-            AdminNavChip(
-                title = "Monitor",
-                icon = Icons.Default.Analytics,
-                isSelected = selectedSection == "OBSERVABILITY",
-                onClick = { selectedSection = "OBSERVABILITY" },
-                modifier = Modifier.testTag("admin_hub_chip_observability")
-            )
-            AdminNavChip(
-                title = if (isEnglish) "Stability" else "Stabilita",
-                icon = Icons.Default.Security,
-                isSelected = selectedSection == "STABILITY",
-                onClick = { selectedSection = "STABILITY" },
-                modifier = Modifier.testTag("admin_hub_chip_stability")
-            )
-            AdminNavChip(
-                title = if (isEnglish) "Dispatcher" else "Dispečer",
-                icon = Icons.Default.Terminal,
-                isSelected = selectedSection == "DISPATCHER",
-                onClick = { selectedSection = "DISPATCHER" },
-                modifier = Modifier.testTag("admin_hub_chip_dispatcher")
-            )
-            AdminNavChip(
-                title = if (isEnglish) "NIS2 Governance" else "NIS2 & NÚKIB",
-                icon = Icons.Default.Policy,
-                isSelected = selectedSection == "NIS2_GOVERNANCE",
-                onClick = { selectedSection = "NIS2_GOVERNANCE" },
-                modifier = Modifier.testTag("admin_hub_chip_nis2_governance")
-            )
-            AdminNavChip(
-                title = "AI Act & Stego",
-                icon = Icons.Default.AutoAwesome,
-                isSelected = selectedSection == "AI_ACT_INSPECTOR",
-                onClick = { selectedSection = "AI_ACT_INSPECTOR" },
-                modifier = Modifier.testTag("admin_hub_chip_ai_act_inspector")
-            )
-            AdminNavChip(
-                title = if (isEnglish) "Integrity" else "Integrita",
-                icon = Icons.Default.Shield,
-                isSelected = selectedSection == "INTEGRITY",
-                onClick = { selectedSection = "INTEGRITY" },
-                modifier = Modifier.testTag("admin_hub_chip_integrity")
-            )
-            AdminNavChip(
-                title = if (isEnglish) "Data Purge" else "Správa Dat",
-                icon = Icons.Default.Delete,
-                isSelected = selectedSection == "PURGE",
-                onClick = { selectedSection = "PURGE" },
-                modifier = Modifier.testTag("admin_hub_chip_purge")
-            )
+            item {
+                AdminNavChip(
+                    title = "DB Health",
+                    icon = Icons.Default.Storage,
+                    isSelected = selectedSection == "DB_HEALTH",
+                    onClick = { selectedSection = "DB_HEALTH" },
+                    modifier = Modifier.testTag("admin_hub_chip_db_health")
+                )
+            }
+            item {
+                AdminNavChip(
+                    title = "Server Vault",
+                    icon = Icons.Default.VpnKey,
+                    isSelected = selectedSection == "VAULT",
+                    onClick = { selectedSection = "VAULT" },
+                    modifier = Modifier.testTag("admin_hub_chip_vault")
+                )
+            }
+            item {
+                AdminNavChip(
+                    title = if (isEnglish) "Requests" else "Žádosti",
+                    icon = Icons.Default.PersonAdd,
+                    isSelected = selectedSection == "PENDING_USERS",
+                    onClick = { selectedSection = "PENDING_USERS" },
+                    modifier = Modifier.testTag("admin_hub_chip_pending_users")
+                )
+            }
+            item {
+                AdminNavChip(
+                    title = if (isEnglish) "Memory" else "Paměť",
+                    icon = Icons.Default.Memory,
+                    isSelected = selectedSection == "MEMORY",
+                    onClick = { selectedSection = "MEMORY" },
+                    modifier = Modifier.testTag("admin_hub_chip_memory")
+                )
+            }
+            item {
+                AdminNavChip(
+                    title = if (isEnglish) "Orchestration" else "Orchestrace",
+                    icon = Icons.Default.SettingsSuggest,
+                    isSelected = selectedSection == "ORCHESTRATION",
+                    onClick = { selectedSection = "ORCHESTRATION" },
+                    modifier = Modifier.testTag("admin_hub_chip_orchestration")
+                )
+            }
+            item {
+                AdminNavChip(
+                    title = "Monitor",
+                    icon = Icons.Default.Analytics,
+                    isSelected = selectedSection == "OBSERVABILITY",
+                    onClick = { selectedSection = "OBSERVABILITY" },
+                    modifier = Modifier.testTag("admin_hub_chip_observability")
+                )
+            }
+            item {
+                AdminNavChip(
+                    title = if (isEnglish) "Stability" else "Stabilita",
+                    icon = Icons.Default.Security,
+                    isSelected = selectedSection == "STABILITY",
+                    onClick = { selectedSection = "STABILITY" },
+                    modifier = Modifier.testTag("admin_hub_chip_stability")
+                )
+            }
+            item {
+                AdminNavChip(
+                    title = if (isEnglish) "Dispatcher" else "Dispečer",
+                    icon = Icons.Default.Terminal,
+                    isSelected = selectedSection == "DISPATCHER",
+                    onClick = { selectedSection = "DISPATCHER" },
+                    modifier = Modifier.testTag("admin_hub_chip_dispatcher")
+                )
+            }
+            item {
+                AdminNavChip(
+                    title = if (isEnglish) "NIS2 Governance" else "NIS2 & NÚKIB",
+                    icon = Icons.Default.Policy,
+                    isSelected = selectedSection == "NIS2_GOVERNANCE",
+                    onClick = { selectedSection = "NIS2_GOVERNANCE" },
+                    modifier = Modifier.testTag("admin_hub_chip_nis2_governance")
+                )
+            }
+            item {
+                AdminNavChip(
+                    title = "AI Act & Stego",
+                    icon = Icons.Default.AutoAwesome,
+                    isSelected = selectedSection == "AI_ACT_INSPECTOR",
+                    onClick = { selectedSection = "AI_ACT_INSPECTOR" },
+                    modifier = Modifier.testTag("admin_hub_chip_ai_act_inspector")
+                )
+            }
+            item {
+                AdminNavChip(
+                    title = if (isEnglish) "Integrity" else "Integrita",
+                    icon = Icons.Default.Shield,
+                    isSelected = selectedSection == "INTEGRITY",
+                    onClick = { selectedSection = "INTEGRITY" },
+                    modifier = Modifier.testTag("admin_hub_chip_integrity")
+                )
+            }
+            item {
+                AdminNavChip(
+                    title = if (isEnglish) "Data Purge" else "Správa Dat",
+                    icon = Icons.Default.Delete,
+                    isSelected = selectedSection == "PURGE",
+                    onClick = { selectedSection = "PURGE" },
+                    modifier = Modifier.testTag("admin_hub_chip_purge")
+                )
+            }
         }
 
         LazyColumn(
@@ -178,7 +202,7 @@ fun AdminHubView(
                 .fillMaxSize()
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
-            contentPadding = PaddingValues(bottom = 24.dp)
+            contentPadding = PaddingValues(bottom = 32.dp)
         ) {
             when (selectedSection) {
                 "DB_HEALTH" -> {

@@ -43,8 +43,11 @@ import com.example.ui.artifacts.getArtifactIcon
 import com.example.ui.artifacts.getArtifactTypeColor
 import com.example.ui.goals.CreateGoalDialog
 import com.example.ui.octagon.AdaptiveOctagonDashboard
+import com.example.ui.common.OmnisCzechFormatter
 import com.example.ui.theme.*
+import androidx.compose.ui.text.style.TextOverflow
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OmnisCockpitView(
     latestRecord: OmnisRecord?,
@@ -135,24 +138,28 @@ fun OmnisCockpitView(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     "OMNIS by Suseto",
                     color = Color.White,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    fontFamily = FontFamily.Monospace
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        "AUTONOMOUS MISSION CONTROL",
+                        "AUTONOMNÍ ŘÍDICÍ KOKPIT",
                         color = OmnisCyan,
                         fontSize = 9.5.sp,
-                        letterSpacing = 1.5.sp,
+                        letterSpacing = 1.2.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(OmnisEmerald))
                 }
@@ -172,6 +179,8 @@ fun OmnisCockpitView(
                         fontWeight = FontWeight.Bold,
                         color = if (isAdmin) OmnisViolet else OmnisCyan,
                         fontFamily = FontFamily.Monospace,
+                        softWrap = false,
+                        maxLines = 1,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                     )
                 }
@@ -181,7 +190,9 @@ fun OmnisCockpitView(
                         text = "H_w composite",
                         color = OmnisTextMuted,
                         fontSize = 8.sp,
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = FontFamily.Monospace,
+                        softWrap = false,
+                        maxLines = 1
                     )
                 }
             }
@@ -367,17 +378,21 @@ fun OmnisCockpitView(
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = "$activeCouplingPairs / 28 (${(kernelSnapshot.advancedMetrics.quantumEntanglementIndex * 100).toInt()}%)",
+                        text = "$activeCouplingPairs / 28 (${(kernelSnapshot.advancedMetrics.quantumEntanglementIndex * 100).toInt()} %)",
                         color = OmnisCyan,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = FontFamily.Monospace,
+                        softWrap = false,
+                        maxLines = 1
                     )
                     Text(
-                        text = "H_w=${String.format(java.util.Locale.US, "%.2f", hwComposite)}",
+                        text = "H_w = ${OmnisCzechFormatter.decimal(hwComposite, 2)}",
                         color = OmnisTextMuted,
                         fontSize = 9.sp,
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = FontFamily.Monospace,
+                        softWrap = false,
+                        maxLines = 1
                     )
                 }
             }
@@ -488,10 +503,10 @@ fun OmnisCockpitView(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(10.dp)) {
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(Icons.Default.Terminal, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(13.dp))
@@ -508,6 +523,7 @@ fun OmnisCockpitView(
                                 color = if (isEcoMode) OmnisEmerald.copy(alpha = 0.2f) else OmnisPanelDark,
                                 border = BorderStroke(0.5.dp, if (isEcoMode) OmnisEmerald else OmnisBorderDark),
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .clickable {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onToggleEcoMode()
@@ -520,7 +536,9 @@ fun OmnisCockpitView(
                                     fontWeight = FontWeight.Bold,
                                     color = if (isEcoMode) OmnisEmerald else Color.Gray,
                                     fontFamily = FontFamily.Monospace,
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                    softWrap = false,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                                 )
                             }
                         }
@@ -540,7 +558,9 @@ fun OmnisCockpitView(
                                 color = OmnisAmber,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace
+                                fontFamily = FontFamily.Monospace,
+                                softWrap = false,
+                                maxLines = 1
                             )
                         }
                     }
@@ -796,7 +816,7 @@ fun OmnisCockpitView(
         Spacer(modifier = Modifier.height(18.dp))
 
         // Recent Artifacts
-        SectionHeader("KNOWLEDGE ARTIFACTS", Icons.Default.Code) { 
+        SectionHeader("ZNALOSTNÍ ARTEFAKTY", Icons.Default.Code) { 
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onTabSwitch(OmnisTab.ARTIFACTS) 
         }
@@ -816,7 +836,7 @@ fun OmnisCockpitView(
         Spacer(modifier = Modifier.height(18.dp))
 
         // Telemetry Preview
-        SectionHeader("SYSTEM TELEMETRY", Icons.Default.Dns) {
+        SectionHeader("SYSTÉMOVÁ TELEMETRIE", Icons.Default.Dns) { 
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onTabSwitch(telemetryTargetTab)
         }
@@ -956,6 +976,7 @@ private fun CockpitTelemetryPreviewCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CockpitNis2ComplianceCard(
     healthScore: Float,
@@ -980,10 +1001,10 @@ private fun CockpitNis2ComplianceCard(
         border = BorderStroke(1.dp, OmnisCyan.copy(alpha = 0.35f))
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.Shield, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(18.dp))
@@ -1014,13 +1035,15 @@ private fun CockpitNis2ComplianceCard(
                         fontWeight = FontWeight.Bold,
                         fontSize = 9.sp,
                         fontFamily = FontFamily.Monospace,
+                        softWrap = false,
+                        maxLines = 1,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -1037,7 +1060,7 @@ private fun CockpitNis2ComplianceCard(
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Otevřít Audit", color = OmnisCyan, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                    Text("Otevřít Audit", color = OmnisCyan, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
                 }
             }
         }
@@ -1076,6 +1099,7 @@ fun QuickActionStrip(
                 color = OmnisPanelDark,
                 border = BorderStroke(0.8.dp, OmnisBorderDark),
                 modifier = Modifier
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1083,7 +1107,7 @@ fun QuickActionStrip(
                     }
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -1093,7 +1117,9 @@ fun QuickActionStrip(
                         color = Color.White,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = FontFamily.Monospace,
+                        softWrap = false,
+                        maxLines = 1
                     )
                 }
             }
@@ -1266,12 +1292,25 @@ fun StatCard(
 fun SectionHeader(title: String, icon: ImageVector, onMore: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             Icon(icon, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(15.dp))
-            Text(title, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, fontFamily = FontFamily.Monospace)
+            Text(
+                title,
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.5.sp,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         Text(
             "DETAIL",
@@ -1279,7 +1318,12 @@ fun SectionHeader(title: String, icon: ImageVector, onMore: () -> Unit) {
             fontSize = 9.5.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
-            modifier = Modifier.clickable { onMore() }
+            softWrap = false,
+            maxLines = 1,
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clickable { onMore() }
+                .padding(horizontal = 6.dp, vertical = 4.dp)
         )
     }
 }

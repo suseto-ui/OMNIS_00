@@ -35,9 +35,12 @@ import com.example.data.sync.ReadinessProbeRepository
 import com.example.ui.chat.ReadinessStatusBadge
 import com.example.ui.localization.AppLanguage
 import com.example.ui.localization.AppLocaleManager
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AdminDbHealthCard(
     localCount: Int,
@@ -64,13 +67,12 @@ fun AdminDbHealthCard(
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             // Header: Title + Status Chip
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
-                    modifier = Modifier.weight(1f, fill = false),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -80,16 +82,14 @@ fun AdminDbHealthCard(
                         color = OmnisEmerald,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        fontFamily = FontFamily.Monospace
                     )
                 }
 
                 // Live Sync Status Chip
-                val (chipColor, chipText, chipIcon) = when (syncStatus) {
-                    is CloudSqlSyncManager.SyncStatus.Syncing -> Triple(OmnisCyan, "SYNCING...", Icons.Default.CloudSync)
-                    is CloudSqlSyncManager.SyncStatus.Connecting -> Triple(OmnisAmber, "CONNECTING...", Icons.Default.CloudSync)
+                val (chipColor, chipText, _) = when (syncStatus) {
+                    is CloudSqlSyncManager.SyncStatus.Syncing -> Triple(OmnisCyan, "SYNCING…", Icons.Default.CloudSync)
+                    is CloudSqlSyncManager.SyncStatus.Connecting -> Triple(OmnisAmber, "CONNECTING…", Icons.Default.CloudSync)
                     is CloudSqlSyncManager.SyncStatus.Success -> Triple(OmnisEmerald, "ONLINE", Icons.Default.CloudDone)
                     is CloudSqlSyncManager.SyncStatus.Offline -> Triple(Color(0xFFF87171), "OFFLINE (CACHED)", Icons.Default.CloudOff)
                     CloudSqlSyncManager.SyncStatus.Idle -> Triple(OmnisTextMuted, "STANDBY", Icons.Default.Storage)
@@ -115,7 +115,9 @@ fun AdminDbHealthCard(
                             color = chipColor,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
+                            fontFamily = FontFamily.Monospace,
+                            softWrap = false,
+                            maxLines = 1
                         )
                     }
                 }
@@ -362,6 +364,7 @@ fun AdminDbHealthCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AdminSqlCipherAndAuthCard(
     onTestProtectedApi: (withoutToken: Boolean, adminPath: Boolean) -> Unit = { _, _ -> }
@@ -381,10 +384,10 @@ fun AdminSqlCipherAndAuthCard(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -416,6 +419,8 @@ fun AdminSqlCipherAndAuthCard(
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
+                        softWrap = false,
+                        maxLines = 1,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
@@ -430,38 +435,46 @@ fun AdminSqlCipherAndAuthCard(
             ) {
                 Column(
                     modifier = Modifier.padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(if (isEnglish) "Room Database:" else "Room Databáze:", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                        Text("omnis_encrypted_db (SQLCipher)", color = Color.White, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(if (isEnglish) "Encryption Algorithm:" else "Šifrovací algoritmus:", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                        Text(if (isEnglish) "AES-256-CBC (Page-level)" else "AES-256-CBC (Diskové stránky)", color = OmnisEmerald, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(if (isEnglish) "Key Management:" else "Správa šifrovacího klíče:", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                        Text("Android KeyStore (Master Key)", color = OmnisCyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(if (isEnglish) "User Passwords:" else "Uživatelská hesla:", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                        Text(if (isEnglish) "PBKDF2WithHmacSHA256 (16B salt)" else "PBKDF2WithHmacSHA256 (16B sůl)", color = OmnisAmber, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("OkHttp Middleware:", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                        Text("JwtAuthInterceptor (Strict)", color = Color.White, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(if (isEnglish) "Biometric Sensor:" else "Biometrický senzor:", color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                        Text(
-                            text = if (isEnglish) "Active (BiometricPrompt v1.2)" else "Aktivní (BiometricPrompt v1.2)",
-                            color = OmnisEmerald,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
+                    DbSpecRow(
+                        label = if (isEnglish) "Client Room DB:" else "Klient Room DB:",
+                        value = "omnis_encrypted_db (SQLCipher AES-256-CBC)",
+                        valueColor = Color.White
+                    )
+                    DbSpecRow(
+                        label = if (isEnglish) "Local Encryption:" else "Lokální šifrování:",
+                        value = if (isEnglish) "AES-256-CBC (Disk pages)" else "AES-256-CBC (Diskové stránky)",
+                        valueColor = OmnisEmerald,
+                        boldValue = true
+                    )
+                    DbSpecRow(
+                        label = if (isEnglish) "Server Vault:" else "Server Vault:",
+                        value = "AES-256-GCM / VAULT_MASTER_KEY",
+                        valueColor = OmnisCyan,
+                        boldValue = true
+                    )
+                    DbSpecRow(
+                        label = if (isEnglish) "Key Management:" else "Správa klíče klienta:",
+                        value = "Android KeyStore (Master Key)",
+                        valueColor = OmnisCyan
+                    )
+                    DbSpecRow(
+                        label = if (isEnglish) "User Passwords:" else "Uživatelská hesla:",
+                        value = if (isEnglish) "PBKDF2WithHmacSHA256 (16B salt)" else "PBKDF2WithHmacSHA256 (16B sůl)",
+                        valueColor = OmnisAmber
+                    )
+                    DbSpecRow(
+                        label = "OkHttp Middleware:",
+                        value = "JwtAuthInterceptor (Strict)",
+                        valueColor = Color.White
+                    )
+                    DbSpecRow(
+                        label = if (isEnglish) "Biometric Sensor:" else "Biometrický senzor:",
+                        value = if (isEnglish) "Active (BiometricPrompt v1.2)" else "Aktivní (BiometricPrompt v1.2)",
+                        valueColor = OmnisEmerald,
+                        boldValue = true
+                    )
                 }
             }
 
@@ -592,6 +605,37 @@ fun AdminSqlCipherAndAuthCard(
                 lineHeight = 12.sp
             )
         }
+    }
+}
+
+@Composable
+private fun DbSpecRow(
+    label: String,
+    value: String,
+    valueColor: Color,
+    boldValue: Boolean = false
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            text = label,
+            color = OmnisTextMuted,
+            fontSize = 10.sp,
+            fontFamily = FontFamily.Monospace,
+            modifier = Modifier.weight(0.44f)
+        )
+        Text(
+            text = value,
+            color = valueColor,
+            fontSize = 10.sp,
+            fontWeight = if (boldValue) FontWeight.Bold else FontWeight.Normal,
+            fontFamily = FontFamily.Monospace,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(0.56f)
+        )
     }
 }
 

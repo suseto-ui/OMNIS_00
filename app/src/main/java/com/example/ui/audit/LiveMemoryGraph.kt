@@ -24,12 +24,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.monitoring.MemorySample
+import com.example.ui.common.OmnisCzechFormatter
+import com.example.ui.common.PanelStateContainer
+import com.example.ui.common.PanelUiState
 import com.example.ui.theme.*
 
 /**
  * Živý Canvas graf telemetrie paměti JVM Heap RAM.
  * Vykresluje dynamickou křivku v reálném čase, hladinu 75% varování a gradientní výplň.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LiveMemoryGraph(
     memoryHistory: List<MemorySample>,
@@ -55,15 +59,15 @@ fun LiveMemoryGraph(
         modifier = modifier
             .fillMaxWidth()
             .semantics {
-                contentDescription = "Živý graf paměti JVM Heap. Využito ${currentSample.usedMb} MB z ${currentSample.maxMb} MB (${currentSample.usagePercentage.toInt()} procent)."
+                contentDescription = "Živý graf paměti JVM Heap. Využito ${OmnisCzechFormatter.decimal(currentSample.usedMb, 1)} MB z ${OmnisCzechFormatter.decimal(currentSample.maxMb, 0)} MB (${currentSample.usagePercentage.toInt()} procent)."
             }
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             // Hlavička grafu s metrikami
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -110,11 +114,13 @@ fun LiveMemoryGraph(
                     shape = RoundedCornerShape(6.dp)
                 ) {
                     Text(
-                        text = "${currentSample.usedMb} MB / ${currentSample.maxMb} MB (${currentSample.usagePercentage.toInt()}%)",
+                        text = "Heap RAM: ${OmnisCzechFormatter.decimal(currentSample.usedMb, 1)} / ${OmnisCzechFormatter.decimal(currentSample.maxMb, 0)} MB (${currentSample.usagePercentage.toInt()} %)",
                         color = badgeColor,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
+                        softWrap = false,
+                        maxLines = 1,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
@@ -122,16 +128,30 @@ fun LiveMemoryGraph(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Canvas Vykreslení Křivky
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(150.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(OmnisBgDark.copy(alpha = 0.7f))
-                    .border(1.dp, OmnisBorderDark.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 6.dp)) {
+            val graphState: PanelUiState<List<MemorySample>> = if (memoryHistory.isEmpty()) {
+                PanelUiState.Empty(
+                    title = "Čekání na první vzorky JVM Heap",
+                    detail = "Telemetrie odebírá vzorky každých 600 ms při aktivní obrazovce."
+                )
+            } else {
+                PanelUiState.Data(memoryHistory)
+            }
+
+            PanelStateContainer(
+                state = graphState,
+                minHeightDp = 180,
+                testTagPrefix = "jvm_heap_graph"
+            ) { samples ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 180.dp, max = 320.dp)
+                        .height(190.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(OmnisBgDark.copy(alpha = 0.7f))
+                        .border(1.dp, OmnisBorderDark.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 6.dp)) {
                     val width = size.width
                     val height = size.height
 
@@ -153,10 +173,10 @@ fun LiveMemoryGraph(
                     }
 
                     // 2. Křivka paměti
-                    if (memoryHistory.isNotEmpty()) {
-                        val points = memoryHistory.mapIndexed { index, sample ->
-                            val x = if (memoryHistory.size > 1) {
-                                (index.toFloat() / (memoryHistory.size - 1)) * width
+                    if (samples.isNotEmpty()) {
+                        val points = samples.mapIndexed { index, sample ->
+                            val x = if (samples.size > 1) {
+                                (index.toFloat() / (samples.size - 1)) * width
                             } else {
                                 width / 2f
                             }
@@ -219,6 +239,7 @@ fun LiveMemoryGraph(
                         )
                     }
                 }
+            }
             }
 
             Spacer(modifier = Modifier.height(10.dp))

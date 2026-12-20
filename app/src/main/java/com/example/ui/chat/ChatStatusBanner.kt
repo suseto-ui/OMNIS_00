@@ -8,6 +8,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Refresh
@@ -18,7 +21,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,17 +38,19 @@ import com.example.data.sync.ReadinessProbeRepository
 import com.example.gateway.CircuitState
 import com.example.gateway.OmnisCircuitBreaker
 import com.example.ui.UserExperienceMode
+import com.example.ui.common.OmnisCzechFormatter
+import com.example.ui.common.TierAttemptTelemetry
 import com.example.ui.localization.AppLanguage
 import com.example.ui.localization.AppLocaleManager
 import com.example.ui.theme.OmnisStyleSheet
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 /**
  * Stavová lišta kognitivní brány O.M.N.I.S.
- * Zobrazuje stav kaskády, živý HTTP 429 Retry-After odpočet, serverovou kvótu X-RateLimit-*
- * a stav /readyz sondy s přísným oddělením pro STANDARD_USER vs. EXPERT / ADMIN_OPERATOR.
+ * Odděluje stav infrastruktury (/readyz), stav LLM kaskády (CLOSED/HALF_OPEN/OPEN),
+ * lokální proxy kvótu (RAM sliding-window) a rozbalitelnou telemetrii všech vyzkoušených tierů.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ChatStatusBanner(
     userRole: UserRole = UserRole.STANDARD_USER,
@@ -54,12 +61,14 @@ fun ChatStatusBanner(
     val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
     val isEnglish = currentLang == AppLanguage.EN
     val coroutineScope = rememberCoroutineScope()
+    val clipboardManager = LocalClipboardManager.current
 
     val activeModel by OmnisGeminiClient.activeModel.collectAsStateWithLifecycle()
     val activePersona by OmnisGeminiClient.activePersona.collectAsStateWithLifecycle()
     val systemEntropy by OmnisGeminiClient.systemEntropy.collectAsStateWithLifecycle()
     val modelLogs by OmnisGeminiClient.modelSwitchLog.collectAsStateWithLifecycle()
     val lastOnlineError by OmnisGeminiClient.lastOnlineError.collectAsStateWithLifecycle()
+    val tierAttempts by OmnisGeminiClient.lastTierAttempts.collectAsStateWithLifecycle()
     val breakerTelemetry by OmnisCircuitBreaker.telemetry.collectAsStateWithLifecycle()
     val readiness by ReadinessProbeRepository.readiness.collectAsStateWithLifecycle()
 
@@ -67,6 +76,9 @@ fun ChatStatusBanner(
     var showCascadeDialog by remember { mutableStateOf(false) }
     var showStandardDiagnostics by remember { mutableStateOf(false) }
     var showOperatorOverrideDialog by remember { mutableStateOf(false) }
+    var showManualResetConfirmDialog by remember { mutableStateOf(false) }
+    var showTierAttemptsDetail by remember { mutableStateOf(false) }
+    var copiedDiagnosticsFeedback by remember { mutableStateOf(false) }
 
     val triggerReadinessRecheck: () -> Unit = {
         if (onRecheckReadiness != null) {
@@ -86,6 +98,63 @@ fun ChatStatusBanner(
         lastOnlineError != null || breakerTelemetry.isDegraded
     } else {
         breakerTelemetry.isDegraded
+    }
+
+    if (showManualResetConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showManualResetConfirmDialog = false },
+            title = {
+                Text(
+                    text = if (isEnglish) "Confirm Circuit Breaker Reset" else "Potvrzení resetu jističe",
+                    style = OmnisStyleSheet.Typography.headerSection,
+                    color = MaterialTheme.colorScheme.error
+                )
+            },
+            text = {
+                Text(
+                    text = if (isEnglish) {
+                        "Resetting the circuit breaker clears the standby state and re-enables live LLM cascade requests. Continue only after checking /readyz and key validity."
+                    } else {
+                        "Reset jističe vymaže pohotovostní stav a znovu povolí online požadavky do LLM kaskády. Pokračujte až po kontrole /readyz a platnosti klíčů."
+                    },
+                    color = OmnisStyleSheet.Colors.TextSecondary,
+                    fontSize = 12.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        OmnisCircuitBreaker.reset()
+                        OmnisGeminiClient.clearLastOnlineError()
+                        showManualResetConfirmDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("confirm_manual_reset_button")
+                ) {
+                    Text(
+                        text = if (isEnglish) "Reset Breaker" else "Resetovat jistič",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showManualResetConfirmDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = if (isEnglish) "Cancel" else "Zrušit",
+                        color = OmnisStyleSheet.Colors.TextMuted
+                    )
+                }
+            },
+            containerColor = OmnisStyleSheet.Colors.DialogBackground
+        )
     }
 
     if (showOperatorOverrideDialog && isAdminOperator) {
@@ -141,7 +210,7 @@ fun ChatStatusBanner(
                     )
                 }
             },
-            containerColor = OmnisStyleSheet.Colors.DialogBackground
+            containerColor = OmnisPanelDarkOrDialog()
         )
     }
 
@@ -180,9 +249,9 @@ fun ChatStatusBanner(
                     if (quota != null && quota.hasRpmData) {
                         Text(
                             text = if (isEnglish)
-                                "Requests remaining: ${quota.remaining ?: "?"} / ${quota.limit ?: "?"}"
+                                "Local proxy quota: ${quota.remaining ?: "?"} / ${quota.limit ?: "?"}"
                             else
-                                "Zbývající požadavky: ${quota.remaining ?: "?"} / ${quota.limit ?: "?"}",
+                                "Lokální proxy kvóta: ${quota.remaining ?: "?"} / ${quota.limit ?: "?"}",
                             color = OmnisStyleSheet.Colors.CyanAccent,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp
@@ -246,14 +315,14 @@ fun ChatStatusBanner(
                 "HTTP 429 — Omezení požadavků"
             }
             breakerTelemetry.isDegraded -> if (isEnglish) {
-                "Server proxy standby (${breakerTelemetry.state.name})"
+                "LLM Cascade standby (${breakerTelemetry.state.name})"
             } else {
-                "Pohotovostní režim proxy (${breakerTelemetry.state.name})"
+                "LLM kaskáda v pohotovosti (${breakerTelemetry.state.name})"
             }
             else -> if (isEnglish) {
-                "Server cascade paused — standby active"
+                "Server LLM cascade paused (${breakerTelemetry.state.name})"
             } else {
-                "Serverová kaskáda pozastavena — pohotovostní režim"
+                "Serverová LLM kaskáda pozastavena (${breakerTelemetry.state.name})"
             }
         }
 
@@ -263,7 +332,7 @@ fun ChatStatusBanner(
                     if (breakerTelemetry.lastHttpCode != null) {
                         append("HTTP ${breakerTelemetry.lastHttpCode}\n")
                     }
-                    append("Circuit breaker: ${breakerTelemetry.state.name}")
+                    append("Jistič kaskády: ${breakerTelemetry.state.name}")
                     if (breakerTelemetry.cooldownRemainingSeconds > 0L) {
                         append(if (isEnglish) "\nRetry in: ${breakerTelemetry.cooldownRemainingSeconds} s" else "\nOpakování za: ${breakerTelemetry.cooldownRemainingSeconds} s")
                     }
@@ -345,7 +414,11 @@ fun ChatStatusBanner(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             if (isAdminOperator && readiness.status != BackendReadinessStatus.UNKNOWN) {
-                                ReadinessStatusBadge(readiness = readiness, isEnglish = isEnglish)
+                                ReadinessStatusBadge(
+                                    readiness = readiness,
+                                    isEnglish = isEnglish,
+                                    inFailureBanner = true
+                                )
                             }
                             if (isAdminOperator) {
                                 Text(
@@ -385,16 +458,16 @@ fun ChatStatusBanner(
                 color = OmnisStyleSheet.Colors.PanelBackground,
                 border = OmnisStyleSheet.Borders.warning
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f, fill = true)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Warning,
@@ -410,7 +483,10 @@ fun ChatStatusBanner(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             if (breakerTelemetry.isDegraded) {
                                 val canDirectReset = OmnisCircuitBreaker.canManualReset()
                                 val resetEnabled = canDirectReset || (isRateLimitCooldown && isAdminOperator)
@@ -420,13 +496,13 @@ fun ChatStatusBanner(
                                         if (isRateLimitCooldown && isAdminOperator) {
                                             showOperatorOverrideDialog = true
                                         } else if (canDirectReset) {
-                                            OmnisCircuitBreaker.reset()
+                                            showManualResetConfirmDialog = true
                                         }
                                     },
                                     modifier = Modifier
                                         .heightIn(min = 48.dp)
                                         .testTag("circuit_breaker_reset_button"),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
                                     Text(
                                         text = when {
@@ -436,12 +512,14 @@ fun ChatStatusBanner(
                                         },
                                         color = when {
                                             isRateLimitCooldown && isAdminOperator -> OmnisStyleSheet.Colors.WarningAmber
-                                            resetEnabled -> OmnisStyleSheet.Colors.SuccessEmerald
+                                            resetEnabled -> MaterialTheme.colorScheme.error
                                             else -> OmnisStyleSheet.Colors.TextMuted
                                         },
                                         fontSize = 11.sp,
                                         fontFamily = if (isRateLimitCooldown) FontFamily.Monospace else FontFamily.Default,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
@@ -456,7 +534,7 @@ fun ChatStatusBanner(
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
                                     .testTag("fallback_sop_toggle_button"),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                             ) {
                                 Text(
                                     text = if (showHelpDetail) {
@@ -469,7 +547,9 @@ fun ChatStatusBanner(
                                     color = OmnisStyleSheet.Colors.CyanAccent,
                                     fontSize = 11.sp,
                                     fontFamily = FontFamily.Default,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -484,17 +564,28 @@ fun ChatStatusBanner(
 
                     val quota = breakerTelemetry.quota
                     if (quota != null && quota.hasRpmData) {
-                        Text(
-                            text = if (isEnglish)
-                                "Requests remaining: ${quota.remaining ?: "?"} / ${quota.limit ?: "?"}"
-                            else
-                                "Zbývající požadavky: ${quota.remaining ?: "?"} / ${quota.limit ?: "?"}",
-                            color = OmnisStyleSheet.Colors.CyanAccent,
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.testTag("rate_limit_quota_detail")
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = if (isEnglish)
+                                    "Requests remaining: ${quota.remaining ?: "?"} / ${quota.limit ?: "?"}"
+                                else
+                                    "Zbývající požadavky: ${quota.remaining ?: "?"} / ${quota.limit ?: "?"}",
+                                color = OmnisStyleSheet.Colors.CyanAccent,
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.testTag("rate_limit_quota_detail")
+                            )
+                            Text(
+                                text = if (isEnglish)
+                                    "Local proxy quota: ${quota.remaining ?: "?"} / ${quota.limit ?: "?"} (RAM sliding-window, resets on restart)"
+                                else
+                                    "Lokální proxy kvóta: ${quota.remaining ?: "?"} / ${quota.limit ?: "?"} (RAM sliding-window, reset při restartu)",
+                                color = OmnisStyleSheet.Colors.TextMuted,
+                                fontSize = 9.5.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
                     }
 
                     Text(
@@ -505,12 +596,37 @@ fun ChatStatusBanner(
                         lineHeight = 16.sp
                     )
 
-                    Row(
+                    // Kompletní seznam vyzkoušených tierů + kopírování diagnostiky
+                    if (tierAttempts.isNotEmpty()) {
+                        TierAttemptsSection(
+                            tierAttempts = tierAttempts,
+                            expanded = showTierAttemptsDetail,
+                            copied = copiedDiagnosticsFeedback,
+                            isEnglish = isEnglish,
+                            onToggleExpand = { showTierAttemptsDetail = !showTierAttemptsDetail },
+                            onCopyDiagnostics = {
+                                val report = buildDiagnosticCopyPayload(
+                                    headerTitle = headerTitle,
+                                    summaryText = summaryText,
+                                    readiness = readiness,
+                                    tierAttempts = tierAttempts
+                                )
+                                clipboardManager.setText(AnnotatedString(report))
+                                copiedDiagnosticsFeedback = true
+                            }
+                        )
+                    }
+
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        ReadinessStatusBadge(readiness = readiness, isEnglish = isEnglish)
+                        ReadinessStatusBadge(
+                            readiness = readiness,
+                            isEnglish = isEnglish,
+                            inFailureBanner = true
+                        )
                         TextButton(
                             onClick = triggerReadinessRecheck,
                             modifier = Modifier
@@ -529,7 +645,9 @@ fun ChatStatusBanner(
                                 text = if (isEnglish) "Recheck" else "Ověřit",
                                 color = OmnisStyleSheet.Colors.CyanAccent,
                                 fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -559,13 +677,15 @@ fun ChatStatusBanner(
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = if (isEnglish)
-                                    "1. Wait for active Retry-After cooldown (HALF_OPEN probe runs automatically at 0s).\n" +
-                                    "2. Verify provider keys in Admin Hub -> Server Vault (Zero-Secret mode).\n" +
-                                    "3. Verify /readyz shows Database, Vault, and Migrations healthy."
+                                    "1. Verify whether the selected model returns HTTP 404 or is retired in Admin Hub -> Model Registry.\n" +
+                                    "2. Verify API key type matches target endpoint and auth header (HTTP 400/401).\n" +
+                                    "3. Verify Database, Vault, and Migrations health via /readyz.\n" +
+                                    "4. Wait for active Retry-After cooldown (HALF_OPEN probe runs at 0s) or use confirmed manual Reset."
                                 else
-                                    "1. Vyčkejte na konec aktivního Retry-After cooldownu (test HALF_OPEN proběhne při 0 s).\n" +
-                                    "2. Ověřte platnost klíčů v Admin Hubu -> Server Vault (Zero-Secret režim).\n" +
-                                    "3. Ověřte přes /readyz stav Databáze, Vaultu a Migrací.",
+                                    "1. Ověřte v Admin Hubu -> Katalog modelů, zda vybraný model nevrací HTTP 404 nebo nebyl vyřazen.\n" +
+                                    "2. Ověřte v Server Vaultu shodu typu API klíče s cílovým endpointem a hlavičkou (HTTP 400/401).\n" +
+                                    "3. Ověřte přes /readyz stav Databáze, Vaultu a Migrací.\n" +
+                                    "4. Vyčkejte na konec Retry-After cooldownu (sonda HALF_OPEN při 0 s), případně použijte potvrzený ruční Reset jističe.",
                                 color = OmnisStyleSheet.Colors.TextMuted,
                                 fontSize = 10.5.sp,
                                 fontFamily = FontFamily.Default,
@@ -592,7 +712,7 @@ fun ChatStatusBanner(
                                 )
                                 breakerTelemetry.lastHttpCode?.let { append(" | HTTP $it") }
                                 if (breakerTelemetry.cooldownRemainingSeconds > 0L) {
-                                    append(" | Cooldown ${breakerTelemetry.cooldownRemainingSeconds}s")
+                                    append(" | Cooldown ${breakerTelemetry.cooldownRemainingSeconds} s")
                                 }
                             }
                             Text(
@@ -651,7 +771,7 @@ fun ChatStatusBanner(
                             else
                                 "BRÁNA ($activeModel) | ${CircuitState.CLOSED.name}"
                         } else {
-                            if (isEnglish) "O.M.N.I.S. Assistant (Online)" else "Asistent O.M.N.I.S. (Online)"
+                            if (isEnglish) "O.M.N.I.S. Assistant (Online)" else "Asistent OMNIS (Online)"
                         },
                         color = dotColor.copy(alpha = 0.92f),
                         fontSize = 10.sp,
@@ -665,7 +785,7 @@ fun ChatStatusBanner(
                 }
 
                 if (readiness.status != BackendReadinessStatus.UNKNOWN || isExpertMode) {
-                    ReadinessStatusBadge(readiness = readiness, isEnglish = isEnglish)
+                    ReadinessStatusBadge(readiness = readiness, isEnglish = isEnglish, inFailureBanner = false)
                 }
 
                 if (isExpertMode || isAdminOperator) {
@@ -687,7 +807,7 @@ fun ChatStatusBanner(
                             border = BorderStroke(0.5.dp, OmnisStyleSheet.Colors.CyanAccent.copy(alpha = 0.4f))
                         ) {
                             Text(
-                                text = "${activePersona ?: "O.M.N.I.S."} | S=${String.format(Locale.US, "%.2f", systemEntropy)}",
+                                text = "${activePersona ?: "O.M.N.I.S."} | S=${OmnisCzechFormatter.decimal(systemEntropy, 2)}",
                                 color = OmnisStyleSheet.Colors.CyanAccent,
                                 fontSize = 8.5.sp,
                                 fontFamily = FontFamily.Monospace,
@@ -725,6 +845,160 @@ fun ChatStatusBanner(
 }
 
 @Composable
+private fun OmnisPanelDarkOrDialog(): Color = OmnisStyleSheet.Colors.DialogBackground
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TierAttemptsSection(
+    tierAttempts: List<TierAttemptTelemetry>,
+    expanded: Boolean,
+    copied: Boolean,
+    isEnglish: Boolean,
+    onToggleExpand: () -> Unit,
+    onCopyDiagnostics: () -> Unit
+) {
+    Surface(
+        shape = OmnisStyleSheet.Shapes.small,
+        color = Color.Black.copy(alpha = 0.25f),
+        border = BorderStroke(0.8.dp, OmnisStyleSheet.Colors.BorderMuted),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("cascade_tier_attempts_card")
+    ) {
+        Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                TextButton(
+                    onClick = onToggleExpand,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("cascade_tier_attempts_toggle"),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = if (isEnglish) {
+                            "Attempted tiers (${tierAttempts.size})"
+                        } else {
+                            "Vyzkoušené tiery (${tierAttempts.size})"
+                        },
+                        color = OmnisStyleSheet.Colors.CyanAccent,
+                        fontSize = 10.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        tint = OmnisStyleSheet.Colors.CyanAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                TextButton(
+                    onClick = onCopyDiagnostics,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("copy_cascade_diagnostics_button"),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ContentCopy,
+                        contentDescription = null,
+                        tint = OmnisStyleSheet.Colors.TextSecondary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = when {
+                            copied && isEnglish -> "Copied"
+                            copied -> "Zkopírováno"
+                            isEnglish -> "Copy diagnostics"
+                            else -> "Kopírovat diagnostiku"
+                        },
+                        color = if (copied) OmnisStyleSheet.Colors.SuccessEmerald else OmnisStyleSheet.Colors.TextSecondary,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
+            if (!expanded) {
+                Text(
+                    text = tierAttempts.joinToString(" • ") { attempt ->
+                        val statusStr = attempt.httpStatus?.let { "HTTP $it" } ?: (attempt.errorCode ?: "ERR")
+                        "Tier ${attempt.tierIndex}: ${attempt.modelId} ($statusStr)"
+                    },
+                    color = OmnisStyleSheet.Colors.TextMuted,
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+            } else {
+                tierAttempts.forEach { attempt ->
+                    Surface(
+                        shape = OmnisStyleSheet.Shapes.small,
+                        color = OmnisStyleSheet.Colors.PanelBackground,
+                        border = BorderStroke(0.5.dp, OmnisStyleSheet.Colors.BorderMuted),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Tier ${attempt.tierIndex} • ${attempt.provider} • ${attempt.modelId}",
+                                color = Color.White,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Text(
+                                text = "Slot: ${attempt.slotAlias} | HTTP: ${attempt.httpStatus ?: "—"} | Latence: ${attempt.latencyMs} ms",
+                                color = OmnisStyleSheet.Colors.CyanAccent,
+                                fontSize = 9.5.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            if (!attempt.errorDetail.isNullOrBlank()) {
+                                Text(
+                                    text = attempt.errorDetail,
+                                    color = OmnisStyleSheet.Colors.WarningAmber,
+                                    fontSize = 9.5.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun buildDiagnosticCopyPayload(
+    headerTitle: String,
+    summaryText: String,
+    readiness: BackendReadiness,
+    tierAttempts: List<TierAttemptTelemetry>
+): String = buildString {
+    appendLine("=== OMNIS DIAGNOSTIKA KASKÁDY ===")
+    appendLine(headerTitle)
+    appendLine("Infra (/readyz): ${readiness.status.name} (DB=${readiness.databaseHealthy}, Vault=${readiness.vaultLoaded}, Migrations=${readiness.migrationsApplied})")
+    appendLine(summaryText)
+    if (tierAttempts.isNotEmpty()) {
+        appendLine("--- Vyzkoušené tiery ---")
+        tierAttempts.forEach { t ->
+            appendLine("Tier ${t.tierIndex} [${t.provider}] model=${t.modelId} slot=${t.slotAlias} http=${t.httpStatus ?: "-"} latency=${t.latencyMs}ms detail=${t.errorDetail ?: "-"}")
+        }
+    }
+}
+
+@Composable
 private fun RateLimitCooldownPill(
     remainingSeconds: Long,
     isEnglish: Boolean,
@@ -757,17 +1031,22 @@ private fun RateLimitCooldownPill(
 internal fun ReadinessStatusBadge(
     readiness: BackendReadiness,
     isEnglish: Boolean,
+    inFailureBanner: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val (color, label) = when (readiness.status) {
-        BackendReadinessStatus.READY -> OmnisStyleSheet.Colors.SuccessEmerald to if (readiness.legacyHealthFallbackUsed) {
-            if (isEnglish) "READY (LEGACY)" else "READY (LEGACY)"
-        } else {
-            "READY"
+        BackendReadinessStatus.READY -> {
+            val text = when {
+                inFailureBanner && readiness.legacyHealthFallbackUsed -> "Infra (/healthz fallback): OK"
+                inFailureBanner -> "Infra (/readyz): OK"
+                readiness.legacyHealthFallbackUsed -> "Infra (/healthz): OK"
+                else -> "Infra (/readyz): OK"
+            }
+            OmnisStyleSheet.Colors.SuccessEmerald to text
         }
-        BackendReadinessStatus.DEGRADED_503 -> OmnisStyleSheet.Colors.WarningAmber to "DEGRADED 503"
-        BackendReadinessStatus.UNREACHABLE -> OmnisStyleSheet.Colors.ErrorRose to if (isEnglish) "UNREACHABLE" else "NEDOSTUPNÉ"
-        BackendReadinessStatus.UNKNOWN -> OmnisStyleSheet.Colors.TextMuted to "UNKNOWN"
+        BackendReadinessStatus.DEGRADED_503 -> OmnisStyleSheet.Colors.WarningAmber to "Infra (/readyz): DEGRADED 503"
+        BackendReadinessStatus.UNREACHABLE -> OmnisStyleSheet.Colors.ErrorRose to if (isEnglish) "Infra: UNREACHABLE" else "Infra: NEDOSTUPNÉ"
+        BackendReadinessStatus.UNKNOWN -> OmnisStyleSheet.Colors.TextMuted to if (isEnglish) "Infra: UNKNOWN" else "Infra: NEZNÁMÝ"
     }
 
     Surface(
@@ -777,7 +1056,7 @@ internal fun ReadinessStatusBadge(
         border = BorderStroke(0.8.dp, color.copy(alpha = 0.55f))
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {

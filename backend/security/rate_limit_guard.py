@@ -231,6 +231,9 @@ async def validate_model_against_registry(
             found_in_registry = True
             if not matched.get("is_enabled", True):
                 raise HTTPException(status_code=400, detail=f"Model '{clean_model}' je deaktivován.")
+            if matched.get("is_available") is False:
+                reason = str(matched.get("availability_reason") or "nedostupný u poskytovatele")
+                raise HTTPException(status_code=400, detail=f"Model '{clean_model}' není dostupný ({reason}).")
             entry_allowed_roles = matched.get("allowed_roles") or matched.get("allowed_roles_json")
     else:
         res = await db.execute(select(ModelRegistryEntry).where(ModelRegistryEntry.model_id == clean_model))
@@ -239,6 +242,9 @@ async def validate_model_against_registry(
             found_in_registry = True
             if not row.is_enabled:
                 raise HTTPException(status_code=400, detail=f"Model '{clean_model}' je deaktivován.")
+            if getattr(row, "is_available", True) is False:
+                reason = str(getattr(row, "availability_reason", None) or "nedostupný u poskytovatele")
+                raise HTTPException(status_code=400, detail=f"Model '{clean_model}' není dostupný ({reason}).")
             entry_allowed_roles = row.allowed_roles_json
 
     if found_in_registry:
@@ -621,6 +627,30 @@ class InferenceRateLimiter:
                     except Exception as rb_exc:
                         logger.warning("AuditLog rollback selhal: %s", rb_exc)
         return snapshot
+
+    def local_quota_snapshot(self, user: User) -> Dict[str, Any]:
+        """Vrací stav lokální in-memory proxy kvóty odděleně od chyb externích LLM poskytovatelů."""
+        user_id = str(getattr(user, "id", "") or "anonymous")
+        role = str(getattr(user, "role", "") or "STANDARD_USER").upper()
+        now_utc = datetime.now(timezone.utc)
+        today = now_utc.strftime("%Y-%m-%d")
+        _u_rpm, _ip_rpm, daily_tokens, daily_requests, daily_cost = self._current_limits(role)
+        with self._lock:
+            usage = self._get_or_rotate_daily(user_id, today)
+            req_used = int(usage.requests)
+            tok_used = int(usage.tokens)
+            cost_used = float(usage.cost_usd)
+        return {
+            "requests_used": req_used,
+            "requests_limit": int(daily_requests),
+            "tokens_used": tok_used,
+            "tokens_limit": int(daily_tokens),
+            "cost_usd_used": round(cost_used, 6),
+            "cost_usd_limit": float(daily_cost),
+            "persistence_mode": "IN_MEMORY_SINGLE_WORKER",
+            "resets_on_restart": True,
+            "window_reset_utc_seconds": self._seconds_until_utc_midnight(now_utc),
+        }
 
 
 rate_limiter = InferenceRateLimiter()

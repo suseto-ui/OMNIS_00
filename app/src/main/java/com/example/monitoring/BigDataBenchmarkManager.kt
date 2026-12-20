@@ -78,15 +78,16 @@ object BigDataBenchmarkManager {
     private const val MAX_MEMORY_SAMPLES = 60
     private const val BATCH_CHUNK_SIZE = 250
 
-    init {
-        startMemoryMonitoring()
-    }
-
     /**
-     * Spustí periodický sběr vzorků alokace paměti (každých 600 ms).
+     * Spustí periodický sběr vzorků alokace paměti (každých 600 ms) pro aktivní UI.
      */
     fun startMemoryMonitoring() {
         if (memoryJob?.isActive == true) return
+        if (_memoryHistory.value.isEmpty()) {
+            val initial = sampleMemory()
+            _currentMemory.value = initial
+            _memoryHistory.value = listOf(initial)
+        }
 
         memoryJob = benchmarkScope.launch {
             while (isActive) {
@@ -102,6 +103,16 @@ object BigDataBenchmarkManager {
             }
         }
     }
+
+    /**
+     * Pozastaví periodické vzorkování JVM Heap při přechodu obrazovky pod Lifecycle.State.STARTED.
+     */
+    fun pauseMemoryMonitoring() {
+        memoryJob?.cancel()
+        memoryJob = null
+    }
+
+    fun resumeMemoryMonitoring() = startMemoryMonitoring()
 
     /**
      * Vzorkuje aktuální stav JVM runtime paměti.

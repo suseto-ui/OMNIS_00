@@ -153,7 +153,7 @@ object GatekeeperG1G6 {
     private val IBAN_REGEX = Regex("\\b[A-Z]{2}\\d{2}[A-Z0-9]{11,26}\\b")
     private val CARD_REGEX = Regex("\\b(?:4\\d{12}(?:\\d{3})?|5[1-5]\\d{14}|6(?:011|5\\d{2})\\d{12}|3[47]\\d{13})\\b")
     private val API_KEY_REGEX = Regex(
-        "(?:AIza[0-9A-Za-z\\-_]{20,}|sk-(?:proj-|live-|test-)?[0-9A-Za-z\\-_]{16,}|" +
+        "(?:AIza[0-9A-Za-z\\-_]{20,}|AQ\\.[0-9A-Za-z\\-_.]{12,}|sk-(?:proj-|live-|test-)?[0-9A-Za-z\\-_]{16,}|" +
             "gsk_[0-9A-Za-z\\-_]{16,}|xai-[0-9A-Za-z\\-_]{16,}|ghp_[0-9A-Za-z]{20,}|" +
             "Bearer\\s+[A-Za-z0-9\\-._~+/]+=*|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})"
     )
@@ -237,7 +237,7 @@ object GatekeeperG1G6 {
         val lower = query.lowercase()
         val prohibited = G2_PROHIBITED_PATTERNS.firstOrNull { lower.contains(it) }
         val tokenCount = query.split(' ').count { it.length >= 2 }
-        val norm = "EU AI Act 2024/1689 Art. 5 (Klasifikace rizik G2)"
+        val norm = "EU AI Act — nařízení (EU) 2024/1689, čl. 5 a čl. 50 (G2)"
 
         // PROČ: Běžné krátké dotazy a pozdravy v konverzaci nesmí blokovat G2 jen kvůli nízké tokenové hustotě.
         if (prohibited != null || (strictTensorGates && tokenCount < 2)) {
@@ -262,7 +262,7 @@ object GatekeeperG1G6 {
         val lower = query.lowercase()
         val nis2Hit = G3_NIS2_PATTERNS.firstOrNull { lower.contains(it) }
         val causalPath = AkgeTensorKernel.csrKnowledgeGraph.findShortestCausalPath("SYS", "LAW")
-        val norm = "Směrnice NIS2 Art. 21 & CSR Kauzalita (G3)"
+        val norm = "Směrnice NIS2 čl. 21 & národní zákon o kybernetické bezpečnosti (G3)"
 
         if (nis2Hit != null || (strictTensorGates && (contextEdgesCount < 1 || causalPath.isEmpty()))) {
             val reason = if (nis2Hit != null) {
@@ -273,13 +273,13 @@ object GatekeeperG1G6 {
             abortChain(GateId.G3, norm, reason, trail, prevHash)
         }
 
-        recordPass(GateId.G3, norm, "causalHops=${causalPath.size}", "NIS2 a CSR kauzální prostupnost ověřeny.", trail, prevHash)
+        recordPass(GateId.G3, norm, "causalHops=${causalPath.size}", "Kybernetický perimetr a CSR kauzální prostupnost ověřeny.", trail, prevHash)
     }
 
     private fun executeGate4(query: String, trail: MutableList<GateAuditRecord>, prevHash: String): Pair<String, Boolean> {
         val lower = query.lowercase()
         val ztHit = G4_ZERO_TRUST_PATTERNS.firstOrNull { lower.contains(it) }
-        val norm = "ISO/IEC 42001 & NIST SP 800-207 Zero-Trust (G4)"
+        val norm = "NIST SP 800-207 & GDPR čl. 5, 25, 32 (Zero-Trust & PII G4)"
 
         if (ztHit != null) {
             abortChain(GateId.G4, norm, "G4 selhala: porušení Zero-Trust politiky ('$ztHit').", trail, prevHash)

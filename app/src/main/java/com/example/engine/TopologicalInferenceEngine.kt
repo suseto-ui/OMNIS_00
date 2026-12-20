@@ -1,5 +1,7 @@
 package com.example.engine
 
+import com.example.ui.common.EntropyStatus
+import com.example.ui.common.OmnisCzechFormatter
 import kotlin.math.ln
 import kotlin.math.max
 
@@ -10,13 +12,27 @@ data class TopologicalMetrics(
     val vertices: Int, // V: Kognitivní uzly / vrcholy
     val edges: Int,    // E: Vazby / hrany
     val faces: Int,    // F: Stěny / vyšší kognitivní dimenze
-    val eulerCharacteristic: Int, // χ = V - E + F
-    val betti0: Int = 1,          // β0 = 1 (zachování komponenty souvislosti)
-    val betti1: Int,              // β1: počet nezávislých kognitivních smyček / děr (E - V + β0)
+    val eulerCharacteristic: Int, // χ = β₀ - β₁ + β₂ = V - E + F
+    val betti0: Int = 1,          // β₀: počet komponent souvislosti
+    val betti1: Int,              // β₁: počet nezávislých kognitivních smyček / děr
+    val betti2: Int = 0,          // β₂: počet 2D dutin / ploch (pro 1D graf vždy 0)
     val shannonEntropy: Float,    // S = -Σ pi ln(pi)
+    val entropyLimit: Float = AkgeTensorKernel.SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS,
     val isValid: Boolean,
     val failureReason: String? = null
-)
+) {
+    val entropyMargin: Float
+        get() = entropyLimit - shannonEntropy
+
+    val entropyStatus: EntropyStatus
+        get() = EntropyStatus.fromEntropy(shannonEntropy, entropyLimit)
+
+    init {
+        require(eulerCharacteristic == betti0 - betti1 + betti2) {
+            "Eulerův-Poincarého invariant porušen: χ ($eulerCharacteristic) != β₀ ($betti0) - β₁ ($betti1) + β₂ ($betti2)"
+        }
+    }
+}
 
 data class PercolationStatus(
     val totalDomains: Int,
@@ -48,8 +64,8 @@ data class TopologicalVerificationResult(
 
 /**
  * Centrální Topologický a Perkolační Inferenční Engine (FÁZE 12)
- * Implementuje Eulerovu charakteristiku, Bettiho čísla, Shannonovu entropii,
- * Perkolační model kaskádových rizik (pc ≈ 0.38) a Autonomní rebalancování tokenů (f(σ)).
+ * Implementuje Eulerovu charakteristiku (χ = β₀ - β₁ + β₂ = V - E + F), Bettiho čísla, Shannonovu entropii,
+ * Perkolační model kaskádových rizik (p꜀ ≈ 0,38) a Autonomní rebalancování tokenů (f(σ)).
  */
 object TopologicalInferenceEngine {
 
@@ -65,27 +81,26 @@ object TopologicalInferenceEngine {
 
     /**
      * 1. Matematický kognitivní rámec: Topologické a informační metriky
-     * χ = V - E + F
-     * β0 = 1
-     * β1 = max(0, E - V + β0)
-     * S = -Σ pi ln(pi)
+     * χ = V - E + F = β₀ - β₁ + β₂
+     * S = -Σ pᵢ ln(pᵢ)
      */
     fun evaluateTopologicalMetrics(
         domainScores: Map<String, Float>,
         customNodesCount: Int = 8,
         customEdgesCount: Int = 12,
-        customFacesCount: Int = 5
+        customFacesCount: Int = 0
     ): TopologicalMetrics {
         val v = max(1, customNodesCount)
         val e = max(0, customEdgesCount)
         val f = max(0, customFacesCount)
 
-        // Eulerova charakteristika topologického prostoru
+        // Eulerova charakteristika topologického prostoru: χ = V - E + F = β₀ - β₁ + β₂
         val chi = v - e + f
 
-        // Bettiho čísla
-        val betti0 = 1
+        // Bettiho čísla v konzistentní Eulerově-Poincarého rovnosti
+        val betti0 = if (e < v - 1) max(1, v - e) else 1
         val betti1 = max(0, e - v + betti0)
+        val betti2 = max(0, chi - betti0 + betti1)
 
         // Shannonova informační entropie z rozložení stavů domén (ošetření NaN/Inf)
         val safeScores = DOMAIN_KEYS.map {
@@ -106,16 +121,13 @@ object TopologicalInferenceEngine {
         val cap = AkgeTensorKernel.SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS
         val shannonEntropy = (-entropy).let { if (it.isFinite() && it >= 0.0f) it else cap }
 
-        // Kritéria topologické integrity:
-        // Eulerova charakteristika χ musí zůstat v konvergentním intervalu [-4, 6],
-        // počet nezávislých analytických děr β1 nesmí být kriticky vysoký (> 7)
-        // a Shannonova entropie musí být konečná a < cap (horní sanity cap > ln(8) ≈ 2.07944 natů)
         val isTopologyValid = chi in -4..6 && betti1 in 0..7 && shannonEntropy.isFinite() && shannonEntropy < cap
 
         val failureReason = when {
             chi !in -4..6 -> "Eulerova charakteristika χ = $chi je mimo stabilní interval [-4, 6] (topologická singularita prostoru)."
-            betti1 > 7 -> "Bettiho číslo β1 = $betti1 překročilo práh analytických děr (rozpad kauzální souvislosti)."
-            !shannonEntropy.isFinite() || shannonEntropy >= cap -> "Kritická Shannonova entropie (S = ${String.format("%.3f", shannonEntropy)} >= $cap) detekovala numerickou divergenci a ztrátu koherence."
+            betti1 > 7 -> "Bettiho číslo β₁ = $betti1 překročilo práh analytických děr (rozpad kauzální souvislosti)."
+            !shannonEntropy.isFinite() || shannonEntropy >= cap ->
+                "Kritická Shannonova entropie (S = ${OmnisCzechFormatter.decimal(shannonEntropy, 3)} ≥ ${OmnisCzechFormatter.decimal(cap, 2)}) detekovala numerickou divergenci a ztrátu koherence."
             else -> null
         }
 
@@ -126,7 +138,9 @@ object TopologicalInferenceEngine {
             eulerCharacteristic = chi,
             betti0 = betti0,
             betti1 = betti1,
+            betti2 = betti2,
             shannonEntropy = shannonEntropy,
+            entropyLimit = cap,
             isValid = isTopologyValid,
             failureReason = failureReason
         )
@@ -223,8 +237,8 @@ object TopologicalInferenceEngine {
         val diagnosticMsg = when {
             hasExplicitOverride -> "EXECUTIVE OVERRIDE AKTIVNÍ: Veto potlačeno oprávněním ADMIN_OPERATOR. Důvod: ${overrideJustification ?: "Operativní stabilizace"}. Do HMAC-SHA256 auditního ledgeru zapsán příznak OVERRIDE_ACTIVE."
             !metrics.isValid -> "ZERO-HALLUCINATION GATEKEEPER CLONA: ${metrics.failureReason} Systém vyžaduje ${remediationSteps.firstOrNull() ?: "manuální zásah"}."
-            percolation.isCascadeRiskActive -> "PERKOLAČNÍ NOUZOVÝ STAV: ${percolation.statusMessage}. Spouštím kaskádovou izolaci."
-            else -> "TOPOLOGICKY VERIFIKOVÁNO: Euler χ = ${metrics.eulerCharacteristic}, Betti β1 = ${metrics.betti1}, Entropie S = ${String.format("%.3f", metrics.shannonEntropy)}. Invarianty splněny."
+            percolation.isCascadeRiskActive -> "PERKOLAČNÍ NOUZOVÝ STAV: ${percolation.statusMessage} (p꜀ ≈ 0,38). Spouštím kaskádovou izolaci."
+            else -> "TOPOLOGICKY VERIFIKOVÁNO: χ = β₀ − β₁ + β₂ = ${metrics.eulerCharacteristic} (β₀=${metrics.betti0}, β₁=${metrics.betti1}, β₂=${metrics.betti2}), Entropie S = ${OmnisCzechFormatter.decimal(metrics.shannonEntropy, 3)} (rezerva ${OmnisCzechFormatter.decimal(metrics.entropyMargin, 3)}, ${metrics.entropyStatus}). Invarianty splněny."
         }
 
         val proofOfNecessity = if (hasExplicitOverride) {

@@ -15,19 +15,23 @@ class TensorOversightTest {
 
     @Test
     fun testTensionThresholdCalculationAndSelfHealingTrigger() {
-        // High confidence (0.95) -> Tension = 0.05 (< 0.3) -> should trigger autoregressive deep verification
-        val shouldTriggerOnLowTension = TensorMonitorService.shouldTriggerSelfHealing(0.95f)
-        assertTrue(shouldTriggerOnLowTension)
-        assertTrue(TensorMonitorService.cognitiveTension < 0.3f)
+        // Vysoká koherence C (0.95) a nízké pnutí σ (0.05) -> stabilní stav, nespouští samo-opravu
+        val shouldNotTriggerNominal = TensorMonitorService.shouldTriggerSelfHealing(0.95f)
+        assertFalse(shouldNotTriggerNominal)
+        assertEquals(0.05f, TensorMonitorService.stressTensorSigma.value, 0.01f)
 
-        // Low confidence (0.50) -> Tension = 0.50, but score < 0.65 -> should also trigger self-healing
-        val shouldTriggerOnLowConfidence = TensorMonitorService.shouldTriggerSelfHealing(0.50f)
-        assertTrue(shouldTriggerOnLowConfidence)
-        assertEquals(0.50f, TensorMonitorService.cognitiveTension, 0.01f)
+        // Nízká koherence C (0.20 < 0.30) a vysoké pnutí σ (0.80 >= 0.75) -> spustí samo-opravu
+        val shouldTriggerOnLowCoherence = TensorMonitorService.shouldTriggerSelfHealing(0.20f)
+        assertTrue(shouldTriggerOnLowCoherence)
+        assertEquals(0.80f, TensorMonitorService.cognitiveTension, 0.01f)
 
-        // Balanced confidence (0.70) -> Tension = 0.30 -> should not trigger self-healing
-        val shouldNotTrigger = TensorMonitorService.shouldTriggerSelfHealing(0.70f)
-        assertFalse(shouldNotTrigger)
+        // Střední koherence C (0.50 >= 0.30) a pnutí σ (0.50 < 0.75) -> nespouští samo-opravu
+        val shouldNotTriggerBalanced = TensorMonitorService.shouldTriggerSelfHealing(0.50f)
+        assertFalse(shouldNotTriggerBalanced)
+
+        // Ortogonální vysoké pnutí σ (0.80 >= 0.75) i při vyšší koherenci (0.80) -> spustí samo-opravu
+        val shouldTriggerOnOrthogonalStress = TensorMonitorService.shouldTriggerSelfHealing(0.80f, 0.80f)
+        assertTrue(shouldTriggerOnOrthogonalStress)
     }
 
     @Test
@@ -39,7 +43,7 @@ class TensorOversightTest {
             confidenceBefore = 0.52f,
             confidenceAfter = 0.95f,
             correctionType = "Doplnění chemické kinetiky",
-            triggerReason = "Kognitivní tenze < 0.3",
+            triggerReason = "Koherence C < 0,30 nebo pnutí σ ≥ 0,75",
             latencyMs = 450L
         )
 

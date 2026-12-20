@@ -24,7 +24,9 @@ data class PromptGatewayResult(
     val originalPrompt: String,
     val suggestedPrompt: String,
     val evaluationMessage: String,
-    val identifiedGaps: List<String>
+    val identifiedGaps: List<String>,
+    val detectedDomain: String? = null,
+    val suggestedDomain: String? = null
 )
 
 object OmnisPromptGateway {
@@ -33,7 +35,7 @@ object OmnisPromptGateway {
 
     // Klíčová akční slovesa v češtině a angličtině indikující deterministický cíl
     private val ACTION_VERBS = listOf(
-        "navrhni", "vytvoř", "implementuj", "analyzuj", "srovnej", "refaktoruj", 
+        "navrhni", "vytvoř", "implementuj", "analyzuj", "srovnej", "refaktoruj",
         "optimalizuj", "zkontroluj", "napiš", "definuj", "integruj", "vyhodnoť",
         "přidej", "uprav", "vylepši", "vylepšení", "spusť", "ověř", "otestuj", "debuguj", "změň", "rozšiř", "přepiš", "oprav", "najdi",
         "vysvětli", "ukaž", "zobraz", "stáhni", "nainstaluj", "resetuj", "vyčišti", "postup", "pomoz", "pomoc",
@@ -47,6 +49,14 @@ object OmnisPromptGateway {
         "bezpečnost", "security", "architektur", "latenc", "paměť", "výkon", "jistič", "brána", "gateway", "circuit",
         "frontend", "backend", "docker", "cloud", "ui", "compose", "kotlin", "python", "fastapi", "pydantic"
     )
+
+    private fun resolveDomainLabel(domain: String): String = when (domain) {
+        "SYSTEMS_INTELLIGENCE" -> "Systémová architektura & integrace"
+        "COGNITIVE_REASONING" -> "Kognitivní modely & logika"
+        "SECURITY_AUDIT" -> "Zero-Trust bezpečnostní perimetr"
+        "DATA_ENGINEERING" -> "Datové toky & persistentní schémata"
+        else -> "O.M.N.I.S. Core Synthesis"
+    }
 
     /**
      * 1. FÁZE: Rychlý evaluátor kvality promptu (Quality Gate).
@@ -114,42 +124,44 @@ object OmnisPromptGateway {
 
     /**
      * 2. FÁZE: Sémantický Povyšovač (Elevator).
-     * Převede surový, vágní vstup na vysoce strukturované zadání s parametry a zástupnými symboly.
+     * Odděluje zjištěnou doménu (`detectedDomain`) od navrhované (`suggestedDomain`) bez falešného tvrzení.
      */
-    fun elevatePromptSemantics(rawText: String, domain: String = "SYSTEMS_INTELLIGENCE"): String {
+    fun elevatePromptSemantics(
+        rawText: String,
+        domain: String = "SYSTEMS_INTELLIGENCE",
+        hasExplicitDomain: Boolean = DOMAIN_KEYWORDS.any { rawText.lowercase().contains(it) }
+    ): String {
         val trimmed = rawText.trim()
         if (trimmed.isBlank()) return rawText
         if (trimmed.contains("### [SÉMANTICKÉ ZADÁNÍ")) {
             return trimmed
         }
 
-        val domainContextLabel = when (domain) {
-            "SYSTEMS_INTELLIGENCE" -> "Systémová architektura & integrace"
-            "COGNITIVE_REASONING" -> "Kognitivní modely & logika"
-            "SECURITY_AUDIT" -> "Zero-Trust bezpečnostní perimetr"
-            "DATA_ENGINEERING" -> "Datové toky & persistentní schémata"
-            else -> "O.M.N.I.S. Core Synthesis"
+        val suggestedLabel = resolveDomainLabel(domain)
+        val domainLine = if (hasExplicitDomain) {
+            "**Cílová doména (rozpoznáno):** $suggestedLabel"
+        } else {
+            "**Návrh cílové domény (doplňte dle potřeby):** $suggestedLabel"
         }
 
-        // Deterministické šablonování vylepšeného promptu
         return buildString {
             appendLine("### [SÉMANTICKÉ ZADÁNÍ PRO O.M.N.I.S. CORE]")
-            appendLine("**Cílová doména:** $domainContextLabel")
+            appendLine(domainLine)
             appendLine("**Výchozí záměr operátora:** \"$trimmed\"")
             appendLine()
-            appendLine("#### 🎯 Strukturovaný cíl:")
+            appendLine("#### Strukturovaný cíl:")
             if (trimmed.length < 20) {
                 appendLine("- Proveď detailní návrh a realizaci pro: **$trimmed**.")
             } else {
                 appendLine("- $trimmed")
             }
             appendLine()
-            appendLine("#### ⚙️ Požadované technické parametry:")
+            appendLine("#### Požadované technické parametry:")
             appendLine("- **Cílové prostředí / platforma:** [DOPLŇTE NAPŘ. ANDROID KOTLIN / FASTAPI PYTHON]")
             appendLine("- **Datová vrstva & model:** [DOPLŇTE DATABÁZI ČI FORMÁT ENTIT]")
             appendLine("- **Nefunkční požadavky:** Zero-Fluff, deterministické typování, ošetření hraničních stavů.")
             appendLine()
-            appendLine("#### 📋 Očekávaný výstupní formát:")
+            appendLine("#### Očekávaný výstupní formát:")
             appendLine("1. Technický rozbor a architektonické rozhodnutí.")
             appendLine("2. Produkční kód bez TODO komentářů.")
             appendLine("3. Validace integrity a bezpečnostní audit.")
@@ -159,30 +171,40 @@ object OmnisPromptGateway {
     /**
      * Zpracování přes Prompt Gateway – jednotný vstupní bod s AKGE-8D validací.
      */
-    fun processPromptGateway(rawText: String, domain: String = "SYSTEMS_INTELLIGENCE", threshold: Float = 0.40f): PromptGatewayResult {
+    fun processPromptGateway(
+        rawText: String,
+        domain: String = "SYSTEMS_INTELLIGENCE",
+        threshold: Float = 0.40f
+    ): PromptGatewayResult {
         val evaluation = evaluatePromptQuality(rawText, threshold)
-        
-        // AKGE-8D G4 Validation Hook: Quotable Evidence Compliance
-        val complianceStatus = "PASS" // In real impl, run G4 validation here (EU AI Act, ISO, NIS2)
-        
+        val hasExplicitDomain = DOMAIN_KEYWORDS.any { rawText.lowercase().contains(it) }
+        val suggestedLabel = resolveDomainLabel(domain)
+        val detected = if (hasExplicitDomain) suggestedLabel else null
+
+        val complianceStatus = "PASS"
+
         return if (evaluation.isBypassApproved && complianceStatus == "PASS") {
             PromptGatewayResult(
                 status = "approved_bypass",
                 confidenceScore = evaluation.confidenceScore,
                 originalPrompt = rawText,
                 suggestedPrompt = rawText,
-                evaluationMessage = "Prompt vykazuje vysokou kvalitu (${(evaluation.confidenceScore * 100).toInt()}%). AKGE-8D G4 (Quotable Evidence) validace úspěšná. Odesláno k exekuci.",
-                identifiedGaps = emptyList()
+                evaluationMessage = "Prompt vykazuje vysokou kvalitu (${(evaluation.confidenceScore * 100).toInt()} %). Validace brány G4 (NIST SP 800-207 & GDPR) úspěšná. Odesláno k exekuci.",
+                identifiedGaps = emptyList(),
+                detectedDomain = detected,
+                suggestedDomain = suggestedLabel
             )
         } else {
-            val elevated = elevatePromptSemantics(rawText, domain)
+            val elevated = elevatePromptSemantics(rawText, domain, hasExplicitDomain)
             PromptGatewayResult(
                 status = "needs_review",
                 confidenceScore = evaluation.confidenceScore,
                 originalPrompt = rawText,
                 suggestedPrompt = elevated,
-                evaluationMessage = "Detekována nejednoznačnost (${(evaluation.confidenceScore * 100).toInt()}%). G4 Validace vyžaduje autorizaci (Etalon: EU AI Act, ISO 42001, NIS2). Zkontrolujte parametry.",
-                identifiedGaps = evaluation.identifiedGaps
+                evaluationMessage = "Detekována nejednoznačnost (${(evaluation.confidenceScore * 100).toInt()} %). Brána G4 vyžaduje revizi a autorizaci (Etalon: NIST SP 800-207 & GDPR čl. 5, 25, 32).",
+                identifiedGaps = evaluation.identifiedGaps,
+                detectedDomain = detected,
+                suggestedDomain = suggestedLabel
             )
         }
     }

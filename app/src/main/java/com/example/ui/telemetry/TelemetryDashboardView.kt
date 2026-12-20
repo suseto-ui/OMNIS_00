@@ -5,11 +5,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,6 +30,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.OmnisTelemetry
+import com.example.ui.common.PanelStateContainer
+import com.example.ui.common.PanelUiState
 import com.example.ui.theme.*
 import java.text.SimpleDateFormat
 import java.util.*
@@ -134,6 +135,52 @@ fun TelemetryDashboardView(
 
     var selectedFilter by remember { mutableStateOf("ALL") }
     var searchQuery by remember { mutableStateOf("") }
+    var showClearConfirmDialog by remember { mutableStateOf(false) }
+
+    if (showClearConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirmDialog = false },
+            containerColor = OmnisPanelDark,
+            title = {
+                Text(
+                    text = "Smazat systémové logy?",
+                    color = MaterialTheme.colorScheme.error,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+            },
+            text = {
+                Text(
+                    text = "Opravdu chcete nevratně vymazat všechny záznamy telemetrie (${logs.size})?",
+                    color = Color.White,
+                    fontSize = 12.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showClearConfirmDialog = false
+                        onClearLogs()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Smazat vše", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { showClearConfirmDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Zrušit")
+                }
+            }
+        )
+    }
 
     // Výpočet agregovaných metrik
     val errorCount = remember(logs) { logs.count { it.type == "ERROR" } }
@@ -176,7 +223,11 @@ fun TelemetryDashboardView(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
                 Icon(Icons.Default.Dns, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(22.dp))
                 Column {
                     Text(
@@ -211,7 +262,8 @@ fun TelemetryDashboardView(
                             }
                             clipboardManager.setText(AnnotatedString(exported))
                             Toast.makeText(context, "Telemetrie (${logs.size} záznamů) zkopírována do schránky", Toast.LENGTH_SHORT).show()
-                        }
+                        },
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
                         Icon(Icons.Default.ContentCopy, contentDescription = "Kopírovat logy", tint = OmnisCyan, modifier = Modifier.size(18.dp))
                     }
@@ -220,17 +272,24 @@ fun TelemetryDashboardView(
                 IconButton(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onClearLogs()
-                    }
+                        showClearConfirmDialog = true
+                    },
+                    enabled = logs.isNotEmpty(),
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                 ) {
-                    Icon(Icons.Default.DeleteSweep, contentDescription = "Smazat logy", tint = Color.Red.copy(alpha = 0.75f), modifier = Modifier.size(20.dp))
+                    Icon(
+                        Icons.Default.DeleteSweep,
+                        contentDescription = "Smazat logy",
+                        tint = if (logs.isNotEmpty()) MaterialTheme.colorScheme.error else OmnisTextMuted,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Přepínač sekcí Telemetrie (Logy vs. NIS2 ZK Audit)
+        // Přepínač sekcí Telemetrie (Logy vs. NIS2 ZK Audit) — jednotný akcent OmnisCyan
         var telemetrySection by remember { mutableStateOf(0) }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -241,10 +300,10 @@ fun TelemetryDashboardView(
                 shape = RoundedCornerShape(8.dp),
                 color = if (telemetrySection == 0) OmnisCyan.copy(alpha = 0.2f) else OmnisPanelDark,
                 border = BorderStroke(1.dp, if (telemetrySection == 0) OmnisCyan else OmnisBorderDark),
-                modifier = Modifier.weight(1f).height(36.dp).testTag("tab_telemetry_logs")
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("tab_telemetry_logs")
             ) {
                 Row(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -263,20 +322,20 @@ fun TelemetryDashboardView(
             Surface(
                 onClick = { telemetrySection = 1 },
                 shape = RoundedCornerShape(8.dp),
-                color = if (telemetrySection == 1) OmnisAmber.copy(alpha = 0.2f) else OmnisPanelDark,
-                border = BorderStroke(1.dp, if (telemetrySection == 1) OmnisAmber else OmnisBorderDark),
-                modifier = Modifier.weight(1f).height(36.dp).testTag("tab_telemetry_nis2")
+                color = if (telemetrySection == 1) OmnisCyan.copy(alpha = 0.2f) else OmnisPanelDark,
+                border = BorderStroke(1.dp, if (telemetrySection == 1) OmnisCyan else OmnisBorderDark),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("tab_telemetry_nis2")
             ) {
                 Row(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = if (telemetrySection == 1) OmnisAmber else OmnisTextMuted, modifier = Modifier.size(14.dp))
+                    Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = if (telemetrySection == 1) OmnisCyan else OmnisTextMuted, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "NIS2 ZK-AUDIT",
-                        color = if (telemetrySection == 1) OmnisAmber else OmnisTextMuted,
+                        color = if (telemetrySection == 1) OmnisCyan else OmnisTextMuted,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
@@ -355,44 +414,50 @@ fun TelemetryDashboardView(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // 4. Filtrační čipy podle závažnosti
-        val filters = listOf("ALL", "ERROR", "WARNING", "INFO", "PERFORMANCE", "COGNITIVE_DRIFT")
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        // 4. Filtrační čipy podle závažnosti s počtem položek
+        val filters = remember(logs) {
+            listOf(
+                Triple("ALL", "Vše (${logs.size})", OmnisCyan),
+                Triple("ERROR", "Chyby (${logs.count { it.type == "ERROR" }})", Color.Red),
+                Triple("WARNING", "Varování (${logs.count { it.type == "WARNING" }})", OmnisAmber),
+                Triple("INFO", "Info (${logs.count { it.type == "INFO" }})", OmnisCyan),
+                Triple("PERFORMANCE", "Výkon (${logs.count { it.type == "PERFORMANCE" }})", OmnisEmerald),
+                Triple("COGNITIVE_DRIFT", "Drift (${logs.count { it.type == "COGNITIVE_DRIFT" }})", OmnisViolet)
+            )
+        }
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            filters.forEach { filter ->
-                val isSelected = selectedFilter == filter
-                val chipColor = when (filter) {
-                    "ERROR" -> Color.Red
-                    "WARNING" -> OmnisAmber
-                    "INFO" -> OmnisCyan
-                    "PERFORMANCE" -> OmnisEmerald
-                    "COGNITIVE_DRIFT" -> OmnisViolet
-                    else -> OmnisCyan
-                }
-
+            items(filters) { (filterKey, label, chipColor) ->
+                val isSelected = selectedFilter == filterKey
                 Surface(
-                    shape = RoundedCornerShape(6.dp),
+                    shape = RoundedCornerShape(8.dp),
                     color = if (isSelected) chipColor.copy(alpha = 0.2f) else OmnisPanelDark,
                     border = BorderStroke(1.dp, if (isSelected) chipColor else OmnisBorderDark),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(8.dp))
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            selectedFilter = filter
+                            selectedFilter = filterKey
                         }
                 ) {
-                    Text(
-                        text = filter,
-                        color = if (isSelected) chipColor else OmnisTextMuted,
-                        fontSize = 9.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (isSelected) chipColor else OmnisTextMuted,
+                            fontSize = 10.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            fontFamily = FontFamily.Monospace,
+                            softWrap = false,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
@@ -408,25 +473,39 @@ fun TelemetryDashboardView(
             shape = RoundedCornerShape(12.dp),
             border = BorderStroke(1.dp, OmnisBorderDark)
         ) {
-            if (filteredLogs.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = if (searchQuery.isNotBlank() || selectedFilter != "ALL") 
-                            "Žádné logy neodpovídají zadanému filtru." 
-                        else 
-                            "Systémové logy jsou prázdné.",
-                        color = OmnisTextMuted,
-                        fontSize = 11.5.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
+            val logsPanelState: PanelUiState<List<OmnisTelemetry>> = if (filteredLogs.isEmpty()) {
+                PanelUiState.Empty(
+                    title = if (searchQuery.isNotBlank() || selectedFilter != "ALL") {
+                        "Žádné logy neodpovídají filtru"
+                    } else {
+                        "Systémové logy jsou prázdné"
+                    },
+                    detail = if (searchQuery.isNotBlank() || selectedFilter != "ALL") {
+                        "Upravte hledaný výraz nebo přepněte zpět na všechny záznamy."
+                    } else {
+                        "Telemetrická fronta zatím nezaznamenala žádné události."
+                    },
+                    resetActionLabel = if (searchQuery.isNotBlank() || selectedFilter != "ALL") "Zobrazit vše" else null,
+                    onResetAction = {
+                        searchQuery = ""
+                        selectedFilter = "ALL"
+                    }
+                )
             } else {
+                PanelUiState.Data(filteredLogs)
+            }
+
+            PanelStateContainer(
+                state = logsPanelState,
+                minHeightDp = 180,
+                testTagPrefix = "telemetry_logs_panel"
+            ) { visibleLogs ->
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(10.dp),
+                    contentPadding = PaddingValues(start = 10.dp, top = 10.dp, end = 10.dp, bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(filteredLogs, key = { it.id }) { log ->
+                    items(visibleLogs, key = { it.id }) { log ->
                         TelemetryLogItem(log)
                     }
                 }

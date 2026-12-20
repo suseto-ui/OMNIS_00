@@ -189,7 +189,7 @@ object AkgeTensorKernel {
             domainScores = initialWeights,
             customNodesCount = 8,
             customEdgesCount = DEFAULT_EDGES.size,
-            customFacesCount = 4
+            customFacesCount = 0
         )
         val percolation = TopologicalInferenceEngine.evalCascadeRisk(domainStatuses)
         val sigma = computeSystemStress(initialWeights)
@@ -542,7 +542,7 @@ object AkgeTensorKernel {
             domainScores = diffusedWeights,
             customNodesCount = 8,
             customEdgesCount = baselineCsrMatrix.values.size / 2,
-            customFacesCount = 4
+            customFacesCount = 0
         )
         val percolation = TopologicalInferenceEngine.evalCascadeRisk(domainStatuses)
         val sigma = computeSystemStress(diffusedWeights)
@@ -631,7 +631,7 @@ object AkgeTensorKernel {
             domainScores = updatedWeights,
             customNodesCount = 8,
             customEdgesCount = current.csrMatrix.values.size / 2,
-            customFacesCount = 4
+            customFacesCount = 0
         )
         val percolation = TopologicalInferenceEngine.evalCascadeRisk(domainStatuses)
         val sigma = computeSystemStress(updatedWeights)

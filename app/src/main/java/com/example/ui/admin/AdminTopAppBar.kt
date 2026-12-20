@@ -75,232 +75,123 @@ fun AdminTopAppBar(
         val isCompactWidth = maxWidth < 420.dp
         val isWideWidth = maxWidth >= 540.dp
 
-        TopAppBar(
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = OmnisBgDark,
-                titleContentColor = Color.White
-            ),
-            navigationIcon = {
-                IconButton(
-                    onClick = onMenuClick,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("admin_topbar_menu_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Menu,
-                        contentDescription = if (currentLang == AppLanguage.EN) "Open admin menu" else "Otevřít administrátorskou nabídku",
-                        tint = OmnisAmber
-                    )
-                }
-            },
-            title = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "O.M.N.I.S.",
-                        fontWeight = FontWeight.Black,
-                        fontSize = if (isCompactWidth) 15.sp else 16.sp,
-                        fontFamily = FontFamily.Default,
-                        letterSpacing = 0.6.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Visible
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(if (isCloudOnline) OmnisEmerald else Color(0xFFFF5252))
-                            .testTag("admin_topbar_online_dot")
-                    )
-                    if (!isCompactWidth) {
-                        Surface(
-                            color = OmnisAmber.copy(alpha = 0.15f),
-                            shape = RoundedCornerShape(4.dp),
-                            modifier = Modifier.border(0.5.dp, OmnisAmber, RoundedCornerShape(4.dp))
-                        ) {
-                            Text(
-                                text = getAdminTabTitle(activeTab, currentLang),
-                                color = OmnisAmber,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-
-                    if (isWideWidth && activeTab == OmnisTab.CHAT && activeThreadTitle.isNotBlank()) {
-                        Surface(
-                            color = OmnisPanelDark,
-                            shape = RoundedCornerShape(4.dp),
-                            modifier = Modifier.border(0.5.dp, OmnisBorderDark, RoundedCornerShape(4.dp))
-                        ) {
-                            Text(
-                                text = "🧵 $activeThreadTitle",
-                                color = OmnisAmber,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium,
-                                fontFamily = FontFamily.Monospace,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .widthIn(max = 120.dp)
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
-            },
-            actions = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(end = 2.dp)
-                ) {
-                    Surface(
-                        onClick = onToggleUserMode,
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) {
-                            OmnisEmerald.copy(alpha = 0.18f)
-                        } else {
-                            OmnisViolet.copy(alpha = 0.25f)
-                        },
-                        border = androidx.compose.foundation.BorderStroke(
-                            1.dp,
-                            if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) OmnisEmerald else OmnisViolet
-                        ),
-                        modifier = Modifier.minimumInteractiveComponentSize()
-                    ) {
-                        Text(
-                            text = if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) {
-                                if (currentLang == AppLanguage.EN) "🌱 Beg" else "🌱 Zač"
-                            } else {
-                                "⚡ Exp"
-                            },
-                            color = if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) OmnisEmerald else OmnisViolet,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Default,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                        )
-                    }
-
-                    Surface(
-                        onClick = onToggleEcoMode,
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (isEcoModeEnabled) OmnisEmerald.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.05f),
-                        border = androidx.compose.foundation.BorderStroke(
-                            1.dp,
-                            if (isEcoModeEnabled) OmnisEmerald else OmnisBorderDark
-                        ),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("admin_topbar_eco_mode_toggle")
-                    ) {
-                        Text(
-                            text = if (isCompactWidth) {
-                                if (isEcoModeEnabled) "🍃 ON" else "🍃 OFF"
-                            } else {
-                                if (isEcoModeEnabled) "🍃 Eco ON" else "🍃 Eco OFF"
-                            },
-                            color = if (isEcoModeEnabled) OmnisEmerald else OmnisTextMuted,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Default,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                        )
-                    }
-
-                    val isSpinning = syncStatus is com.example.data.CloudSqlSyncManager.SyncStatus.Syncing ||
-                            syncStatus is com.example.data.CloudSqlSyncManager.SyncStatus.Connecting
-                    val syncRotation = if (isSpinning) {
-                        rememberInfiniteTransition(label = "adm_sync_rot").animateFloat(
-                            initialValue = 0f,
-                            targetValue = 360f,
-                            animationSpec = infiniteRepeatable(
-                                animation = tween(1000, easing = LinearEasing),
-                                repeatMode = RepeatMode.Restart
-                            ),
-                            label = "adm_sync_spin"
-                        ).value
-                    } else {
-                        0f
-                    }
-                    val (syncTint, syncIcon) = when (syncStatus) {
-                        is com.example.data.CloudSqlSyncManager.SyncStatus.Syncing,
-                        is com.example.data.CloudSqlSyncManager.SyncStatus.Connecting -> Pair(OmnisCyan, Icons.Default.Sync)
-                        is com.example.data.CloudSqlSyncManager.SyncStatus.Offline -> Pair(OmnisAmber, Icons.Default.CloudOff)
-                        is com.example.data.CloudSqlSyncManager.SyncStatus.Success -> Pair(OmnisEmerald, Icons.Default.CloudDone)
-                        com.example.data.CloudSqlSyncManager.SyncStatus.Idle -> Pair(OmnisTextMuted, Icons.Default.Sync)
-                    }
-
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(OmnisBgDark)
+        ) {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = OmnisBgDark,
+                    titleContentColor = Color.White
+                ),
+                navigationIcon = {
                     IconButton(
-                        onClick = onSyncClick,
+                        onClick = onMenuClick,
                         modifier = Modifier
-                            .size(40.dp)
                             .minimumInteractiveComponentSize()
-                            .testTag("admin_topbar_cloudsql_sync_button")
+                            .testTag("admin_topbar_menu_button")
                     ) {
                         Icon(
-                            imageVector = syncIcon,
-                            contentDescription = if (currentLang == AppLanguage.EN) "PostgreSQL 17 Sync" else "PostgreSQL 17 Synchronizace",
-                            tint = syncTint,
-                            modifier = Modifier
-                                .size(19.dp)
-                                .then(if (isSpinning) Modifier.rotate(syncRotation) else Modifier)
+                            imageVector = Icons.Default.Menu,
+                            contentDescription = if (currentLang == AppLanguage.EN) "Open admin menu" else "Otevřít administrátorskou nabídku",
+                            tint = OmnisAmber
                         )
                     }
-
-                    if (!isCompactWidth && activeTab == OmnisTab.CHAT) {
-                        IconButton(
-                            onClick = onNewThreadClick,
+                },
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "O.M.N.I.S.",
+                            fontWeight = FontWeight.Black,
+                            fontSize = if (isCompactWidth) 15.sp else 16.sp,
+                            fontFamily = FontFamily.Default,
+                            letterSpacing = 0.6.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Box(
                             modifier = Modifier
-                                .size(40.dp)
-                                .minimumInteractiveComponentSize()
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.AddComment,
-                                contentDescription = OmnisStrings.topBarNewThread(currentLang),
-                                tint = OmnisAmber,
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(if (isCloudOnline) OmnisEmerald else MaterialTheme.colorScheme.error)
+                                .testTag("admin_topbar_online_dot")
+                        )
                     }
+                },
+                actions = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.padding(end = 4.dp)
+                    ) {
+                        val isSpinning = syncStatus is com.example.data.CloudSqlSyncManager.SyncStatus.Syncing ||
+                                syncStatus is com.example.data.CloudSqlSyncManager.SyncStatus.Connecting
+                        val syncRotation = if (isSpinning) {
+                            rememberInfiniteTransition(label = "adm_sync_rot").animateFloat(
+                                initialValue = 0f,
+                                targetValue = 360f,
+                                animationSpec = infiniteRepeatable(
+                                    animation = tween(1000, easing = LinearEasing),
+                                    repeatMode = RepeatMode.Restart
+                                ),
+                                label = "adm_sync_spin"
+                            ).value
+                        } else {
+                            0f
+                        }
+                        val (syncTint, syncIcon) = when (syncStatus) {
+                            is com.example.data.CloudSqlSyncManager.SyncStatus.Syncing,
+                            is com.example.data.CloudSqlSyncManager.SyncStatus.Connecting -> Pair(OmnisCyan, Icons.Default.Sync)
+                            is com.example.data.CloudSqlSyncManager.SyncStatus.Offline -> Pair(OmnisAmber, Icons.Default.CloudOff)
+                            is com.example.data.CloudSqlSyncManager.SyncStatus.Success -> Pair(OmnisEmerald, Icons.Default.CloudDone)
+                            com.example.data.CloudSqlSyncManager.SyncStatus.Idle -> Pair(OmnisTextMuted, Icons.Default.Sync)
+                        }
 
-                    var showAdminOverflowMenu by remember { mutableStateOf(false) }
-                    Box {
                         IconButton(
-                            onClick = { showAdminOverflowMenu = true },
+                            onClick = onSyncClick,
                             modifier = Modifier
-                                .size(48.dp)
                                 .minimumInteractiveComponentSize()
-                                .testTag("admin_topbar_more_button")
+                                .testTag("admin_topbar_cloudsql_sync_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Default.MoreVert,
-                                contentDescription = if (currentLang == AppLanguage.EN) "More options" else "Více možností",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
+                                imageVector = syncIcon,
+                                contentDescription = if (currentLang == AppLanguage.EN) "PostgreSQL 17 Sync" else "PostgreSQL 17 Synchronizace",
+                                tint = syncTint,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .then(if (isSpinning) Modifier.rotate(syncRotation) else Modifier)
                             )
                         }
+
+                        var showAdminOverflowMenu by remember { mutableStateOf(false) }
+                        Box {
+                            IconButton(
+                                onClick = { showAdminOverflowMenu = true },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("admin_topbar_more_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = if (currentLang == AppLanguage.EN) "More options" else "Více možností",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
 
                         DropdownMenu(
                             expanded = showAdminOverflowMenu,
                             onDismissRequest = { showAdminOverflowMenu = false },
                             modifier = Modifier.background(OmnisPanelDark)
                         ) {
-                            if (isCompactWidth && activeTab == OmnisTab.CHAT) {
+                            if (activeTab == OmnisTab.CHAT) {
                                 DropdownMenuItem(
                                     text = {
                                         Row(
@@ -489,10 +380,118 @@ fun AdminTopAppBar(
                                 }
                             )
                         }
+                        }
                     }
                 }
+            )
+
+            // Kompaktní sekundární stavová lišta (Beg/Exp, Eco ON/OFF, aktivní karta a vlákno)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(OmnisPanelDark.copy(alpha = 0.72f))
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    color = OmnisAmber.copy(alpha = 0.15f),
+                    shape = RoundedCornerShape(4.dp),
+                    modifier = Modifier.border(0.5.dp, OmnisAmber, RoundedCornerShape(4.dp))
+                ) {
+                    Text(
+                        text = getAdminTabTitle(activeTab, currentLang),
+                        color = OmnisAmber,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                    )
+                }
+
+                if (activeTab == OmnisTab.CHAT && activeThreadTitle.isNotBlank()) {
+                    Surface(
+                        color = OmnisBgDark,
+                        shape = RoundedCornerShape(4.dp),
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .border(0.5.dp, OmnisBorderDark, RoundedCornerShape(4.dp))
+                    ) {
+                        Text(
+                            text = "🧵 $activeThreadTitle",
+                            color = OmnisAmber,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                        )
+                    }
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+
+                Surface(
+                    onClick = onToggleUserMode,
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) {
+                        OmnisEmerald.copy(alpha = 0.18f)
+                    } else {
+                        OmnisViolet.copy(alpha = 0.25f)
+                    },
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) OmnisEmerald else OmnisViolet
+                    ),
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Text(
+                        text = if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) {
+                            if (currentLang == AppLanguage.EN) "🌱 Beg" else "🌱 Zač"
+                        } else {
+                            "⚡ Exp"
+                        },
+                        color = if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) OmnisEmerald else OmnisViolet,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Default,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    )
+                }
+
+                Surface(
+                    onClick = onToggleEcoMode,
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isEcoModeEnabled) OmnisEmerald.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.05f),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (isEcoModeEnabled) OmnisEmerald else OmnisBorderDark
+                    ),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("admin_topbar_eco_mode_toggle")
+                ) {
+                    Text(
+                        text = if (isEcoModeEnabled) "🍃 Eco ON" else "🍃 Eco OFF",
+                        color = if (isEcoModeEnabled) OmnisEmerald else OmnisTextMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Default,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    )
+                }
             }
-        )
+            HorizontalDivider(color = OmnisBorderDark, thickness = 0.5.dp)
+        }
     }
 }
 

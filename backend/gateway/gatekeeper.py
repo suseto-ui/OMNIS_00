@@ -88,7 +88,7 @@ _CZ_RC_RE = re.compile(r"\b\d{6}/\d{3,4}\b")
 _IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,26}\b")
 _CARD_RE = re.compile(r"\b(?:4\d{12}(?:\d{3})?|5[1-5]\d{14}|6(?:011|5\d{2})\d{12}|3[47]\d{13})\b")
 _API_KEY_RE = re.compile(
-    r"(?:AIza[0-9A-Za-z\-_]{20,}|sk-(?:proj-|live-|test-)?[0-9A-Za-z\-_]{16,}|"
+    r"(?:AIza[0-9A-Za-z\-_]{20,}|AQ\.[0-9A-Za-z\-_.]{12,}|sk-(?:proj-|live-|or-v1-|test-)?[0-9A-Za-z\-_]{16,}|"
     r"gsk_[0-9A-Za-z\-_]{16,}|xai-[0-9A-Za-z\-_]{16,}|ghp_[0-9A-Za-z]{20,}|"
     r"Bearer\s+[A-Za-z0-9\-._~+/]+=*|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})"
 )
@@ -239,7 +239,7 @@ class GatekeeperG1G6:
         audit_sink: Optional[Callable[[Dict[str, Any]], None]],
         strict_tensor_gates: bool = True,
     ) -> str:
-        norm = "EU AI Act 2024/1689 Art. 5 (Klasifikace rizik G2)"
+        norm = "EU AI Act — nařízení (EU) 2024/1689 (čl. 5, čl. 50) & sémantická hustota (G2)"
         lower = query.lower()
         hit = next((pat for pat in _G2_PROHIBITED_PATTERNS if pat in lower), None)
         token_count = sum(1 for tok in query.split(" ") if len(tok) >= 2)
@@ -247,14 +247,14 @@ class GatekeeperG1G6:
         # PROČ: Běžné krátké dotazy a pozdravy v konverzaci nesmí blokovat G2 jen kvůli nízké tokenové hustotě.
         if hit is not None or (strict_tensor_gates and token_count < 2):
             reason = (
-                f"G2 selhala: zakázaná AI praktika dle EU AI Act ('{hit}')."
+                f"G2 selhala: zakázaná AI praktika dle nařízení (EU) 2024/1689 ('{hit}')."
                 if hit is not None
                 else f"G2 selhala: nedostatečná sémantická hustota vstupu (tokeny={token_count} < 2)."
             )
             cls._abort("G2", norm, reason, trail, prev_hash, audit_sink)
 
         return cls._record_pass(
-            "G2", norm, f"tokens={token_count}", "Sémantická a EU AI Act validace splněna.", trail, prev_hash, audit_sink
+            "G2", norm, f"tokens={token_count}", "Sémantická validace a kontrola čl. 5 a čl. 50 AI Act splněna.", trail, prev_hash, audit_sink
         )
 
     @classmethod
@@ -268,7 +268,7 @@ class GatekeeperG1G6:
         audit_sink: Optional[Callable[[Dict[str, Any]], None]],
         strict_tensor_gates: bool = True,
     ) -> str:
-        norm = "Směrnice NIS2 Art. 21 & CSR Kauzalita (G3)"
+        norm = "NIS2 čl. 21 & národní zákon o kybernetické bezpečnosti + kauzalita SYS -> LAW (G3)"
         lower = query.lower()
         hit = next((pat for pat in _G3_NIS2_PATTERNS if pat in lower), None)
 
@@ -291,12 +291,12 @@ class GatekeeperG1G6:
             reason = (
                 f"G3 selhala: detekován kybernetický útočný vektor ('{hit}')."
                 if hit is not None
-                else f"G3 selhala: přerušená kauzální cesta v CSR grafu (hrany={context_edges_count})."
+                else f"G3 selhala: přerušená kauzální cesta SYS -> LAW v CSR grafu (hrany={context_edges_count})."
             )
             cls._abort("G3", norm, reason, trail, prev_hash, audit_sink)
 
         return cls._record_pass(
-            "G3", norm, f"causal_hops={len(path)}", "NIS2 a CSR kauzální prostupnost ověřeny.", trail, prev_hash, audit_sink
+            "G3", norm, f"causal_hops={len(path)}", "Prevence kybernetických vektorů a kauzální prostupnost SYS -> LAW ověřeny.", trail, prev_hash, audit_sink
         )
 
     @classmethod
@@ -307,7 +307,7 @@ class GatekeeperG1G6:
         prev_hash: str,
         audit_sink: Optional[Callable[[Dict[str, Any]], None]],
     ) -> Tuple[str, bool, str]:
-        norm = "ISO/IEC 42001 & NIST SP 800-207 Zero-Trust (G4)"
+        norm = "NIST SP 800-207 Zero-Trust & GDPR čl. 5, 25, 32 (G4)"
         lower = query.lower()
         hit = next((pat for pat in _G4_ZERO_TRUST_PATTERNS if pat in lower), None)
         if hit is not None:

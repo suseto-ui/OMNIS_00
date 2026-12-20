@@ -140,6 +140,9 @@ object OmnisGeminiClient {
     private val _lastOnlineError = MutableStateFlow<String?>(null)
     val lastOnlineError: StateFlow<String?> = _lastOnlineError.asStateFlow()
 
+    private val _lastTierAttempts = MutableStateFlow<List<com.example.ui.common.TierAttemptTelemetry>>(emptyList())
+    val lastTierAttempts: StateFlow<List<com.example.ui.common.TierAttemptTelemetry>> = _lastTierAttempts.asStateFlow()
+
     @Volatile
     private var lastBackendProxyReason: String? = null
 
@@ -236,12 +239,18 @@ object OmnisGeminiClient {
             _activeKeyName.value = when {
                 !hasAuth -> "Vyžadováno přihlášení k backendu"
                 isAdmin && execCfg != null -> {
-                    val slotInfo = if (execCfg.keyRotationMode.equals("MANUAL", ignoreCase = true)) {
+                    val isManual = execCfg.keyRotationMode.equals("MANUAL", ignoreCase = true)
+                    val slotInfo = if (isManual) {
                         execCfg.pinnedKeySlot ?: execCfg.activeKeySlot ?: "GEMINI_PRIMARY"
                     } else {
                         execCfg.activeKeySlot ?: "3-klíčová sekvence"
                     }
-                    "Vault ${execCfg.keyRotationMode}: $slotInfo ($summaryCount aktivních)"
+                    val modeLabel = if (isManual) {
+                        com.example.ui.common.VaultSelectionMode.MANUAL_OVERRIDE.czechLabel
+                    } else {
+                        com.example.ui.common.VaultSelectionMode.AUTO_ROTATION.czechLabel
+                    }
+                    "$modeLabel ($slotInfo • $summaryCount aktivních)"
                 }
                 summaryCount > 0 -> "Sovereign Backend Vault ($summaryCount aktivních slotů)"
                 else -> "Sovereign Backend Proxy (Server Vault)"
@@ -608,9 +617,10 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
             "Sovereign Backend Vault ($keySlotUsed)"
         } else {
             val adminSlot = com.example.config.DynamicRuntimeConfigManager.getEffectiveAdminKeySlot()
-            if (adminSlot != null) "Vault MANUAL: $adminSlot" else "Sovereign Backend Vault"
+            if (adminSlot != null) "${com.example.ui.common.VaultSelectionMode.MANUAL_OVERRIDE.czechLabel}: $adminSlot" else "Sovereign Backend Vault"
         }
         _lastOnlineError.value = null
+        _lastTierAttempts.value = emptyList()
         lastBackendProxyReason = null
         lastBackendHttpTelemetry = httpTelemetry
         lastFailureReportedToBreaker = false
@@ -622,6 +632,54 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
         com.example.gateway.OmnisCircuitBreaker.reportSuccess(httpTelemetry)
         persona?.let { _activePersona.value = it }
         entropy?.let { _systemEntropy.value = it }
+    }
+
+    fun clearLastOnlineError() {
+        _lastOnlineError.value = null
+        _lastTierAttempts.value = emptyList()
+        lastBackendProxyReason = null
+        lastFailureKind = GatewayFailureKind.NONE
+        lastFailureUserMessage = null
+    }
+
+    @androidx.annotation.VisibleForTesting
+    fun setTierAttemptsForTesting(attempts: List<com.example.ui.common.TierAttemptTelemetry>) {
+        _lastTierAttempts.value = attempts
+    }
+
+    private fun parseTierAttempts(json: JSONObject?): List<com.example.ui.common.TierAttemptTelemetry> {
+        if (json == null) return emptyList()
+        val structured = json.optJSONArray("tier_attempts")
+        if (structured != null && structured.length() > 0) {
+            val list = mutableListOf<com.example.ui.common.TierAttemptTelemetry>()
+            for (i in 0 until structured.length()) {
+                val item = structured.optJSONObject(i) ?: continue
+                list.add(
+                    com.example.ui.common.TierAttemptTelemetry(
+                        tierIndex = item.optInt("tier_index", i + 1),
+                        provider = item.optString("provider", "UNKNOWN"),
+                        modelId = item.optString("model_id", "unknown"),
+                        slotAlias = item.optString("slot_alias", ""),
+                        httpStatus = item.optInt("http_status", 0).takeIf { it > 0 },
+                        latencyMs = item.optLong("latency_ms", 0L),
+                        errorCode = item.optString("error_code", "").takeIf { it.isNotBlank() },
+                        errorDetail = item.optString("error_detail", "").takeIf { it.isNotBlank() }
+                    )
+                )
+            }
+            if (list.isNotEmpty()) return list
+        }
+        val legacyTiers = json.optJSONArray("tiers_tried") ?: return emptyList()
+        return (0 until legacyTiers.length()).mapNotNull { idx ->
+            val raw = legacyTiers.optString(idx).trim()
+            if (raw.isEmpty()) null
+            else com.example.ui.common.TierAttemptTelemetry(
+                tierIndex = idx + 1,
+                provider = raw.substringBefore(":").ifBlank { "TIER_${idx + 1}" },
+                modelId = raw.substringAfter(":", raw),
+                errorDetail = raw
+            )
+        }
     }
 
     private fun parseBackendErrorMeta(
@@ -738,12 +796,17 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
         okHttpClient.newCall(cascadeReq).execute().use { resp ->
             val bodyStr = resp.body?.string().orEmpty()
             val telemetry = com.example.gateway.HttpResponseTelemetryParser.fromOkHttpResponse(resp, bodyStr)
+            val parsedErrorJson = runCatching { JSONObject(bodyStr) }.getOrNull()
+            val parsedAttempts = parseTierAttempts(parsedErrorJson)
+            if (parsedAttempts.isNotEmpty()) {
+                _lastTierAttempts.value = parsedAttempts
+            }
             if (!resp.isSuccessful) {
                 val reason = extractProxyErrorReason(resp.code, bodyStr, telemetry)
                 com.example.gateway.OmnisCircuitBreaker.reportEndpointFailure(
                     "cascade", resp.code, reason, telemetry.retryAfterSeconds
                 )
-                val shouldTripBreaker = resp.code == 429 || resp.code >= 500
+                val shouldTripBreaker = resp.code == 429 || resp.code == 404 || resp.code >= 500
                 recordProxyHttpFailure(telemetry, reason, reportToBreaker = shouldTripBreaker, rawBody = bodyStr)
                 return com.example.gateway.BackendProxyResponse(null, telemetry)
             }
@@ -752,7 +815,8 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                 lastBackendProxyReason = "Serverová kaskáda /api/v1/inference/cascade vrátila prázdnou odpověď."
                 lastFailureKind = GatewayFailureKind.SERVER_UNAVAILABLE
                 lastFailureUserMessage = "Služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu."
-                com.example.gateway.OmnisCircuitBreaker.updateQuotaFromTelemetry(telemetry)
+                com.example.gateway.OmnisCircuitBreaker.reportFailure(telemetry, lastBackendProxyReason!!)
+                lastFailureReportedToBreaker = true
                 return com.example.gateway.BackendProxyResponse(null, telemetry)
             }
             val json = try {
@@ -762,6 +826,8 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                 lastBackendProxyReason = "Serverová kaskáda vrátila neplatnou odpověď (není JSON)."
                 lastFailureKind = GatewayFailureKind.SERVER_UNAVAILABLE
                 lastFailureUserMessage = "Služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu."
+                com.example.gateway.OmnisCircuitBreaker.reportFailure(telemetry, lastBackendProxyReason!!)
+                lastFailureReportedToBreaker = true
                 return com.example.gateway.BackendProxyResponse(null, telemetry)
             }
             val statusStr = json.optString("status", "")
@@ -794,20 +860,27 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                 )
                 return com.example.gateway.BackendProxyResponse(mapped, telemetry)
             }
-            val tiers = json.optJSONArray("tiers_tried")?.let { arr ->
-                (0 until arr.length()).mapNotNull { idx -> arr.optString(idx).takeIf { it.isNotBlank() } }
-            }.orEmpty()
+            val tiers = parsedAttempts.map { "Tier ${it.tierIndex}: ${it.provider}/${it.modelId}" }
             lastBackendHttpTelemetry = telemetry
-            lastBackendProxyReason = if (tiers.isEmpty()) {
+            val exhaustedReason = if (tiers.isEmpty()) {
                 "Backend /api/v1/inference/cascade běží, ale nemá v serverovém trezoru aktivní LLM klíč."
             } else {
-                "Serverová LLM kaskáda je dočasně vyčerpaná (vyzkoušeno: ${tiers.joinToString()})."
+                "Serverová LLM kaskáda je dočasně vyčerpaná (${tiers.joinToString()})."
             }
+            lastBackendProxyReason = exhaustedReason
+            _lastOnlineError.value = exhaustedReason
             val (kind, userMsg, reqId) = parseBackendErrorMeta(resp.code, bodyStr, telemetry)
             lastFailureKind = kind
             lastFailureUserMessage = userMsg
             lastFailureRequestId = reqId
-            com.example.gateway.OmnisCircuitBreaker.updateQuotaFromTelemetry(telemetry)
+            if (kind != GatewayFailureKind.AUTH_401) {
+                val effectiveCode = parsedAttempts.lastOrNull()?.httpStatus ?: if (resp.code in 200..299) 503 else resp.code
+                val effectiveTelemetry = telemetry.copy(httpCode = effectiveCode, serverDetail = exhaustedReason)
+                com.example.gateway.OmnisCircuitBreaker.reportFailure(effectiveTelemetry, exhaustedReason)
+                lastFailureReportedToBreaker = true
+            } else {
+                com.example.gateway.OmnisCircuitBreaker.updateQuotaFromTelemetry(telemetry)
+            }
             return com.example.gateway.BackendProxyResponse(null, telemetry)
         }
     }

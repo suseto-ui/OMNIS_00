@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -60,7 +61,9 @@ import com.example.data.OmnisRecord
 import com.example.telemetry.OmnisPhysicalTelemetryBridge
 import com.example.ui.theme.*
 import com.example.ui.octagon.*
+import com.example.ui.common.OmnisCzechFormatter
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OctagonDashboard(
     records: List<OmnisRecord>,
@@ -174,11 +177,15 @@ fun OctagonDashboard(
         OmnisCorrelationEngine.calculateWeightedSystemicEquilibrium(currentVectorMap, currentWeights)
     }
 
-    Box(modifier = Modifier.fillMaxSize().testTag("octagon_dashboard")) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .testTag("octagon_dashboard")
+    ) {
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // Hero Composite Card
@@ -223,10 +230,10 @@ fun OctagonDashboard(
 
                         // Stavová lišta hybridní fúze a tlačítko PDF exportu
                         Spacer(modifier = Modifier.height(10.dp))
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
@@ -234,17 +241,19 @@ fun OctagonDashboard(
                                 border = androidx.compose.foundation.BorderStroke(1.dp, OmnisEmerald.copy(alpha = 0.4f))
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Box(modifier = Modifier.size(6.dp).background(OmnisEmerald, CircleShape))
                                     Text(
-                                        text = "FÚZE: TELEMETRIE HW (${(telemetrySnapshot.batteryLevel * 100).toInt()}% BAT, ${(telemetrySnapshot.memoryPressure * 100).toInt()}% RAM)",
+                                        text = "FÚZE: TELEMETRIE HW (${(telemetrySnapshot.batteryLevel * 100).toInt()} % BAT, ${(telemetrySnapshot.memoryPressure * 100).toInt()} % RAM)",
                                         color = OmnisEmerald,
-                                        fontSize = 9.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace
+                                        fontFamily = FontFamily.Monospace,
+                                        softWrap = false,
+                                        maxLines = 1
                                     )
                                 }
                             }
@@ -265,14 +274,14 @@ fun OctagonDashboard(
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan),
                                 shape = RoundedCornerShape(8.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                 modifier = Modifier
-                                    .height(28.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("btn_export_8d_pdf")
                             ) {
-                                Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = Color.Black, modifier = Modifier.size(13.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("8D PDF Report", color = Color.Black, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                                Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("8D PDF Report", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, softWrap = false, maxLines = 1)
                             }
                         }
 
@@ -302,45 +311,53 @@ fun OctagonDashboard(
                         Spacer(modifier = Modifier.height(14.dp))
 
                         // Přepínač zobrazení: Radar vs. Časové trendy vs. Křížové tření
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            FilterChip(
-                                selected = activeViewMode == "RADAR",
-                                onClick = { activeViewMode = "RADAR" },
-                                label = { Text("RADAROVÝ POLYGON", fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold) },
-                                leadingIcon = { Icon(Icons.Default.Radar, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = OmnisCyan.copy(alpha = 0.2f),
-                                    selectedLabelColor = OmnisCyan,
-                                    selectedLeadingIconColor = OmnisCyan
+                            item {
+                                FilterChip(
+                                    selected = activeViewMode == "RADAR",
+                                    onClick = { activeViewMode = "RADAR" },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    label = { Text("RADAROVÝ POLYGON", fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1) },
+                                    leadingIcon = { Icon(Icons.Default.Radar, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = OmnisCyan.copy(alpha = 0.2f),
+                                        selectedLabelColor = OmnisCyan,
+                                        selectedLeadingIconColor = OmnisCyan
+                                    )
                                 )
-                            )
-                            FilterChip(
-                                selected = activeViewMode == "TIME_SERIES",
-                                onClick = { activeViewMode = "TIME_SERIES" },
-                                label = { Text("ČASOVÝ VÝVOJ & EMA", fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold) },
-                                leadingIcon = { Icon(Icons.Default.Timeline, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = OmnisCyan.copy(alpha = 0.2f),
-                                    selectedLabelColor = OmnisCyan,
-                                    selectedLeadingIconColor = OmnisCyan
+                            }
+                            item {
+                                FilterChip(
+                                    selected = activeViewMode == "TIME_SERIES",
+                                    onClick = { activeViewMode = "TIME_SERIES" },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    label = { Text("ČASOVÝ VÝVOJ & EMA", fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1) },
+                                    leadingIcon = { Icon(Icons.Default.Timeline, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = OmnisCyan.copy(alpha = 0.2f),
+                                        selectedLabelColor = OmnisCyan,
+                                        selectedLeadingIconColor = OmnisCyan
+                                    )
                                 )
-                            )
-                            FilterChip(
-                                selected = activeViewMode == "FRICTION",
-                                onClick = { activeViewMode = "FRICTION" },
-                                label = { Text("KŘÍŽOVÉ TŘENÍ", fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold) },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.CompareArrows, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = OmnisAmber.copy(alpha = 0.2f),
-                                    selectedLabelColor = OmnisAmber,
-                                    selectedLeadingIconColor = OmnisAmber
+                            }
+                            item {
+                                FilterChip(
+                                    selected = activeViewMode == "FRICTION",
+                                    onClick = { activeViewMode = "FRICTION" },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    label = { Text("KŘÍŽOVÉ TŘENÍ", fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1) },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.CompareArrows, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = OmnisCyan.copy(alpha = 0.2f),
+                                        selectedLabelColor = OmnisCyan,
+                                        selectedLeadingIconColor = OmnisCyan
+                                    )
                                 )
-                            )
+                            }
                         }
 
                         Spacer(modifier = Modifier.height(14.dp))
@@ -421,21 +438,21 @@ fun OctagonDashboard(
                                         .fillMaxWidth()
                                         .padding(top = 6.dp)
                                 ) {
-                                    Row(
+                                    FlowRow(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Row(
-                                            modifier = Modifier.weight(1f),
+                                            modifier = Modifier.weight(1f, fill = false),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             Icon(Icons.Default.Warning, contentDescription = null, tint = OmnisRed, modifier = Modifier.size(16.dp))
                                             Text(
-                                                text = "Detekována anomálie tenzoru (Δ ≥ 0.35): ${anomalies.joinToString(", ")}",
+                                                text = "Detekována anomálie tenzoru (Δ ≥ 0,35): ${anomalies.joinToString(", ")}",
                                                 color = OmnisRed,
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.SemiBold,
@@ -455,12 +472,12 @@ fun OctagonDashboard(
                                                 }
                                             },
                                             colors = ButtonDefaults.buttonColors(containerColor = OmnisRed),
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                            modifier = Modifier.height(28.dp)
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                            modifier = Modifier.heightIn(min = 48.dp)
                                         ) {
-                                            Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(12.dp), tint = Color.White)
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Mitigovat", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                                            Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color.White)
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Mitigovat", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
                                         }
                                     }
                                 }
@@ -520,11 +537,9 @@ fun OctagonDashboard(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                LazyRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     val profiles = listOf(
                                         "UNIFORM" to "Standardní",
@@ -532,27 +547,29 @@ fun OctagonDashboard(
                                         "BUDGET_FIRST" to "Ekonomie & Rozpočet",
                                         "GREEN_FIRST" to "Ekologie & Společnost"
                                     )
-                                    profiles.forEach { (profileId, label) ->
+                                    items(profiles) { (profileId, label) ->
                                         val selected = activePriorityProfile == profileId
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = if (selected) OmnisCyan.copy(alpha = 0.25f) else OmnisBorderDark.copy(alpha = 0.5f),
-                                            border = androidx.compose.foundation.BorderStroke(
-                                                1.dp,
-                                                if (selected) OmnisCyan else OmnisBorderDark
-                                            ),
-                                            modifier = Modifier
-                                                .clickable { activePriorityProfile = profileId }
-                                        ) {
-                                            Text(
-                                                text = label,
-                                                color = if (selected) Color.White else OmnisTextMuted,
-                                                fontSize = 9.sp,
-                                                fontFamily = FontFamily.Monospace,
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { activePriorityProfile = profileId },
+                                            modifier = Modifier.heightIn(min = 48.dp),
+                                            label = {
+                                                Text(
+                                                    text = label,
+                                                    fontSize = 10.sp,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                                    softWrap = false,
+                                                    maxLines = 1
+                                                )
+                                            },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = OmnisCyan.copy(alpha = 0.25f),
+                                                selectedLabelColor = Color.White,
+                                                containerColor = OmnisBorderDark.copy(alpha = 0.5f),
+                                                labelColor = OmnisTextMuted
                                             )
-                                        }
+                                        )
                                     }
                                 }
 
@@ -611,16 +628,15 @@ fun OctagonDashboard(
                                 Spacer(modifier = Modifier.height(8.dp))
 
                                 // Leverage point recommendation
-                                Row(
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    Column(modifier = Modifier.weight(1f, fill = false)) {
                                         Text("PÁKOVÝ BOD (LEVERAGE POINT):", color = OmnisEmerald, fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
                                         Text("Zesílení domény ${systemicAnalysis.leverageDomain} přinese maximální pozitivní kaskádový zisk napříč 8D maticí.", color = OmnisTextMuted, fontSize = 10.sp)
                                     }
-                                    Spacer(modifier = Modifier.width(8.dp))
                                     Button(
                                         onClick = {
                                             val prompt = "APLIKOVAT SYSTÉMOVÝ IMPULS NA PÁKOVÝ BOD [${systemicAnalysis.leverageDomain}]: " +
@@ -634,13 +650,13 @@ fun OctagonDashboard(
                                             }
                                         },
                                         colors = ButtonDefaults.buttonColors(containerColor = OmnisEmerald),
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                         shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier.height(30.dp)
+                                        modifier = Modifier.heightIn(min = 48.dp)
                                     ) {
                                         Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = null, tint = Color.Black, modifier = Modifier.size(14.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Intervenovat", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Intervenovat", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
                                     }
                                 }
                             }
@@ -748,13 +764,13 @@ fun OctagonDashboard(
                                     val isFixed = fixedDomains.contains(selectedDimension)
                                     IconButton(
                                         onClick = { onToggleFix(selectedDimension) },
-                                        modifier = Modifier.size(24.dp)
+                                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                     ) {
                                         Icon(
                                             imageVector = if (isFixed) Icons.Default.Lock else Icons.Default.LockOpen,
-                                            contentDescription = null,
+                                            contentDescription = if (isFixed) "Odemknout dimenzi $selectedDimension" else "Uzamknout dimenzi $selectedDimension",
                                             tint = if (isFixed) Color(0xFFFFD700) else OmnisTextMuted,
-                                            modifier = Modifier.size(14.dp)
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
                                 }
@@ -828,13 +844,13 @@ fun OctagonDashboard(
                                         }
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = selectedDomainDetails.second),
-                                    modifier = Modifier.fillMaxWidth().height(28.dp),
-                                    contentPadding = PaddingValues(0.dp),
-                                    shape = RoundedCornerShape(6.dp)
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                    shape = RoundedCornerShape(8.dp)
                                 ) {
-                                    Icon(Icons.Default.Analytics, contentDescription = null, tint = Color.Black, modifier = Modifier.size(12.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Analyzovat doménu ${selectedDimension}", color = Color.Black, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                    Icon(Icons.Default.Analytics, contentDescription = null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Analyzovat doménu ${selectedDimension}", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -844,26 +860,27 @@ fun OctagonDashboard(
                         Spacer(modifier = Modifier.height(10.dp))
 
                         // Multi-Layer Defensive Engine Status
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Icon(Icons.Default.Shield, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(13.dp))
-                                Text("DEFENSE ARCHITECTURE:", color = OmnisCyan, fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                                Text("OBRANNÁ ARCHITEKTURA:", color = OmnisCyan, fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
                             }
-                            Text("MULTI-LAYER AKTIVNÍ", color = OmnisEmerald, fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                            Text("MULTI-LAYER AKTIVNÍ", color = OmnisEmerald, fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
                         }
 
-                        Row(
+                        FlowRow(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text("Jistič: V provozu (CLOSED)", color = OmnisTextMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-                            Text("Jury: Flash 1.5 Triangulace", color = OmnisTextMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                            Text("Jury: Multi-model Triangulace", color = OmnisTextMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
                         }
                     }
                 }
@@ -879,15 +896,15 @@ fun OctagonDashboard(
                         .fillMaxWidth()
                         .testTag("summary_report_hero_card")
                 ) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f, fill = false),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
@@ -924,13 +941,14 @@ fun OctagonDashboard(
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.width(10.dp))
                         Button(
                             onClick = { showSummaryReportDialog = true },
                             colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan),
                             shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            modifier = Modifier.testTag("btn_generate_8d_summary_report")
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_generate_8d_summary_report")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Analytics,
@@ -944,7 +962,9 @@ fun OctagonDashboard(
                                 color = Color.Black,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.5.sp,
-                                fontFamily = FontFamily.Monospace
+                                fontFamily = FontFamily.Monospace,
+                                softWrap = false,
+                                maxLines = 1
                             )
                         }
                     }
@@ -992,14 +1012,16 @@ fun OctagonDashboard(
                                 fixedDomains.forEach { onToggleFix(it) }
                                 Toast.makeText(context, "Všechny fixace uvolněny", Toast.LENGTH_SHORT).show()
                             },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                            modifier = Modifier.height(24.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Text(
                                 text = "Uvolnit vše",
                                 color = OmnisCyan,
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                softWrap = false,
+                                maxLines = 1
                             )
                         }
                     }
@@ -1008,16 +1030,16 @@ fun OctagonDashboard(
 
             // Ontological Simulation Presets
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    item {
                     SuggestionChip(
                         onClick = { showSummaryReportDialog = true },
                         icon = { Icon(Icons.Default.Assessment, contentDescription = null, modifier = Modifier.size(14.dp), tint = OmnisCyan) },
-                        label = { Text("Souhrnná 8D Zpráva", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold) },
+                        label = { Text("Souhrnná 8D Zpráva", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1) },
                         colors = SuggestionChipDefaults.suggestionChipColors(
                             containerColor = OmnisCyan.copy(alpha = 0.2f),
                             labelColor = OmnisCyan
@@ -1026,8 +1048,10 @@ fun OctagonDashboard(
                             enabled = true,
                             borderColor = OmnisCyan
                         ),
-                        modifier = Modifier.testTag("chip_generate_summary_report")
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("chip_generate_summary_report")
                     )
+                    }
+                    item {
                     SuggestionChip(
                         onClick = { onSimChange(0.95f, 0.20f, 0.45f, 0.40f, 0.90f, 0.98f, 0.50f, 0.35f) },
                         label = { Text("Max Sec / Nízký rozpočet", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
@@ -1162,11 +1186,14 @@ fun OctagonDashboard(
                         border = SuggestionChipDefaults.suggestionChipBorder(
                             enabled = true,
                             borderColor = OmnisAmber.copy(alpha = 0.5f)
-                        )
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
+                    }
+                    item {
                     SuggestionChip(
                         onClick = { onSimChange(0.70f, 0.70f, 0.70f, 0.70f, 0.70f, 0.70f, 0.70f, 0.70f) },
-                        label = { Text("Vyvážený Reset (0.70)", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                        label = { Text("Vyvážený Reset (0,70)", fontSize = 11.sp, fontFamily = FontFamily.Monospace, softWrap = false, maxLines = 1) },
                         colors = SuggestionChipDefaults.suggestionChipColors(
                             containerColor = OmnisBorderDark,
                             labelColor = OmnisCyan
@@ -1174,8 +1201,11 @@ fun OctagonDashboard(
                         border = SuggestionChipDefaults.suggestionChipBorder(
                             enabled = true,
                             borderColor = OmnisBorderDark
-                        )
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
+                    }
+                    item {
                     // Custom Preset Slot 1 (Load / Save on Long Press via icon action)
                     SuggestionChip(
                         onClick = {
@@ -1432,7 +1462,7 @@ fun OctagonDashboard(
                                 }
                             },
                             icon = { Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(14.dp), tint = OmnisAmber) },
-                            label = { Text("${playbackSpeedMultiplier}x Rychlost", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                            label = { Text("${OmnisCzechFormatter.decimal(playbackSpeedMultiplier.toDouble(), 1)}× Rychlost", fontSize = 11.sp, fontFamily = FontFamily.Monospace, softWrap = false, maxLines = 1) },
                             colors = SuggestionChipDefaults.suggestionChipColors(
                                 containerColor = OmnisAmber.copy(alpha = 0.15f),
                                 labelColor = OmnisAmber
@@ -1440,8 +1470,10 @@ fun OctagonDashboard(
                             border = SuggestionChipDefaults.suggestionChipBorder(
                                 enabled = true,
                                 borderColor = OmnisAmber.copy(alpha = 0.5f)
-                            )
+                            ),
+                            modifier = Modifier.heightIn(min = 48.dp)
                         )
+                        }
                     }
                 }
             }
@@ -1745,12 +1777,13 @@ fun OctagonDashboard(
                             onClick = {
                                 selectedIds = if (isSelected) selectedIds - record.id else selectedIds + record.id
                             },
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                         ) {
                             Icon(
                                 imageVector = if (isSelected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
                                 contentDescription = "Vybrat prvek",
-                                tint = if (isSelected) OmnisViolet else OmnisTextMuted
+                                tint = if (isSelected) OmnisViolet else OmnisTextMuted,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                         Spacer(modifier = Modifier.width(12.dp))
@@ -1819,6 +1852,7 @@ fun OctagonDashboard(
             visible = selectedIds.size >= 2,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
                 .padding(bottom = 24.dp)
         ) {
             ExtendedFloatingActionButton(
@@ -2003,7 +2037,12 @@ fun ComparisonModal(
                             )
                         }
                     }
-                    IconButton(onClick = onDismiss, modifier = Modifier.testTag("btn_close_comparison_modal")) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("btn_close_comparison_modal")
+                    ) {
                         Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = OmnisTextMuted)
                     }
                 }
@@ -2285,9 +2324,7 @@ fun OctagonDimensionSliderCard(
                 ) {
                     IconButton(
                         onClick = onToggleFix, 
-                        modifier = Modifier
-                            .size(36.dp)
-                            .minimumInteractiveComponentSize()
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
                         Icon(
                             imageVector = if (isFixed) Icons.Default.Lock else icon, 
@@ -2367,6 +2404,7 @@ fun OctagonDimensionSliderCard(
 /**
  * Komponenta pro křížovou analýzu tření a synergií mezi 8D doménami.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OctagonFrictionView(
     frictions: List<DomainFrictionPair>,
@@ -2445,19 +2483,19 @@ fun OctagonFrictionView(
                         lineHeight = 14.sp
                     )
                     Spacer(modifier = Modifier.height(6.dp))
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Napětí: ${(pair.frictionScore * 100).toInt()}%",
+                            text = "Napětí: ${(pair.frictionScore * 100).toInt()} %",
                             color = cardBorder,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (isFriction && onCreateCompensatoryGoal != null) {
                                 Button(
                                     onClick = {
@@ -2472,13 +2510,13 @@ fun OctagonFrictionView(
                                         Toast.makeText(context, "Cíl byl úspěšně převzat do Autonomních Cílů!", Toast.LENGTH_SHORT).show()
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan),
-                                    shape = RoundedCornerShape(6.dp),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    modifier = Modifier.height(26.dp)
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
-                                    Icon(Icons.Default.Check, contentDescription = null, tint = Color.Black, modifier = Modifier.size(12.dp))
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text("Převzít do cílů", color = Color.Black, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                    Icon(Icons.Default.Check, contentDescription = null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Převzít do cílů", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
                                 }
                             }
                             if (isFriction && onDirectMitigate != null) {
@@ -2489,11 +2527,11 @@ fun OctagonFrictionView(
                                         onDirectMitigate(prompt)
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = OmnisAmber),
-                                    shape = RoundedCornerShape(6.dp),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    modifier = Modifier.height(26.dp)
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
-                                    Text("Harmonizovat", color = Color.Black, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                    Text("Harmonizovat", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
                                 }
                             }
                         }

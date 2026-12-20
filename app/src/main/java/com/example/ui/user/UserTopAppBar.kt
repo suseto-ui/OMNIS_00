@@ -64,194 +64,91 @@ fun UserTopAppBar(
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val isCompactWidth = maxWidth < 420.dp
-        val isWideWidth = maxWidth >= 540.dp
 
-        TopAppBar(
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = OmnisBgDark,
-                titleContentColor = Color.White
-            ),
-            navigationIcon = {
-                IconButton(
-                    onClick = onMenuClick,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("user_topbar_menu_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Menu,
-                        contentDescription = if (isEnglish) "Open menu" else "Otevřít nabídku",
-                        tint = Color.White
-                    )
-                }
-            },
-            title = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "O.M.N.I.S.",
-                        fontWeight = FontWeight.Black,
-                        fontSize = if (isCompactWidth) 15.sp else 16.sp,
-                        fontFamily = FontFamily.Default,
-                        letterSpacing = 0.6.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Visible
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(if (isCloudOnline) OmnisEmerald else Color(0xFFFF5252))
-                    )
-                    if (!isCompactWidth) {
-                        Surface(
-                            color = OmnisCyan.copy(alpha = 0.15f),
-                            shape = RoundedCornerShape(4.dp),
-                            modifier = Modifier.border(0.5.dp, OmnisCyan, RoundedCornerShape(4.dp))
-                        ) {
-                            Text(
-                                text = getUserTabTitle(activeTab, currentLang),
-                                color = OmnisCyan,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-
-                    if (isWideWidth && activeTab == OmnisTab.CHAT && activeThreadTitle.isNotBlank()) {
-                        Surface(
-                            color = OmnisPanelDark,
-                            shape = RoundedCornerShape(4.dp),
-                            modifier = Modifier.border(0.5.dp, OmnisBorderDark, RoundedCornerShape(4.dp))
-                        ) {
-                            Text(
-                                text = "🧵 $activeThreadTitle",
-                                color = OmnisTextLight,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium,
-                                fontFamily = FontFamily.Monospace,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .widthIn(max = 100.dp)
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
-            },
-            actions = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(end = 2.dp)
-                ) {
-                    Surface(
-                        onClick = onToggleUserMode,
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) {
-                            OmnisEmerald.copy(alpha = 0.18f)
-                        } else {
-                            OmnisViolet.copy(alpha = 0.25f)
-                        },
-                        border = androidx.compose.foundation.BorderStroke(
-                            1.dp,
-                            if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) OmnisEmerald else OmnisViolet
-                        ),
-                        modifier = Modifier.minimumInteractiveComponentSize()
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                        ) {
-                            Text(
-                                text = if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) {
-                                    if (isEnglish) "🌱 Beg" else "🌱 Zač"
-                                } else {
-                                    "⚡ Exp"
-                                },
-                                color = if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) OmnisEmerald else OmnisViolet,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Default,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-
-                    Surface(
-                        onClick = onToggleEcoMode,
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (isEcoModeEnabled) OmnisEmerald.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.05f),
-                        border = androidx.compose.foundation.BorderStroke(
-                            1.dp,
-                            if (isEcoModeEnabled) OmnisEmerald else OmnisBorderDark
-                        ),
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(OmnisBgDark)
+        ) {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = OmnisBgDark,
+                    titleContentColor = Color.White
+                ),
+                navigationIcon = {
+                    IconButton(
+                        onClick = onMenuClick,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .testTag("user_topbar_eco_mode_toggle")
+                            .testTag("user_topbar_menu_button")
                     ) {
+                        Icon(
+                            imageVector = Icons.Default.Menu,
+                            contentDescription = if (isEnglish) "Open menu" else "Otevřít nabídku",
+                            tint = Color.White
+                        )
+                    }
+                },
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "O.M.N.I.S.",
+                            fontWeight = FontWeight.Black,
+                            fontSize = if (isCompactWidth) 15.sp else 16.sp,
+                            fontFamily = FontFamily.Default,
+                            letterSpacing = 0.6.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
                         Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                        ) {
-                            Text(
-                                text = if (isCompactWidth) {
-                                    if (isEcoModeEnabled) "🍃 ON" else "🍃 OFF"
-                                } else {
-                                    if (isEcoModeEnabled) "🍃 Eco ON" else "🍃 Eco OFF"
-                                },
-                                color = if (isEcoModeEnabled) OmnisEmerald else OmnisTextMuted,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Default,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-
-                    if (!isCompactWidth && activeTab == OmnisTab.CHAT) {
-                        IconButton(
-                            onClick = onNewThreadClick,
                             modifier = Modifier
-                                .size(40.dp)
-                                .minimumInteractiveComponentSize()
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.AddComment,
-                                contentDescription = OmnisStrings.topBarNewThread(currentLang),
-                                tint = OmnisCyan,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(if (isCloudOnline) OmnisEmerald else MaterialTheme.colorScheme.error)
+                        )
                     }
-
-                    var showOverflowMenu by remember { mutableStateOf(false) }
-                    Box {
-                        IconButton(
-                            onClick = { showOverflowMenu = true },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .minimumInteractiveComponentSize()
-                                .testTag("user_topbar_more_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.MoreVert,
-                                contentDescription = if (isEnglish) "More options" else "Více možností",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
+                },
+                actions = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.padding(end = 4.dp)
+                    ) {
+                        if (activeTab == OmnisTab.CHAT) {
+                            IconButton(
+                                onClick = onNewThreadClick,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AddComment,
+                                    contentDescription = OmnisStrings.topBarNewThread(currentLang),
+                                    tint = OmnisCyan,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
                         }
+
+                        var showOverflowMenu by remember { mutableStateOf(false) }
+                        Box {
+                            IconButton(
+                                onClick = { showOverflowMenu = true },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("user_topbar_more_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = if (isEnglish) "More options" else "Více možností",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
 
                         DropdownMenu(
                             expanded = showOverflowMenu,
@@ -444,10 +341,126 @@ fun UserTopAppBar(
                                 }
                             )
                         }
+                        }
+                    }
+                }
+            )
+
+            // Kompaktní sekundární stavová lišta (Beg/Exp, Eco ON/OFF, aktivní karta a vlákno)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(OmnisPanelDark.copy(alpha = 0.72f))
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    color = OmnisCyan.copy(alpha = 0.15f),
+                    shape = RoundedCornerShape(4.dp),
+                    modifier = Modifier.border(0.5.dp, OmnisCyan, RoundedCornerShape(4.dp))
+                ) {
+                    Text(
+                        text = getUserTabTitle(activeTab, currentLang),
+                        color = OmnisCyan,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                    )
+                }
+
+                if (activeTab == OmnisTab.CHAT && activeThreadTitle.isNotBlank()) {
+                    Surface(
+                        color = OmnisBgDark,
+                        shape = RoundedCornerShape(4.dp),
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .border(0.5.dp, OmnisBorderDark, RoundedCornerShape(4.dp))
+                    ) {
+                        Text(
+                            text = "🧵 $activeThreadTitle",
+                            color = OmnisTextLight,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                        )
+                    }
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+
+                Surface(
+                    onClick = onToggleUserMode,
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) {
+                        OmnisEmerald.copy(alpha = 0.18f)
+                    } else {
+                        OmnisViolet.copy(alpha = 0.25f)
+                    },
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) OmnisEmerald else OmnisViolet
+                    ),
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) {
+                                if (isEnglish) "🌱 Beg" else "🌱 Zač"
+                            } else {
+                                "⚡ Exp"
+                            },
+                            color = if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) OmnisEmerald else OmnisViolet,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Default,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = onToggleEcoMode,
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isEcoModeEnabled) OmnisEmerald.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.05f),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (isEcoModeEnabled) OmnisEmerald else OmnisBorderDark
+                    ),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("user_topbar_eco_mode_toggle")
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = if (isEcoModeEnabled) "🍃 Eco ON" else "🍃 Eco OFF",
+                            color = if (isEcoModeEnabled) OmnisEmerald else OmnisTextMuted,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Default,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
             }
-        )
+            HorizontalDivider(color = OmnisBorderDark, thickness = 0.5.dp)
+        }
     }
 }
 

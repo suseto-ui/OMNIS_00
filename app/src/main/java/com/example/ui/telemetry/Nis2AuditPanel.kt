@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import com.example.security.nis2.Nis2Pillar
 import com.example.security.nis2.Nis2ZkAuditCertificate
 import com.example.security.nis2.Nis2ZkAuditEngine
+import com.example.ui.common.OmnisCzechFormatter
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -164,7 +166,7 @@ fun Nis2AuditPanel(
                         Column(modifier = Modifier.padding(8.dp)) {
                             Text("INDEX SHODY (NIS2)", color = OmnisTextMuted, fontSize = 8.5.sp, fontFamily = FontFamily.Monospace)
                             Text(
-                                text = "${String.format("%.1f", currentCompliance * 100)} %",
+                                text = "${OmnisCzechFormatter.decimal(currentCompliance * 100f, 1)} %",
                                 color = if (currentCompliance >= 0.80f) OmnisEmerald else OmnisAmber,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 15.sp,
@@ -183,7 +185,7 @@ fun Nis2AuditPanel(
                         Column(modifier = Modifier.padding(8.dp)) {
                             Text("SANKČNÍ RIZIKO", color = OmnisTextMuted, fontSize = 8.5.sp, fontFamily = FontFamily.Monospace)
                             Text(
-                                text = "${String.format("%.1f", currentRisk * 100)} %",
+                                text = "${OmnisCzechFormatter.decimal(currentRisk * 100f, 1)} %",
                                 color = if (currentRisk <= 0.10f) OmnisEmerald else if (currentRisk <= 0.40f) OmnisAmber else Color.Red,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 15.sp,
@@ -226,7 +228,7 @@ fun Nis2AuditPanel(
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan),
                 shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.weight(1f).height(38.dp).testTag("btn_generate_zk_cert")
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_generate_zk_cert")
             ) {
                 Icon(Icons.Default.Lock, contentDescription = null, tint = Color.Black, modifier = Modifier.size(14.dp))
                 Spacer(modifier = Modifier.width(4.dp))
@@ -243,7 +245,7 @@ fun Nis2AuditPanel(
                 },
                 border = BorderStroke(1.dp, OmnisViolet),
                 shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.weight(1f).height(38.dp).testTag("btn_copy_audit_report")
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_copy_audit_report")
             ) {
                 Icon(Icons.Default.ContentCopy, contentDescription = null, tint = OmnisViolet, modifier = Modifier.size(14.dp))
                 Spacer(modifier = Modifier.width(4.dp))
@@ -266,35 +268,44 @@ fun Nis2AuditPanel(
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold
                 )
-                Row(
+                LazyRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    FilterChip(
-                        selected = isSimulationMfaActive,
-                        onClick = { isSimulationMfaActive = !isSimulationMfaActive },
-                        label = { Text("MFA Enforced", fontSize = 9.sp) },
-                        leadingIcon = {
-                            Icon(if (isSimulationMfaActive) Icons.Default.Check else Icons.Default.Close, contentDescription = null, modifier = Modifier.size(12.dp))
-                        }
-                    )
-                    FilterChip(
-                        selected = isSimulationOidcActive,
-                        onClick = { isSimulationOidcActive = !isSimulationOidcActive },
-                        label = { Text("OIDC / RBAC", fontSize = 9.sp) },
-                        leadingIcon = {
-                            Icon(if (isSimulationOidcActive) Icons.Default.Check else Icons.Default.Close, contentDescription = null, modifier = Modifier.size(12.dp))
-                        }
-                    )
-                    FilterChip(
-                        selected = simulationVulnCount == 0,
-                        onClick = { simulationVulnCount = if (simulationVulnCount == 0) 3 else 0 },
-                        label = { Text(if (simulationVulnCount == 0) "Zero Vulns" else "3x CVE Vuln", fontSize = 9.sp) },
-                        leadingIcon = {
-                            Icon(if (simulationVulnCount == 0) Icons.Default.Shield else Icons.Default.BugReport, contentDescription = null, modifier = Modifier.size(12.dp))
-                        }
-                    )
+                    item {
+                        FilterChip(
+                            selected = isSimulationMfaActive,
+                            onClick = { isSimulationMfaActive = !isSimulationMfaActive },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            label = { Text("MFA Enforced", fontSize = 10.sp, softWrap = false, maxLines = 1) },
+                            leadingIcon = {
+                                Icon(if (isSimulationMfaActive) Icons.Default.Check else Icons.Default.Close, contentDescription = null, modifier = Modifier.size(14.dp))
+                            }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = isSimulationOidcActive,
+                            onClick = { isSimulationOidcActive = !isSimulationOidcActive },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            label = { Text("OIDC / RBAC", fontSize = 10.sp, softWrap = false, maxLines = 1) },
+                            leadingIcon = {
+                                Icon(if (isSimulationOidcActive) Icons.Default.Check else Icons.Default.Close, contentDescription = null, modifier = Modifier.size(14.dp))
+                            }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = simulationVulnCount == 0,
+                            onClick = { simulationVulnCount = if (simulationVulnCount == 0) 3 else 0 },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            label = { Text(if (simulationVulnCount == 0) "Zero Vulns" else "3x CVE Vuln", fontSize = 10.sp, softWrap = false, maxLines = 1) },
+                            leadingIcon = {
+                                Icon(if (simulationVulnCount == 0) Icons.Default.Shield else Icons.Default.BugReport, contentDescription = null, modifier = Modifier.size(14.dp))
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -325,9 +336,9 @@ fun Nis2AuditPanel(
                                 clipboardManager.setText(AnnotatedString(cert.commitmentHash))
                                 Toast.makeText(context, "Hash zkopírován", Toast.LENGTH_SHORT).show()
                             },
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                         ) {
-                            Icon(Icons.Default.ContentCopy, contentDescription = "Kopírovat hash", tint = OmnisAmber, modifier = Modifier.size(12.dp))
+                            Icon(Icons.Default.ContentCopy, contentDescription = "Kopírovat hash", tint = OmnisAmber, modifier = Modifier.size(16.dp))
                         }
                     }
                     SelectionContainer {
@@ -361,6 +372,7 @@ fun Nis2AuditPanel(
 
         LazyColumn(
             modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             items(pillars, key = { it.id }) { pillar ->

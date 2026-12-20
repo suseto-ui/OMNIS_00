@@ -95,6 +95,33 @@ CANONICAL_GEMINI_SLOTS: Tuple[str, ...] = (
     "GEMINI_BACKUP_3",
 )
 
+GEMINI_SLOT_ALIASES: Dict[str, str] = {
+    "GEMINI_API_KEY": "GEMINI_PRIMARY",
+    "GEMINI_API_KEY1": "GEMINI_PRIMARY",
+    "GEMINI_API_KEY_1": "GEMINI_PRIMARY",
+    "GEMINI_PRIMARY": "GEMINI_PRIMARY",
+    "GEMINI_API_KEY2": "GEMINI_BACKUP_2",
+    "GEMINI_API_KEY_2": "GEMINI_BACKUP_2",
+    "GEMINI_BACKUP_2": "GEMINI_BACKUP_2",
+    "GEMINI_API_KEY3": "GEMINI_BACKUP_3",
+    "GEMINI_API_KEY_3": "GEMINI_BACKUP_3",
+    "GEMINI_BACKUP_3": "GEMINI_BACKUP_3",
+}
+
+
+def is_valid_gemini_key_format(raw_key: str) -> bool:
+    cleaned = (raw_key or "").strip()
+    if len(cleaned) < 16 or any(ch.isspace() for ch in cleaned):
+        return False
+    return cleaned.startswith(("AIza", "AQ.")) or len(cleaned) >= 20
+
+
+def mask_key_tail_only(raw_key: str) -> str:
+    cleaned = (raw_key or "").strip()
+    if len(cleaned) >= 4:
+        return f"••••{cleaned[-4:]}"
+    return "***" if cleaned else "[NENÍ NASTAVEN]"
+
 CANONICAL_GEMINI_MODELS: Tuple[str, ...] = (
     "gemini-3.5-flash",
     "gemini-2.5-flash",
@@ -173,13 +200,13 @@ class GeminiKeyPool:
                 return None
 
             raw = val
-            if not raw.startswith("AIza"):
+            if not raw.startswith(("AIza", "AQ.")):
                 unm = _unmask_key(raw)
-                if unm:
+                if unm and unm.isprintable() and not any(ch.isspace() for ch in unm):
                     raw = unm
             if raw and raw not in seen_keys:
                 seen_keys.add(raw)
-                return (env_name, raw)
+                return (GEMINI_SLOT_ALIASES.get(env_name.upper(), env_name), raw)
             return None
 
         # Prioritní řazení 3-klíčové sekvence: 1 -> 2 -> 3 -> další
@@ -212,8 +239,9 @@ class GeminiKeyPool:
         logger.info(f"GeminiKeyPool: Inicializováno {len(self.entries)} klíčů: {[e.name for e in self.entries]}")
 
     def _add_entry(self, name: str, raw_key: str) -> None:
-        masked = f"{raw_key[:6]}...{raw_key[-4:]}" if len(raw_key) > 10 else "***"
-        self.entries.append(GeminiKeyEntry(name=name, raw_key=raw_key, masked=masked))
+        canonical = GEMINI_SLOT_ALIASES.get(name.strip().upper(), name.strip().upper())
+        masked = mask_key_tail_only(raw_key)
+        self.entries.append(GeminiKeyEntry(name=canonical, raw_key=raw_key, masked=masked))
 
     def _refresh_cooldowns(self) -> None:
         now = time.time()
@@ -227,8 +255,10 @@ class GeminiKeyPool:
         if not slot_name:
             return None
         target = slot_name.strip().upper()
+        canonical_target = GEMINI_SLOT_ALIASES.get(target, target)
         for idx, entry in enumerate(self.entries):
-            if entry.name.strip().upper() == target:
+            entry_norm = entry.name.strip().upper()
+            if entry_norm == target or entry_norm == canonical_target or GEMINI_SLOT_ALIASES.get(entry_norm, entry_norm) == canonical_target:
                 return idx
         return None
 
@@ -457,8 +487,9 @@ class GeminiKeyPool:
             if not cleaned or cleaned in seen_keys:
                 continue
             seen_keys.add(cleaned)
-            masked = f"{cleaned[:6]}...{cleaned[-4:]}" if len(cleaned) > 10 else "***"
-            new_entries.append(GeminiKeyEntry(name=slot_name, raw_key=cleaned, masked=masked))
+            canonical_slot = GEMINI_SLOT_ALIASES.get(str(slot_name or "").strip().upper(), str(slot_name or "").strip().upper())
+            masked = mask_key_tail_only(cleaned)
+            new_entries.append(GeminiKeyEntry(name=canonical_slot, raw_key=cleaned, masked=masked))
 
         self.entries = new_entries
         self._clients.clear()

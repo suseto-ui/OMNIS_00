@@ -65,7 +65,10 @@ data class RemoteModelSpec(
     val priority: Int,
     val maxTokens: Int,
     val isDefaultEco: Boolean,
-    val isDefaultPro: Boolean
+    val isDefaultPro: Boolean,
+    val isAvailable: Boolean = true,
+    val isReachable: Boolean = true,
+    val unavailableReason: String? = null
 )
 
 data class RemotePersonaSpec(
@@ -176,6 +179,34 @@ object DynamicRuntimeConfigManager {
         "GEMINI_BACKUP_3"
     )
 
+    val SLOT_ALIAS_MAP = mapOf(
+        "GEMINI_API_KEY" to "GEMINI_PRIMARY",
+        "GEMINI_API_KEY1" to "GEMINI_PRIMARY",
+        "GEMINI_API_KEY2" to "GEMINI_BACKUP_2",
+        "GEMINI_API_KEY3" to "GEMINI_BACKUP_3"
+    )
+
+    fun normalizeSlotAlias(slotName: String): String {
+        val clean = slotName.trim().uppercase()
+        return SLOT_ALIAS_MAP[clean] ?: clean
+    }
+
+    data class VaultCountSnapshot(
+        val totalKeyCount: Int,
+        val activeKeyCount: Int,
+        val pausedKeyCount: Int
+    )
+
+    fun computeVaultCounts(keys: List<VaultKeySummary>): VaultCountSnapshot {
+        val active = keys.count { it.isActive }
+        val paused = (keys.size - active).coerceAtLeast(0)
+        return VaultCountSnapshot(
+            totalKeyCount = keys.size,
+            activeKeyCount = active,
+            pausedKeyCount = paused
+        )
+    }
+
     val UNIFIED_FALLBACK_MODELS = listOf(
         RemoteModelSpec(
             modelId = "gemini-3.5-flash",
@@ -220,6 +251,20 @@ object DynamicRuntimeConfigManager {
             maxTokens = 16384,
             isDefaultEco = false,
             isDefaultPro = true
+        ),
+        RemoteModelSpec(
+            modelId = "gemma4:e4b",
+            provider = "ollama_self_hosted",
+            displayName = "Gemma 4 E4B (Ollama Self-Hosted)",
+            tier = "eco",
+            capabilities = listOf("text", "dialectic"),
+            priority = 55,
+            maxTokens = 8192,
+            isDefaultEco = false,
+            isDefaultPro = false,
+            isAvailable = false,
+            isReachable = false,
+            unavailableReason = "Ollama endpoint není nakonfigurován"
         ),
         RemoteModelSpec(
             modelId = "llama-3.3-70b-versatile",
@@ -320,12 +365,12 @@ object DynamicRuntimeConfigManager {
     }
 
     fun getModelsForCapability(capability: String): List<RemoteModelSpec> {
-        val current = getUnifiedModels()
+        val current = getUnifiedModels().filter { it.isAvailable && it.isReachable }
         return current.filter { capability in it.capabilities }.sortedBy { it.priority }
     }
 
     fun getPreferredTextModel(ecoMode: Boolean): String {
-        val models = getUnifiedModels()
+        val models = getUnifiedModels().filter { it.isAvailable && it.isReachable }
         if (ecoMode) {
             models.firstOrNull { it.isDefaultEco }?.let { return it.modelId }
         } else {
@@ -338,12 +383,18 @@ object DynamicRuntimeConfigManager {
     fun getEffectiveExecutionModel(ecoMode: Boolean = false): String {
         val isAdmin = OmnisAuthService.effectiveRole() == UserRole.ADMIN_OPERATOR
         val execCfg = _adminExecutionConfig.value
-        if (isAdmin && execCfg != null && execCfg.executionModel.isNotBlank()) {
+        val availableIds = getUnifiedModels().filter { it.isAvailable && it.isReachable }.map { it.modelId }.toSet()
+        if (isAdmin && execCfg != null && execCfg.executionModel.isNotBlank() &&
+            (availableIds.isEmpty() || execCfg.executionModel in availableIds)
+        ) {
             return execCfg.executionModel
         }
-        val userPref = _bootstrapConfig.value?.preferences?.preferredModel?.takeIf { it.isNotBlank() }
+        val userPref = _bootstrapConfig.value?.preferences?.preferredModel
+            ?.takeIf { it.isNotBlank() && (availableIds.isEmpty() || it in availableIds) }
         return userPref ?: getPreferredTextModel(ecoMode)
     }
+
+    fun activeAdminModelId(ecoMode: Boolean = false): String = getEffectiveExecutionModel(ecoMode)
 
     fun getEffectiveAdminKeySlot(): String? {
         if (OmnisAuthService.effectiveRole() != UserRole.ADMIN_OPERATOR) return null
@@ -796,16 +847,28 @@ object DynamicRuntimeConfigManager {
             val m = modelsArr.getJSONObject(i)
             val capsArr = m.optJSONArray("capabilities") ?: JSONArray()
             val caps = (0 until capsArr.length()).map { c -> capsArr.optString(c) }
+            val prov = m.optString("provider", "gemini")
+            val isOllama = prov.equals("ollama_self_hosted", ignoreCase = true) || m.optString("model_id").startsWith("gemma4:")
+            val isAvail = m.optBoolean("is_available", !isOllama)
+            val isReach = m.optBoolean("is_reachable", isAvail)
+            val unavailReason = if (m.isNull("unavailable_reason")) {
+                if (!isAvail || !isReach) "Endpoint modelu není nakonfigurován" else null
+            } else {
+                m.optString("unavailable_reason").takeIf { it.isNotBlank() }
+            }
             RemoteModelSpec(
                 modelId = m.optString("model_id"),
-                provider = m.optString("provider", "gemini"),
+                provider = prov,
                 displayName = m.optString("display_name", m.optString("model_id")),
                 tier = m.optString("tier", "eco"),
                 capabilities = caps,
                 priority = m.optInt("priority", 100),
                 maxTokens = m.optInt("max_tokens", 4096),
                 isDefaultEco = m.optBoolean("is_default_eco", false),
-                isDefaultPro = m.optBoolean("is_default_pro", false)
+                isDefaultPro = m.optBoolean("is_default_pro", false),
+                isAvailable = isAvail,
+                isReachable = isReach,
+                unavailableReason = unavailReason
             )
         }
 

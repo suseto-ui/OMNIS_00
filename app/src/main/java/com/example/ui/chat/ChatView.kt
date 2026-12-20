@@ -147,7 +147,8 @@ fun ChatView(
                 viewModel.onQueryChange(injected)
                 showModularSheet = false
             },
-            latestRecords = records
+            latestRecords = records,
+            inputQuery = inputText
         )
     }
 
@@ -155,6 +156,7 @@ fun ChatView(
         modifier = modifier
             .fillMaxSize()
             .background(OmnisBgDark)
+            .imePadding()
     ) {
         ChatStatusBanner(
             userRole = currentRole,
@@ -168,6 +170,7 @@ fun ChatView(
                 .weight(1f)
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (records.isEmpty()) {
