@@ -209,7 +209,7 @@ fun AdaptiveOctagonDashboard(
                             fontSize = 12.sp
                         )
                         Text(
-                            text = "Celková systémová integrita: ${String.format("%.1f", avgIntegrity * 100)}%",
+                            text = "Celková systémová integrita: ${com.example.ui.common.OmnisCzechFormatter.decimal(avgIntegrity * 100f, 1)}%",
                             color = if (avgIntegrity >= 0.70f) OmnisEmerald else OmnisAmber,
                             fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace
@@ -219,8 +219,8 @@ fun AdaptiveOctagonDashboard(
 
                 TextButton(
                     onClick = { expandAll = !expandAll },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.height(28.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text(
                         text = if (expandAll) "Sbalit vše" else "Rozbalit vše",
@@ -299,7 +299,7 @@ fun AdaptiveOctagonDashboard(
                             fontFamily = FontFamily.Monospace
                         )
                         Text(
-                            text = String.format("%.2f", systemStressSigma),
+                            text = com.example.ui.common.OmnisCzechFormatter.decimal(systemStressSigma, 2),
                             color = if (systemStressSigma < 0.2f) OmnisEmerald else if (systemStressSigma < 0.6f) OmnisAmber else Color.Red,
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp,

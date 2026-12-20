@@ -175,7 +175,7 @@ fun SettingsView(
                             shape = RoundedCornerShape(4.dp)
                         ) {
                             Text(
-                                text = String.format("%.1fx", speechRate),
+                                text = "${com.example.ui.common.OmnisCzechFormatter.decimal(speechRate, 1)}×",
                                 color = OmnisCyan,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
@@ -215,7 +215,7 @@ fun SettingsView(
                             shape = RoundedCornerShape(4.dp)
                         ) {
                             Text(
-                                text = String.format("%.1fx", speechPitch),
+                                text = "${com.example.ui.common.OmnisCzechFormatter.decimal(speechPitch, 1)}×",
                                 color = OmnisCyan,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,

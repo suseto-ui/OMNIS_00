@@ -68,9 +68,9 @@ object AkgeAutonomousStabilizer {
             coroutineScope.launch(Dispatchers.Default) {
                 executeStabilization(
                     reason = if (currentSnapshot.percolationStatus.isCascadeRiskActive) {
-                        "Kritické kaskádové riziko (p_c >= 0.38, kolabující domény: ${currentSnapshot.percolationStatus.failingDomains})"
+                        "Kritické kaskádové riziko (p꜀ ≥ 0,38, kolabující domény: ${currentSnapshot.percolationStatus.failingDomains})"
                     } else {
-                        "Překročení prahu tenzorového stresu (σ = ${String.format("%.2f", currentSnapshot.systemStressSigma)})"
+                        "Překročení prahu tenzorového stresu (σ = ${com.example.ui.common.OmnisCzechFormatter.decimal(currentSnapshot.systemStressSigma, 2)})"
                     }
                 )
             }

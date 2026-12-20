@@ -411,7 +411,7 @@ object OmnisCorrelationEngine {
         
         val affectedCascade = mutableListOf(initialShock)
         val steps = mutableListOf<String>()
-        steps.add("Iniciální šok v doméně $initialShock (${String.format("%.2f", currentValues[initialShock])})")
+        steps.add("Iniciální šok v doméně $initialShock (${com.example.ui.common.OmnisCzechFormatter.decimal(currentValues[initialShock] ?: 0.5f, 2)})")
         
         // Kaskádové šíření přes negativní frikce a závislosti
         var changed = true
@@ -435,7 +435,7 @@ object OmnisCorrelationEngine {
                         currentValues[domain] = nextVal
                         if (nextVal < criticalThreshold) {
                             affectedCascade.add(domain)
-                            steps.add("Krok $iteration: Kaskádové pnutí zasáhlo $domain (propad na ${String.format("%.2f", nextVal)})")
+                            steps.add("Krok $iteration: Kaskádové pnutí zasáhlo $domain (propad na ${com.example.ui.common.OmnisCzechFormatter.decimal(nextVal, 2)})")
                             changed = true
                         }
                     }
@@ -1113,7 +1113,7 @@ object OmnisCorrelationEngine {
         // 1. Leaf: Query Hash
         leafHashes.add(sha256("LEAF_QUERY:" + query))
         // 2. Leaf: 8D Matrix State
-        leafHashes.add(sha256("LEAF_8D:" + safeValues.entries.joinToString(",") { "${it.key}:${String.format("%.3f", it.value)}" }))
+        leafHashes.add(sha256("LEAF_8D:" + safeValues.entries.joinToString(",") { "${it.key}:${String.format(java.util.Locale.ROOT, "%.3f", it.value)}" }))
         // 3. Leaves: Cognitive Phases
         for (i in cognitivePhases.indices) {
             leafHashes.add(sha256("LEAF_PHASE_$i:" + cognitivePhases[i]))
@@ -1179,7 +1179,7 @@ object OmnisCorrelationEngine {
                     totalTopples++
                     val excess = currentStress
                     stressLevels[domain] = 0.20f // Reset po přesypání
-                    toppleHistory.add("Lavinový přesyp z $domain (stres: ${String.format("%.2f", excess)}) v iteraci $iteration")
+                    toppleHistory.add("Lavinový přesyp z $domain (stres: ${com.example.ui.common.OmnisCzechFormatter.decimal(excess, 2)}) v iteraci $iteration")
 
                     // Distribuce stresu do sousedních domén dle 28 vazeb
                     for (neighbor in DOMAINS) {

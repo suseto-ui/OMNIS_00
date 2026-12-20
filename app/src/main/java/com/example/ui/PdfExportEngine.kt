@@ -352,7 +352,7 @@ object PdfExportEngine {
 
         for (record in records.takeLast(15)) {
             val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(record.timestamp))
-            val lineText = "[$timeStr] ID #${record.id} | Role: ${record.role.uppercase(Locale.getDefault())} | Tier: ${record.defenseTier} | Score: ${String.format("%.2f", record.compositeScore)}"
+            val lineText = "[$timeStr] ID #${record.id} | Role: ${record.role.uppercase(Locale.ROOT)} | Tier: ${record.defenseTier} | Score: ${com.example.ui.common.OmnisCzechFormatter.decimal(record.compositeScore, 2)}"
             canvas.drawText(lineText, 45f, y, textPaint)
             y += 14f
 

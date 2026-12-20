@@ -129,7 +129,7 @@ fun CompactAuditMatrixGrid(
                     MatrixGridCell(
                         modifier = Modifier.weight(1f),
                         title = "8D VEKTOR DOMÉN",
-                        value = String.format("%.2f σ", vectorSpread * 2.5f),
+                        value = "${com.example.ui.common.OmnisCzechFormatter.decimal(vectorSpread * 2.5f, 2)} σ",
                         subtitle = "Rozptyl znalostí",
                         accentColor = Color(0xFFA855F7),
                         progress = vectorSpread

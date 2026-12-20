@@ -101,7 +101,7 @@ object SyncLogManager {
     internal fun resetForTesting() {
         _logs.value = emptyList()
         _lastSuccessfulSyncTime.value = null
-        prefs?.edit()?.clear()?.commit()
+        prefs?.edit()?.clear()?.apply()
         prefs = null
     }
 

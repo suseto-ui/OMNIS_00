@@ -44,34 +44,31 @@ fun RagMemoryView(
     modifier: Modifier = Modifier
 ) {
     var testQuery by remember { mutableStateOf("Analýza topologických invariantů tenzorového jádra a RAG paměti") }
-    var testResponse by remember { mutableStateOf("Tenzorové jádro AKGE v8.2 vykazuje stabilní perkolaci p_c = 0.68 a sémantickou koherenci přes 64D RAG vyhledávací index.") }
+    var testResponse by remember { mutableStateOf("Tenzorové jádro AKGE v8.2 vykazuje stabilní perkolaci p꜀ = 0,68 a sémantickou koherenci přes 64D RAG vyhledávací index.") }
 
-    val ragMatches by produceState(
-        initialValue = emptyList(),
-        key1 = testQuery,
-        key2 = sampleFragments
-    ) {
-        value = VectorRagEngine.searchVectorMemoryAsync(testQuery, sampleFragments, topK = 4)
+    var ragMatches by remember { mutableStateOf<List<VectorRagMatch>>(emptyList()) }
+    LaunchedEffect(testQuery, sampleFragments) {
+        ragMatches = VectorRagEngine.searchVectorMemoryAsync(testQuery, sampleFragments, topK = 4)
     }
 
-    val coherence by produceState(
-        initialValue = CoherenceMetrics(
-            overallScore = 0f,
-            precision = 0f,
-            relevance = 0f,
-            consistency = 0f,
-            depth = 0f,
-            contextFit = 0f,
-            tensorStability = 0f,
-            cosineSimilarity = 0f,
-            queryVector = FloatArray(VectorRagEngine.VECTOR_DIMENSION),
-            responseVector = FloatArray(VectorRagEngine.VECTOR_DIMENSION)
-        ),
-        key1 = testQuery,
-        key2 = testResponse,
-        key3 = ragMatches
-    ) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+    var coherence by remember {
+        mutableStateOf(
+            CoherenceMetrics(
+                overallScore = 0f,
+                precision = 0f,
+                relevance = 0f,
+                consistency = 0f,
+                depth = 0f,
+                contextFit = 0f,
+                tensorStability = 0f,
+                cosineSimilarity = 0f,
+                queryVector = FloatArray(VectorRagEngine.VECTOR_DIMENSION),
+                responseVector = FloatArray(VectorRagEngine.VECTOR_DIMENSION)
+            )
+        )
+    }
+    LaunchedEffect(testQuery, testResponse, ragMatches) {
+        coherence = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             TensorCoherenceEvaluator.evaluateCoherence(
                 query = testQuery,
                 response = testResponse,
@@ -112,7 +109,7 @@ fun RagMemoryView(
                         fontFamily = FontFamily.Monospace
                     )
                     Text(
-                        text = "64D TF-IDF EMEBDING | KOSINOVÁ PODOBNOST | 6-OSÁ ANALÝZA",
+                        text = "64D TF-IDF EMBEDDING | KOSINOVÁ PODOBNOST | 6-OSÁ ANALÝZA",
                         color = OmnisTextMuted,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace
@@ -586,8 +583,8 @@ private fun VectorMatchCard(
                     onClick = { onInjectContext(match.fragment) },
                     colors = ButtonDefaults.buttonColors(containerColor = badgeColor),
                     shape = RoundedCornerShape(6.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(28.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text(
                         text = "Injektovat RAG",

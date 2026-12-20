@@ -482,7 +482,7 @@ fun AkgeTopologicalGraphCanvas(
                             paint
                         )
                         drawContext.canvas.nativeCanvas.drawText(
-                            String.format("%.2f", weight),
+                            com.example.ui.common.OmnisCzechFormatter.decimal(weight, 2),
                             pos.x,
                             pos.y + 11.dp.toPx(),
                             weightPaint
@@ -540,7 +540,7 @@ fun AkgeTopologicalGraphCanvas(
                                         fontFamily = FontFamily.Monospace
                                     )
                                     Text(
-                                        text = "Do-Calculus P(${bridge.targetDomain}|do(${bridge.sourceDomain})) = ${String.format("%.3f", bridge.causalStrength)}",
+                                        text = "Do-Calculus P(${bridge.targetDomain}|do(${bridge.sourceDomain})) = ${com.example.ui.common.OmnisCzechFormatter.decimal(bridge.causalStrength, 3)}",
                                         fontSize = 9.sp,
                                         color = GraphCyan,
                                         fontFamily = FontFamily.Monospace
@@ -554,7 +554,7 @@ fun AkgeTopologicalGraphCanvas(
                                 border = BorderStroke(0.5.dp, if (bridge.isCritical) GraphRed else GraphGreen)
                             ) {
                                 Text(
-                                    text = if (bridge.isCritical) "TENZE: ${String.format("%.2f", bridge.tension)}" else "STABILNÍ MOST",
+                                    text = if (bridge.isCritical) "TENZE: ${com.example.ui.common.OmnisCzechFormatter.decimal(bridge.tension, 2)}" else "STABILNÍ MOST",
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (bridge.isCritical) GraphRed else GraphGreen,
@@ -566,7 +566,7 @@ fun AkgeTopologicalGraphCanvas(
                         Spacer(modifier = Modifier.height(6.dp))
 
                         Text(
-                            text = "Korelace CSR: ${String.format("%.2f", bridge.correlationWeight)} | Regulatorní brána: ${bridge.regulatoryGate}",
+                            text = "Korelace CSR: ${com.example.ui.common.OmnisCzechFormatter.decimal(bridge.correlationWeight, 2)} | Regulatorní brána: ${bridge.regulatoryGate}",
                             fontSize = 8.5.sp,
                             color = Color.LightGray,
                             fontFamily = FontFamily.Monospace
@@ -687,7 +687,7 @@ fun AkgeTopologicalGraphCanvas(
                                 border = BorderStroke(0.5.dp, if (weight < 0.5f) GraphRed else GraphGreen)
                             ) {
                                 Text(
-                                    text = "Váha: ${String.format("%.2f", weight)}",
+                                    text = "Váha: ${com.example.ui.common.OmnisCzechFormatter.decimal(weight, 2)}",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (weight < 0.5f) GraphRed else GraphGreen,
@@ -1049,7 +1049,7 @@ fun AkgeTopologicalGraphCanvas(
                         fontFamily = FontFamily.Monospace
                     )
                     Text(
-                        text = "Alokováno přesně 8 uzlů CSR matice. Entropie S = ${String.format("%.3f", kernelSnapshot.topologicalMetrics.shannonEntropy)} nepřekračuje mez rozpadu.",
+                        text = "Alokováno přesně 8 uzlů CSR matice. Entropie S = ${com.example.ui.common.OmnisCzechFormatter.decimal(kernelSnapshot.topologicalMetrics.shannonEntropy, 3)} nepřekračuje mez rozpadu.",
                         fontSize = 8.5.sp,
                         color = Color.White,
                         fontFamily = FontFamily.Monospace

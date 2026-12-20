@@ -665,7 +665,7 @@ fun MultiAgentArenaView(
                                         border = BorderStroke(0.5.dp, OmnisCyan.copy(alpha = 0.4f))
                                     ) {
                                         Text(
-                                            text = "$dom: ${String.format("%.2f", score)}",
+                                            text = "$dom: ${com.example.ui.common.OmnisCzechFormatter.decimal(score, 2)}",
                                             fontSize = 9.sp,
                                             fontFamily = FontFamily.Monospace,
                                             color = Color.White,

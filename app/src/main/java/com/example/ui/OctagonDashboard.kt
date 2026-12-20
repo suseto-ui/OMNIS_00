@@ -2267,7 +2267,7 @@ fun SideBySideMatrixView(selectedRecords: List<OmnisRecord>) {
                     selectedRecords.forEach { rec ->
                         val v = dim.getter(rec)
                         Text(
-                            text = String.format("%.2f", v),
+                            text = OmnisCzechFormatter.decimal(v, 2),
                             color = dim.color,
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
@@ -2276,7 +2276,7 @@ fun SideBySideMatrixView(selectedRecords: List<OmnisRecord>) {
                     }
 
                     Text(
-                        text = if (delta > 0.001f) "±" + String.format("%.2f", delta) else "0.00",
+                        text = if (delta > 0.001f) "±" + OmnisCzechFormatter.decimal(delta, 2) else "0,00",
                         color = if (delta > 0.25f) OmnisAmber else OmnisEmerald,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,

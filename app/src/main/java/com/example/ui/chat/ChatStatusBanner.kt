@@ -210,7 +210,7 @@ fun ChatStatusBanner(
                     )
                 }
             },
-            containerColor = OmnisPanelDarkOrDialog()
+            containerColor = omnisPanelDarkOrDialog()
         )
     }
 
@@ -844,8 +844,7 @@ fun ChatStatusBanner(
     }
 }
 
-@Composable
-private fun OmnisPanelDarkOrDialog(): Color = OmnisStyleSheet.Colors.DialogBackground
+private fun omnisPanelDarkOrDialog(): Color = OmnisStyleSheet.Colors.DialogBackground
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

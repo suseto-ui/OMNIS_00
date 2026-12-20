@@ -96,7 +96,7 @@ object AutonomousRemediationEngine {
 
             // 3. Neplatná topologie -> Pročištění sémantické entropie
             if (!topoResult.metrics.isValid) {
-                actions.add("Aplikována sémantická stabilizace (Euler χ = ${topoResult.metrics.eulerCharacteristic}, S = ${String.format("%.2f", topoResult.metrics.shannonEntropy)}).")
+                actions.add("Aplikována sémantická stabilizace (Euler χ = ${topoResult.metrics.eulerCharacteristic}, S = ${com.example.ui.common.OmnisCzechFormatter.decimal(topoResult.metrics.shannonEntropy, 2)}).")
             }
 
             val postSnapshot = AkgeTensorKernel.kernelState.value

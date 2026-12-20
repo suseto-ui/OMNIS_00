@@ -242,7 +242,7 @@ object TopologicalInferenceEngine {
         }
 
         val proofOfNecessity = if (hasExplicitOverride) {
-            "ProofOfNecessity: [OVERRIDE_ACTIVE] Manually overridden by ADMIN_OPERATOR. Stress σ = ${String.format("%.2f", systemStressSigma)}, FailingRatio = ${String.format("%.2f", percolation.failingRatio)}. Justification: ${overrideJustification ?: "Manual emergency override"}."
+            "ProofOfNecessity: [OVERRIDE_ACTIVE] Manually overridden by ADMIN_OPERATOR. Stress σ = ${String.format(java.util.Locale.ROOT, "%.2f", systemStressSigma)}, FailingRatio = ${String.format(java.util.Locale.ROOT, "%.2f", percolation.failingRatio)}. Justification: ${overrideJustification ?: "Manual emergency override"}."
         } else if (hasFailed) {
             "ProofOfNecessity: [CONTAINMENT_TRIGGERED] Automated gatekeeper trigger due to invariant violation. Applied: ${remediationSteps.joinToString()}."
         } else {

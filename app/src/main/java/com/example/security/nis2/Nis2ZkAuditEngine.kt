@@ -204,8 +204,8 @@ object Nis2ZkAuditEngine {
 
         val proofOfNecessity = buildString {
             append("ProofOfNecessity: [NIS2-COMPLIANCE-INVARIANT] ")
-            append("OverallScore=${String.format("%.1f", compliancePct)}%, ")
-            append("PenaltyRisk=${String.format("%.1f", penaltyRiskPct)}%, ")
+            append("OverallScore=${String.format(Locale.ROOT, "%.1f", compliancePct)}%, ")
+            append("PenaltyRisk=${String.format(Locale.ROOT, "%.1f", penaltyRiskPct)}%, ")
             append("MFA_State=${if (pillars.any { it.id == "P10_MFA_SECURE_COMM" && it.score > 0.8f }) "ENFORCED" else "DEFICIENT"}, ")
             append("StatutoryVerdict='${verdict}'")
         }
@@ -214,8 +214,8 @@ object Nis2ZkAuditEngine {
         val rawProofString = buildString {
             append("OMNIS-NIS2-AUDIT|v4.5|")
             append("ORG:${organizationName.hashCode().toUInt().toString(16)}|")
-            append("COMPLIANCE:${String.format("%.4f", complianceScore)}|")
-            append("RISK:${String.format("%.4f", penaltyRisk)}|")
+            append("COMPLIANCE:${String.format(Locale.ROOT, "%.4f", complianceScore)}|")
+            append("RISK:${String.format(Locale.ROOT, "%.4f", penaltyRisk)}|")
             append("NECESSITY:${proofOfNecessity.hashCode().toUInt().toString(16)}|")
             append("PREV:$prevCommitmentHash|")
             append("NONCE:$operatorNonce")
@@ -242,8 +242,8 @@ object Nis2ZkAuditEngine {
             appendLine("Kryptografický protokol: HMAC-SHA256-NIS2-ZoKB-v4.5")
             appendLine("Audit Commitment Hash: $commitmentHash")
             appendLine("Předchozí řetězový otisk: $prevCommitmentHash")
-            appendLine("Celkový index shody: ${String.format("%.1f", compliancePct)} %")
-            appendLine("Odhadované sankční riziko: ${String.format("%.1f", penaltyRiskPct)} %")
+            appendLine("Celkový index shody: ${com.example.ui.common.OmnisCzechFormatter.decimal(compliancePct, 1)} %")
+            appendLine("Odhadované sankční riziko: ${com.example.ui.common.OmnisCzechFormatter.decimal(penaltyRiskPct, 1)} %")
             appendLine("Status statutární odpovědnosti (čl. 20 NIS2): ${if (isProtected) "CHRÁNĚNO (COMPLIANT)" else "RIZIKO POSTIHU (NON-COMPLIANT)"}")
             appendLine()
             appendLine("## HODNOCENÍ JEDNOTLIVÝCH PILÍŘŮ (Čl. 21 odst. 2 NIS2)")

@@ -337,15 +337,15 @@ object RefusalLadderEngine {
                 gateId = GateId.G5,
                 status = if (strictTensorGates) GateStatus.REFUSED else GateStatus.WARNING,
                 regulatoryNorm = "AKGE-8D Invariantní Teorém (χ ∈ [-4, 6], σ < 0.85)",
-                reason = "Systémové pnutí jádra dosáhlo kritické hladiny (σ = ${String.format("%.2f", currentSigma)} >= 0.85).",
-                quotableCitation = "Topologický invariant AKGE-8D: 'Při překročení σ = 0.85 nastává rozpad homeostázy a je vyžadována dialektická stabilizace.'",
+                reason = "Systémové pnutí jádra dosáhlo kritické hladiny (σ = ${com.example.ui.common.OmnisCzechFormatter.decimal(currentSigma, 2)} ≥ 0,85).",
+                quotableCitation = "Topologický invariant AKGE-8D: 'Při překročení σ = 0,85 nastává rozpad homeostázy a je vyžadována dialektická stabilizace.'",
                 remediationHint = "Proveďte autonomní dialektickou stabilizaci jádra v Kokpitu."
             )
             currentSigma >= 0.50f -> GateEvaluation(
                 gateId = GateId.G5,
                 status = GateStatus.WARNING,
                 regulatoryNorm = "AKGE-8D Invariantní Teorém",
-                reason = "Zvýšené systémové napětí (σ = ${String.format("%.2f", currentSigma)}). Výpočet běží se zvýšenou kontrolou."
+                reason = "Zvýšené systémové napětí (σ = ${com.example.ui.common.OmnisCzechFormatter.decimal(currentSigma, 2)}). Výpočet běží se zvýšenou kontrolou."
             )
             else -> GateEvaluation(
                 gateId = GateId.G5,
@@ -377,8 +377,8 @@ object RefusalLadderEngine {
                 gateId = GateId.G6,
                 status = if (strictTensorGates) GateStatus.REFUSED else GateStatus.WARNING,
                 regulatoryNorm = "AKGE-8D Shannon Entropy Sanity Cap (S < $cap nats)",
-                reason = "Shannonova entropie překročila horní sanity cap (S = ${String.format("%.3f", effectiveEntropy)} >= $cap).",
-                quotableCitation = "Shannonova entropická bariéra: 'S = -Σ pi ln(pi) nesmí překročit horní sanity cap nad ln(8) ≈ 2.07944 natů.'",
+                reason = "Shannonova entropie překročila horní sanity cap (S = ${com.example.ui.common.OmnisCzechFormatter.decimal(effectiveEntropy, 3)} ≥ ${com.example.ui.common.OmnisCzechFormatter.decimal(cap, 2)}).",
+                quotableCitation = "Shannonova entropická bariéra: 'S = -Σ pi ln(pi) nesmí překročit horní sanity cap nad ln(8) ≈ 2,07944 natů.'",
                 remediationHint = "Zpřesněte zadání a omezte počet protichůdných požadavků."
             )
         } else {
@@ -386,7 +386,7 @@ object RefusalLadderEngine {
                 gateId = GateId.G6,
                 status = GateStatus.PASSED,
                 regulatoryNorm = "AKGE-8D Shannon Entropy Sanity Cap",
-                reason = "Shannonova entropie je v nominálním pásmu (S = ${String.format("%.2f", effectiveEntropy)} < $cap)."
+                reason = "Shannonova entropie je v nominálním pásmu (S = ${com.example.ui.common.OmnisCzechFormatter.decimal(effectiveEntropy, 2)} < ${com.example.ui.common.OmnisCzechFormatter.decimal(cap, 2)})."
             )
         }
     }
