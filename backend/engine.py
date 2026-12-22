@@ -2,12 +2,13 @@ from dataclasses import asdict, is_dataclass
 from typing import Any
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from backend.auth_router import get_current_user
 from backend.database import get_db, is_mock_session, set_pg_rls_context
 from backend.gemini.prompt_engine import PromptEngine
 from backend.latent_causal_engine import LatentCausalEngine, LatentCausalState
 from backend.models import User
-from backend.omnis_pipeline import assemble_omnis_cognitive_cycle
+from backend.omnis_pipeline import ORTHOGONAL_8D_DEFINITIONS, assemble_omnis_cognitive_cycle
 from backend.risk_forensics import ConsequenceRiskAnalyzer
 from backend.schemas import (
     CoSynthesisRequest,
@@ -39,13 +40,18 @@ async def synthesize_five_phases(
 ) -> dict:
     """
     Vykoná a vrátí detailní rozpad všech 5 fází kognitivního cyklu O.M.N.I.S.
-    včetně prospektivní forenzní analýzy rizik (T+1 až T+N).
+    s váženou 8D ortogonální rovinou a prospektivní forenzní analýzou rizik (T+1 až T+N).
     """
     await set_pg_rls_context(db, str(current_user.id), current_user.role)
+
+    # Zpětně kompatibilní čtení volitelných vah domén, pokud je klient dodá
+    domain_weights = getattr(request, "domain_weights", None)
+
     output = await assemble_omnis_cognitive_cycle(
         raw_query=request.query,
         ontology_domain=request.ontology_domain,
         db=db,
+        domain_weights=domain_weights if isinstance(domain_weights, dict) else None,
     )
     if not is_mock_session(db):
         try:
@@ -53,6 +59,8 @@ async def synthesize_five_phases(
         except Exception:
             await db.rollback()
             raise
+
+    p5_serialized = _serialize_model(output.phase5)
 
     return {
         "status": "success",
@@ -62,14 +70,19 @@ async def synthesize_five_phases(
         "phase2": _serialize_model(output.phase2),
         "phase3": _serialize_model(output.phase3),
         "phase4": _serialize_model(output.phase4),
-        "phase5": _serialize_model(output.phase5),
+        "phase5": p5_serialized,
         "risk_forensics": _serialize_model(output.risk_forensics),
         "prompt_correction": output.prompt_correction,
         "formatted_answer": output.formatted_answer,
         "cognitive_process": output.cognitive_process,
         "follow_up_questions": output.follow_up_questions,
         "composite_score": output.composite_score,
+        # Nová pole pro snadný přístup z UI (Android/Web) bez rozbití stávajících klientů
+        "deep_dive_axes": p5_serialized.get("deep_dive_axes", []) if isinstance(p5_serialized, dict) else [],
+        "dimension_weights": p5_serialized.get("dimension_weights", {}) if isinstance(p5_serialized, dict) else {},
+        "orthogonal_definitions": ORTHOGONAL_8D_DEFINITIONS,
     }
+
 
 @engine_router.post("/self-heal-prompt", response_model=SelfHealingResponse)
 async def self_heal_prompt(
@@ -83,18 +96,23 @@ async def self_heal_prompt(
     record = PromptCorrectionRecord(**result)
     return SelfHealingResponse(status="SUCCESS", correction=record)
 
+
 @engine_router.post("/co-synthesize-input", response_model=CoSynthesisResponse)
 async def co_synthesize_input(
     req: CoSynthesisRequest,
     _current_user: User = Depends(get_current_user),
 ) -> CoSynthesisResponse:
     """
-    Vykoná před-exekuční rozbor vstupu operátora, predikuje T+1/T+2/T+3 kaskádu dopadů v 8D a navrhne 3 varianty spoludoplnění.
+    Vykoná před-exekuční rozbor vstupu operátora, predikuje T+1/T+2/T+3 kaskádu dopadů v 8D
+    a navrhne 3 varianty spoludoplnění podle nové ortogonální 8D metodiky.
     """
     domain = req.ontology_domain or "SYSTEMS_INTELLIGENCE"
     raw_query = req.query.strip()
 
-    analyzer = ConsequenceRiskAnalyzer(primary_payload={"query": raw_query}, domain_context={"ontology_domain": domain})
+    analyzer = ConsequenceRiskAnalyzer(
+        primary_payload={"query": raw_query},
+        domain_context={"ontology_domain": domain},
+    )
     forensics = analyzer.evaluate_cascade_effects()
 
     gaps = []
@@ -106,19 +124,31 @@ async def co_synthesize_input(
     proposals = [
         {
             "id": "prop_transdisciplinary",
-            "title": "Transdisciplinární (8D Holistická rozšířenost)",
-            "addition": f"{raw_query}\n[Požadavek: Proveď transdisciplinární křížení s důrazem na 8D Oktagon a kaskádu dopadů 2. a 3. řádu v doménách {domain} a SEC]."
+            "title": "8D Ortogonální hloubkový ponor",
+            "addition": (
+                f"{raw_query}\n"
+                f"[Požadavek: Proveď hluboký ponor napříč 8 ortogonálními osami "
+                f"(SYS, ECON, PSYCH, ECO, LAW, SEC, PHYS, SOC) pro doménu {domain}. "
+                f"Každý aktivní řez musí dodržet strukturu: Diagnóza -> Mechanismus -> Opatření / Invariant. "
+                f"Nevymýšlej nesouvisející obory; okrajové osy shrň jedním ostrým kontrolním řádkem.]"
+            ),
         },
         {
             "id": "prop_security_governance",
             "title": "Bezpečnostní & Regulatorní (EU AI Act & Zero-Trust)",
-            "addition": f"{raw_query}\n[Požadavek: Vynutit Zero-Trust verifikaci, auditní otisk CommitmentHash a soulad s EU AI Act čl. 13 a 14]."
+            "addition": (
+                f"{raw_query}\n"
+                "[Požadavek: Vynutit Zero-Trust verifikaci, auditní otisk CommitmentHash a soulad s EU AI Act čl. 13 a 14.]"
+            ),
         },
         {
             "id": "prop_deterministic_action",
             "title": "Exekuční & Artefaktová (Win-Win-Win Akční plán)",
-            "addition": f"{raw_query}\n[Požadavek: Vygenerovat okamžitě spustitelný artefakt a akční milníky s poměrem úsilí k páce 1:10]."
-        }
+            "addition": (
+                f"{raw_query}\n"
+                "[Požadavek: Vygenerovat okamžitě spustitelný artefakt a akční milníky s poměrem úsilí k páce 1:10.]"
+            ),
+        },
     ]
 
     cascade_preview = {
@@ -127,7 +157,7 @@ async def co_synthesize_input(
         "cascades_order_1": [asdict(c) for c in forensics.cascades_order_1],
         "cascades_order_2": [asdict(c) for c in forensics.cascades_order_2],
         "cascades_order_3": [asdict(c) for c in forensics.cascades_order_3],
-        "do_calculus_matrix": forensics.do_calculus_matrix
+        "do_calculus_matrix": forensics.do_calculus_matrix,
     }
 
     return CoSynthesisResponse(
@@ -135,8 +165,9 @@ async def co_synthesize_input(
         original_query=raw_query,
         detected_gaps=gaps if gaps else ["Dotaz vykazuje vysokou jasnost a kompletnost."],
         cascade_preview=cascade_preview,
-        completion_proposals=proposals
+        completion_proposals=proposals,
     )
+
 
 @engine_router.post("/analyze-latent-causality", response_model=LatentCausalState)
 async def analyze_latent_causality(
