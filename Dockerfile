@@ -29,7 +29,9 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH" \
-    PORT=8000
+    PORT=8000 \
+    HOME=/run/omnis \
+    XDG_RUNTIME_DIR=/run/omnis
 
 # Vytvoření bezpečného neprivilegovaného systémového uživatele
 RUN addgroup --system --gid 10001 appuser && \
@@ -44,8 +46,11 @@ COPY alembic.ini ./alembic.ini
 COPY alembic/ ./alembic/
 COPY scripts/ ./scripts/
 
-# Nastavení vlastnictví pro neprivilegovaného uživatele na aplikaci i virtuální prostředí
-RUN chown -R appuser:appuser /app /opt/venv && chmod -R a+rx /opt/venv
+# Nastavení vlastnictví pro neprivilegovaného uživatele a zapisovatelná složka runtime
+RUN mkdir -p /run/omnis && \
+    chown -R appuser:appuser /app /opt/venv /run/omnis && \
+    chmod -R a+rx /opt/venv && \
+    chmod 700 /run/omnis
 
 # Přepnutí na neprivilegovaného uživatele (Security Best Practice)
 USER appuser
@@ -55,8 +60,10 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=35s --retries=3 \
   CMD python3 -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.getenv(\"PORT\", \"8000\")}/readyz', timeout=3)" || exit 1
 
-# Dynamické navázání na PORT proměnnou prostředí (1 worker + 4 thready)
-CMD exec gunicorn -k uvicorn.workers.UvicornWorker backend.main:app \
+# Dynamické navázání na PORT proměnnou prostředí (1 worker + 4 thready, bez Gunicorn control socketu v /nonexistent)
+CMD CTL_FLAG=""; \
+  if gunicorn --help 2>&1 | grep -q -- "--no-control-socket"; then CTL_FLAG="--no-control-socket"; fi; \
+  exec gunicorn -k uvicorn.workers.UvicornWorker backend.main:app \
   --bind 0.0.0.0:${PORT:-8000} \
   --workers 1 \
   --threads 4 \
@@ -64,4 +71,5 @@ CMD exec gunicorn -k uvicorn.workers.UvicornWorker backend.main:app \
   --graceful-timeout 30 \
   --keep-alive 5 \
   --access-logfile - \
-  --error-logfile -
+  --error-logfile - \
+  ${CTL_FLAG}

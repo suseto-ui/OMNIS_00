@@ -48,7 +48,9 @@ def _sanitize_unit_float(
     low: float = 0.0,
     high: float = 1.0,
 ) -> float:
-    """Převede libovolnou hodnotu na konečný float v [low, high] a eliminuje NaN/Inf."""
+    """Převede libovolnou hodnotu na konečný float v [low, high] a eliminuje bool/None/NaN/Inf."""
+    if isinstance(value, bool) or value is None:
+        return default
     try:
         numeric = float(value)
     except (TypeError, ValueError):
@@ -82,12 +84,15 @@ def detect_corrupt_tensor_inputs(
     query_embedding: Optional[List[Any]] = None,
 ) -> Dict[str, Any]:
     """
-    Detekuje poškozené externí vstupy (NaN, Inf, ne-čísla nebo nulový 64D vektor) před interní sanitizací,
-    aby brána G6 mohla požadavek explicitně zamítnout a zapsat neměnný auditní záznam.
+    Detekuje poškozené externí vstupy (bool, None, NaN, Inf, ne-čísla nebo nulový 64D vektor) před interní sanitizací,
+    aby brána G5/G6 mohla požadavek explicitně zamítnout a zapsat neměnný auditní záznam.
     """
     non_finite_domains: List[str] = []
     if isinstance(domain_scores, dict):
         for key, raw_val in domain_scores.items():
+            if isinstance(raw_val, bool) or raw_val is None:
+                non_finite_domains.append(str(key))
+                continue
             try:
                 num = float(raw_val)
             except (TypeError, ValueError):
@@ -104,6 +109,9 @@ def detect_corrupt_tensor_inputs(
         else:
             norm_sq = 0.0
             for elem in query_embedding:
+                if isinstance(elem, bool) or elem is None:
+                    non_finite_embedding = True
+                    continue
                 try:
                     num = float(elem)
                 except (TypeError, ValueError):

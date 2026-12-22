@@ -1,9 +1,9 @@
 from dataclasses import asdict
 from datetime import datetime, timezone
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.auth_router import get_current_user
@@ -18,7 +18,11 @@ from backend.security.rate_limit_guard import (
 from backend.token_service import token_telemetry_service
 
 from .dev import track_token_usage
-from .omnis_pipeline import ORTHOGONAL_8D_DEFINITIONS, assemble_omnis_cognitive_cycle
+from .omnis_pipeline import (
+    ORTHOGONAL_8D_DEFINITIONS,
+    assemble_omnis_cognitive_cycle,
+    validate_domain_weights_strict,
+)
 
 router = APIRouter(prefix="/api", tags=["Engine"])
 
@@ -29,6 +33,13 @@ class ProcessQueryRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=24_000)
     domain: str = Field("SYSTEMS_INTELLIGENCE", min_length=2, max_length=64)
     domain_weights: Optional[Dict[str, float]] = None
+
+    @field_validator("domain_weights", mode="before")
+    @classmethod
+    def _validate_domain_weights(cls, v: Any) -> Any:
+        if v is None:
+            return None
+        return validate_domain_weights_strict(v)
 
 
 @router.post("/process")
@@ -92,7 +103,7 @@ async def process_query(
         ontology_domain=payload.domain.strip(),
         gemini_parsed_response=None,
         db=db,
-        domain_weights=gk_in.sanitized_domain_weights if payload.domain_weights else None,
+        domain_weights=gk_in.sanitized_domain_weights,
     )
 
     try:

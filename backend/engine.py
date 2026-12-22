@@ -44,14 +44,11 @@ async def synthesize_five_phases(
     """
     await set_pg_rls_context(db, str(current_user.id), current_user.role)
 
-    # Zpětně kompatibilní čtení volitelných vah domén, pokud je klient dodá
-    domain_weights = getattr(request, "domain_weights", None)
-
     output = await assemble_omnis_cognitive_cycle(
         raw_query=request.query,
         ontology_domain=request.ontology_domain,
         db=db,
-        domain_weights=domain_weights if isinstance(domain_weights, dict) else None,
+        domain_weights=request.domain_weights,
     )
     if not is_mock_session(db):
         try:

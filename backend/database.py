@@ -11,6 +11,7 @@ from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
 from backend.config import is_production_env
+from backend.pg_ssl import build_pg_ssl_context
 from backend.security.env_secrets import get_secret
 
 logger = logging.getLogger("omnis.db")
@@ -179,25 +180,7 @@ audit_engine: Optional[AsyncEngine] = None
 audit_session_factory: Any = None
 
 
-def build_pg_ssl_context(url: str) -> Optional[ssl.SSLContext]:
-    """Builds a verified TLS SSLContext for PostgreSQL connections, forbidding CERT_NONE in production."""
-    if not url or "sqlite" in url:
-        return None
-    allow_self_signed = os.getenv("DB_SSL_ALLOW_SELF_SIGNED", "").lower() in ("1", "true", "yes")
-    ca_path = os.getenv("DB_SSL_CA", "").strip()
-    if ca_path:
-        return ssl.create_default_context(cafile=ca_path)
-    if "neon.tech" in url or "sslmode=require" in url or "ssl=require" in url:
-        if allow_self_signed and _is_production():
-            raise RuntimeError(
-                "SECURITY_VIOLATION: DB_SSL_ALLOW_SELF_SIGNED cannot disable TLS verification in production."
-            )
-        ssl_ctx = ssl.create_default_context()
-        if allow_self_signed:
-            ssl_ctx.check_hostname = False
-            ssl_ctx.verify_mode = ssl.CERT_NONE
-        return ssl_ctx
-    return None
+# build_pg_ssl_context is defined in backend.pg_ssl and re-exported here for backwards compatibility.
 
 
 def _build_engine_kwargs(url: str) -> Dict[str, Any]:

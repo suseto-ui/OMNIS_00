@@ -63,6 +63,14 @@ class TestUnifiedDatabaseIntegrity(unittest.TestCase):
         pub_block = sql_content.split("electric_publication_default", 1)[1].split("$$;", 1)[0]
         self.assertNotIn("secret_vault", pub_block)
         self.assertNotIn("zk_audit_ledger", pub_block)
+        self.assertNotIn("TO omnis_app_rw, omnis_sync_repl", sql_content)
+        self.assertIn("ALTER TABLE public.zk_audit_ledger OWNER TO postgres;", sql_content)
+
+        role_sh = (self.ROOT / "backend" / "db" / "02-apply-role-passwords.sh").read_text(encoding="utf-8")
+        self.assertIn(r"\getenv pw", role_sh)
+        self.assertNotIn("TO omnis_app_rw, omnis_sync_repl", role_sh)
+        self.assertIn("ALTER PUBLICATION electric_publication_default OWNER TO omnis_sync_repl;", role_sh)
+        self.assertIn("ALTER TABLE public.zk_audit_ledger OWNER TO postgres;", role_sh)
 
     def test_02_sqlite_edge_immutability_and_vec0(self):
         """Ověří lokální SQLite/SQLCipher emulaci s append-only triggerovou ochranou."""
@@ -465,6 +473,8 @@ class TestUnifiedDatabaseIntegrity(unittest.TestCase):
         self.assertIn("gunicorn -k uvicorn.workers.UvicornWorker backend.main:app", dockerfile_text)
         self.assertIn("--workers 1", dockerfile_text)
         self.assertIn("--threads 4", dockerfile_text)
+        self.assertIn("--no-control-socket", dockerfile_text)
+        self.assertIn("HOME=/run/omnis", dockerfile_text)
         self.assertIn("/readyz", dockerfile_text)
 
         main_text = (self.ROOT / "backend" / "main.py").read_text(encoding="utf-8")

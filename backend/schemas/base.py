@@ -294,6 +294,7 @@ class QueryRequest(BaseModel):
     image_mime: Optional[str] = Field(default="image/jpeg", max_length=128)
     model: Optional[str] = Field(default=None, max_length=128)
     key_slot: Optional[str] = Field(default=None, max_length=80)
+    domain_weights: Optional[Dict[str, float]] = None
 
     @field_validator("model", "key_slot", "conversation_id", mode="before")
     @classmethod
@@ -302,6 +303,15 @@ class QueryRequest(BaseModel):
             return None
         cleaned = str(v).strip()
         return cleaned or None
+
+    @field_validator("domain_weights", mode="before")
+    @classmethod
+    def _validate_domain_weights(cls, v: Any) -> Any:
+        if v is None:
+            return None
+        from backend.omnis_pipeline import validate_domain_weights_strict
+
+        return validate_domain_weights_strict(v)
 
 
 class ImpactMatrixScores(BaseModel):

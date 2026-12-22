@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 from backend.csr_graph import DOMAINS_8D, CsrKnowledgeGraph
+from backend.pg_ssl import build_pg_ssl_context
 
 try:
     import numpy as np
@@ -89,6 +90,31 @@ def _normalize_pg_dsn(database_url: str) -> str:
     elif dsn.startswith("postgres://"):
         dsn = "postgresql://" + dsn[len("postgres://"):]
     return dsn
+
+
+async def _prepare_age_session(conn: Any) -> None:
+    """
+    Sets search_path for Apache AGE without invoking superuser-only `LOAD 'age';`
+    when `age` is already preloaded via shared_preload_libraries / session_preload_libraries.
+    """
+    settings_rows = await conn.fetch(
+        "SELECT current_setting('shared_preload_libraries', true) AS shared_libs, "
+        "current_setting('session_preload_libraries', true) AS session_libs, "
+        "(SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS is_super;"
+    )
+    if settings_rows:
+        row = settings_rows[0]
+        preloaded = f"{row['shared_libs'] or ''},{row['session_libs'] or ''}"
+        loaded_libs = {part.strip().lower() for part in preloaded.split(",") if part.strip()}
+        if "age" not in loaded_libs:
+            if row["is_super"]:
+                await conn.execute("LOAD 'age';")
+            else:
+                logger.warning(
+                    "Apache AGE is not listed in shared_preload_libraries/session_preload_libraries; "
+                    "non-superuser role cannot execute LOAD 'age'."
+                )
+    await conn.execute('SET search_path = ag_catalog, "$user", public;')
 
 
 def _parse_agtype(raw: Any) -> Any:
@@ -269,15 +295,13 @@ class AgeCausalGraphRepository:
 
         self._database_url = dsn
         async with self._reload_lock:
-            from backend.database import build_pg_ssl_context
             ssl_ctx = build_pg_ssl_context(dsn)
             conn_kwargs = {"timeout": 5.0}
             if ssl_ctx is not None:
                 conn_kwargs["ssl"] = ssl_ctx
             conn = await asyncpg.connect(dsn, **conn_kwargs)
             try:
-                await conn.execute("LOAD 'age';")
-                await conn.execute('SET search_path = ag_catalog, "$user", public;')
+                await _prepare_age_session(conn)
 
                 nodes_sql = _CYPHER_NODES_QUERY_TEMPLATE.replace("__GRAPH_NAME__", self.graph_name)
                 edges_sql = _CYPHER_EDGES_QUERY_TEMPLATE.replace("__GRAPH_NAME__", self.graph_name)
@@ -344,15 +368,13 @@ class AgeCausalGraphRepository:
 
         dsn = _normalize_pg_dsn(database_url or self._database_url or "")
         if dsn.startswith("postgresql://") and asyncpg is not None:
-            from backend.database import build_pg_ssl_context
             ssl_ctx = build_pg_ssl_context(dsn)
             conn_kwargs = {"timeout": 5.0}
             if ssl_ctx is not None:
                 conn_kwargs["ssl"] = ssl_ctx
             conn = await asyncpg.connect(dsn, **conn_kwargs)
             try:
-                await conn.execute("LOAD 'age';")
-                await conn.execute('SET search_path = ag_catalog, "$user", public;')
+                await _prepare_age_session(conn)
                 cypher_sql = (
                     _CYPHER_UPSERT_QUERY_TEMPLATE
                     .replace("__GRAPH_NAME__", self.graph_name)
@@ -409,7 +431,6 @@ class AgeCausalGraphRepository:
         while not self._stop_event.is_set():
             conn = None
             try:
-                from backend.database import build_pg_ssl_context
                 ssl_ctx = build_pg_ssl_context(dsn)
                 conn_kwargs = {"timeout": 5.0}
                 if ssl_ctx is not None:

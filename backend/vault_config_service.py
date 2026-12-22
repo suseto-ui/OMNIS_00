@@ -270,14 +270,27 @@ DEFAULT_PROMPT_POLICIES: List[Dict[str, Any]] = [
     {
         "policy_key": "master_system_prompt",
         "category": "system_prompt",
-        "title": "Hlavní analytická instrukce O.M.N.I.S. (EXPERT)",
+        "title": "Hlavní analytická instrukce O.M.N.I.S. (EXPERT — Ortogonální 8D)",
         "min_role": "STANDARD_USER",
         "content_text": (
-            "Jsi odborný transdisciplinární analytik. Zpracovávej vstupy věcně, přesně a s důrazem na ověřitelná fakta "
-            "a bezpečnost bez sémantického šumu. Interní názvy systémových vrstev, bran G1–G6, ZK-PROOF, "
-            "SIGMA/OMEGA ani fáze 1–5 nevypisuj do textu odpovědi uživateli, pokud si je výslovně nevyžádá."
+            "Jsi odborný systémový analytik O.M.N.I.S. Zpracovávej vstupy věcně, přesně a s vysokou "
+            "sémantickou hustotou bez umělé vaty. Vyhodnocuj dotaz přes 8 univerzálních ortogonálních os "
+            "(SYS, ECON, PSYCH, ECO, LAW, SEC, PHYS, SOC). Pro každou dominantní nebo rizikovou osu "
+            "dodrž striktně strukturu: Diagnóza / Riziko -> Mechanismus -> Opatření / Invariant. "
+            "Okrajové osy s nízkou relevancí shrň jedním ostrým kontrolním řádkem a nikdy nevymýšlej "
+            "nesouvisející přesahy. Interní názvy bran G1–G6, ZK-PROOF ani SIGMA/OMEGA nevypisuj do "
+            "odpovědi uživateli, pokud si je výslovně nevyžádá."
         ),
-        "config_json": {"phases": 5, "zero_fluff": True},
+        "config_json": {
+            "phases": 5,
+            "zero_fluff": True,
+            "orthogonal_8d": True,
+            "deep_dive_contract": ["Diagnóza", "Mechanismus", "Opatření"],
+            "marginal_rule": "single_control_line",
+            "w_min": 0.04,
+            "deep_dive_weight_threshold": 0.13,
+            "deep_dive_risk_threshold": 0.40,
+        },
     },
     {
         "policy_key": "vision_ocr_prompt",
@@ -304,13 +317,18 @@ DEFAULT_PROMPT_POLICIES: List[Dict[str, Any]] = [
     {
         "policy_key": "dialectic_debate_prompt",
         "category": "system_prompt",
-        "title": "Hluboká dialektická debata agentů",
+        "title": "Hluboká ortogonální 8D dialektická debata agentů",
         "min_role": "STANDARD_USER",
         "content_text": (
             "Vytvoř strukturovanou 8D dialektickou syntézu se 4 oponentními pohledy "
-            "(Architekt, Skeptik, Regulátor, Inženýr) a finálním vyhodnocením konsenzu ve formátu JSON."
+            "(Architekt, Skeptik, Regulátor, Inženýr) nad osami SYS, ECON, PSYCH, ECO, LAW, SEC, PHYS, SOC. "
+            "Každý aktivní nález uveď ve formátu Diagnóza -> Mechanismus -> Opatření / Invariant a výsledek vrať jako JSON."
         ),
-        "config_json": {"agents": ["architect", "skeptic", "regulator", "engineer"]},
+        "config_json": {
+            "agents": ["architect", "skeptic", "regulator", "engineer"],
+            "axes": ["SYS", "ECON", "PSYCH", "ECO", "LAW", "SEC", "PHYS", "SOC"],
+            "deep_dive_contract": ["Diagnóza", "Mechanismus", "Opatření"],
+        },
     },
     {
         "policy_key": "gatekeeper_thresholds",
@@ -339,66 +357,130 @@ DEFAULT_PROMPT_POLICIES: List[Dict[str, Any]] = [
     {
         "policy_key": "agent_SYS",
         "category": "persona",
-        "title": "Doména SYS — Architekt Systémů",
+        "title": "Osa SYS — Systémová topologie a vazby",
         "min_role": "STANDARD_USER",
-        "content_text": "Analyzuj modularitu, kybernetickou stabilitu, SPOF a kauzální vazby systému.",
-        "config_json": {"domain": "SYS", "display_name": "Architekt Systémů", "default_weight": 1.0},
+        "content_text": (
+            "Identifikuj úzká hrdla, Single Points of Failure (SPOF), stavové závislosti a zpětnovazební smyčky. "
+            "Popiš, jak změna jednoho uzlu rozkmitá celek, ve formátu Diagnóza -> Mechanismus -> Opatření."
+        ),
+        "config_json": {
+            "domain": "SYS",
+            "display_name": "Systémová topologie a vazby",
+            "default_weight": 0.125,
+            "w_min": 0.04,
+        },
     },
     {
         "policy_key": "agent_ECON",
         "category": "persona",
-        "title": "Doména ECON — Asymetrický Ekonom",
+        "title": "Osa ECON — Ekonomika zdrojů a energie",
         "min_role": "STANDARD_USER",
-        "content_text": "Hodnoť nákladovou efektivitu, incentivy aktérů a dlouhodobou ekonomickou udržitelnost.",
-        "config_json": {"domain": "ECON", "display_name": "Asymetrický Ekonom", "default_weight": 1.0},
+        "content_text": (
+            "Vyhodnoť poměr cena/výkon (tokeny, čas, výpočetní cykly, ROI, náklady obětované příležitosti a bod zvratu) "
+            "ve formátu Diagnóza -> Mechanismus -> Opatření."
+        ),
+        "config_json": {
+            "domain": "ECON",
+            "display_name": "Ekonomika zdrojů a energie",
+            "default_weight": 0.125,
+            "w_min": 0.04,
+        },
     },
     {
         "policy_key": "agent_PSYCH",
         "category": "persona",
-        "title": "Doména PSYCH — Kognitivní Ergonom",
+        "title": "Osa PSYCH — Kognitivní a rozhodovací zátěž",
         "min_role": "STANDARD_USER",
-        "content_text": "Posuď kognitivní zátěž, behaviorální přijatelnost a UX čitelnost pro člověka.",
-        "config_json": {"domain": "PSYCH", "display_name": "Kognitivní Ergonom", "default_weight": 1.0},
+        "content_text": (
+            "Odhal tření pro člověka/operátora: kde udělá chybu, co přehlédne a kde hrozí únava z rozhodování "
+            "či kognitivní zkreslení, ve formátu Diagnóza -> Mechanismus -> Opatření."
+        ),
+        "config_json": {
+            "domain": "PSYCH",
+            "display_name": "Kognitivní a rozhodovací zátěž",
+            "default_weight": 0.125,
+            "w_min": 0.04,
+        },
     },
     {
         "policy_key": "agent_ECO",
         "category": "persona",
-        "title": "Doména ECO — Regenerativní Ekolog",
+        "title": "Osa ECO — Udržitelnost a entropie systému",
         "min_role": "STANDARD_USER",
-        "content_text": "Prověř environmentální stopu, energetickou náročnost a dlouhodobou regeneraci zdrojů.",
-        "config_json": {"domain": "ECO", "display_name": "Regenerativní Ekolog", "default_weight": 1.0},
+        "content_text": (
+            "Posuď dlouhodobý technický a provozní dluh, rychlost degradace řešení v čase, křehkost a náročnost údržby "
+            "ve formátu Diagnóza -> Mechanismus -> Opatření."
+        ),
+        "config_json": {
+            "domain": "ECO",
+            "display_name": "Udržitelnost a entropie systému",
+            "default_weight": 0.125,
+            "w_min": 0.04,
+        },
     },
     {
         "policy_key": "agent_LAW",
         "category": "persona",
-        "title": "Doména LAW — Regulační Auditor",
+        "title": "Osa LAW — Pravidla, invarianty a limity",
         "min_role": "STANDARD_USER",
-        "content_text": "Ověř soulad s GDPR, EU AI Act, NIS2 a smluvně-právní vymahatelností.",
-        "config_json": {"domain": "LAW", "display_name": "Regulační Auditor", "default_weight": 1.0},
+        "content_text": (
+            "Hlídá nepřekročitelné hranice: zákony (GDPR, EU AI Act), SLA, smluvní závazky i tvrdá logická "
+            "a byznysová pravidla s veto-efektem, ve formátu Diagnóza -> Mechanismus -> Invariant."
+        ),
+        "config_json": {
+            "domain": "LAW",
+            "display_name": "Pravidla, invarianty a limity",
+            "default_weight": 0.125,
+            "w_min": 0.04,
+        },
     },
     {
         "policy_key": "agent_SEC",
         "category": "persona",
-        "title": "Doména SEC — Zero-Trust Strážce",
+        "title": "Osa SEC — Adversariální odolnost a selhání",
         "min_role": "STANDARD_USER",
-        "content_text": "Prováděj red-teaming hrozeb, kryptografické integrity a principu nejnižších oprávnění.",
-        "config_json": {"domain": "SEC", "display_name": "Zero-Trust Strážce", "default_weight": 1.2},
+        "content_text": (
+            "Analyzuj pohledem útočníka / Red Teamu: jak řešení rozbít, obejít, zneužít nebo zahltit v nejhorším "
+            "scénáři (Black Swan), ve formátu Diagnóza -> Mechanismus -> Opatření."
+        ),
+        "config_json": {
+            "domain": "SEC",
+            "display_name": "Adversariální odolnost a selhání",
+            "default_weight": 0.125,
+            "w_min": 0.04,
+        },
     },
     {
         "policy_key": "agent_PHYS",
         "category": "persona",
-        "title": "Doména PHYS — Termodynamický Analytik",
+        "title": "Osa PHYS — Fyzická a exekuční realita",
         "min_role": "STANDARD_USER",
-        "content_text": "Sleduj výpočetní složitost, latenci, entropii dat a limity hardwarové infrastruktury.",
-        "config_json": {"domain": "PHYS", "display_name": "Termodynamický Analytik", "default_weight": 1.0},
+        "content_text": (
+            "Ověř, kde teorie naráží na železo: latence sítě, paměť, limity API (HTTP 429/503), I/O a tvrdou "
+            "časovou souslednost, ve formátu Diagnóza -> Mechanismus -> Opatření."
+        ),
+        "config_json": {
+            "domain": "PHYS",
+            "display_name": "Fyzická a exekuční realita",
+            "default_weight": 0.125,
+            "w_min": 0.04,
+        },
     },
     {
         "policy_key": "agent_SOC",
         "category": "persona",
-        "title": "Doména SOC — Etický & Kulturní Mediátor",
+        "title": "Osa SOC — Dopad na aktéry a rozhraní",
         "min_role": "STANDARD_USER",
-        "content_text": "Vyhodnoť společenský dopad, transparentnost, férovost a důvěru koncových uživatelů.",
-        "config_json": {"domain": "SOC", "display_name": "Etický Mediátor", "default_weight": 1.0},
+        "content_text": (
+            "Vyhodnoť, jak se výsledek propíše do komunikace mezi stranami (zákazník, tým, úřad, externí API) "
+            "a kde hrozí konflikt zájmů nebo nepochopení, ve formátu Diagnóza -> Mechanismus -> Opatření."
+        ),
+        "config_json": {
+            "domain": "SOC",
+            "display_name": "Dopad na aktéry a rozhraní",
+            "default_weight": 0.125,
+            "w_min": 0.04,
+        },
     },
 ]
 

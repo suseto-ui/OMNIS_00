@@ -399,7 +399,7 @@ async def append_iam_audit_event(
         await db.execute(text("SET LOCAL lock_timeout = '1500ms'"))
         await db.execute(text("SET LOCAL statement_timeout = '4s'"))
         prev_res = await db.execute(
-            text("SELECT commitment_hash FROM public.zk_audit_ledger ORDER BY seq_id DESC LIMIT 1 FOR UPDATE")
+            text("SELECT commitment_hash FROM public.zk_audit_ledger ORDER BY seq_id DESC LIMIT 1")
         )
         prev_hash = prev_res.scalar_one_or_none() or "GENESIS"
     else:

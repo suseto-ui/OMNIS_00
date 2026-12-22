@@ -47,19 +47,22 @@ class TestOmnisFivePhases(unittest.TestCase):
         p1 = phase_1_semantic_deconstruction(self.sample_query, self.sample_domain)
         res = phase_2_transdisciplinary_crossing(p1)
         self.assertIsInstance(res, Phase2Result)
-        # Ověření přítomnosti všech 8 rozšířených domén
+        # Ověření přítomnosti všech 8 univerzálních ortogonálních analytických os
         expected_domains = [
-            "Systémové inženýrství & Kybernetika",
-            "Teorie her & Asymetrická ekonomie",
-            "Kognitivní vědy & Neuro-ergonomie",
-            "Regenerativní dynamika & Ekologie",
-            "Regulace, Právo & AI Governance",
-            "Zero-Trust Bezpečnost & Kryptografie",
-            "Fyzikální termodynamika & Výpočetní efektivita",
-            "Socio-kulturní dynamika & Etická rezonance",
+            "SYS (Systémová topologie a vazby)",
+            "ECON (Ekonomika zdrojů a energie)",
+            "PSYCH (Kognitivní a rozhodovací zátěž)",
+            "ECO (Udržitelnost a entropie systému)",
+            "LAW (Pravidla, invarianty a limity)",
+            "SEC (Adversariální odolnost a selhání)",
+            "PHYS (Fyzická a exekuční realita)",
+            "SOC (Dopad na aktéry a rozhraní)",
         ]
         for domain in expected_domains:
-            self.assertIn(domain, res.domain_mappings, f"Chybí doména: {domain}")
+            self.assertIn(domain, res.domain_mappings, f"Chybí ortogonální osa: {domain}")
+            self.assertIn("Diagnóza:", res.domain_mappings[domain])
+            self.assertIn("Mechanismus:", res.domain_mappings[domain])
+            self.assertIn("Opatření:", res.domain_mappings[domain])
         self.assertEqual(len(res.domain_mappings), 8)
         self.assertTrue("Uzlový bod" in res.leverage_point or "Leverage Point" in res.leverage_point)
         self.assertTrue(len(res.nonlinear_synergies) >= 4)
@@ -140,10 +143,10 @@ class TestOmnisFivePhases(unittest.TestCase):
         self.assertIsNotNone(output.phase4)
         self.assertIsNotNone(output.phase5)
         self.assertIn("1. Sémantická dekonstrukce", output.formatted_answer)
-        self.assertIn("2. Transdisciplinární křížení", output.formatted_answer)
+        self.assertIn("2. Osmidimenzionální rovina (8 ortogonálních řezů)", output.formatted_answer)
         self.assertIn("3. Okamžitý akční plán", output.formatted_answer)
         self.assertIn("4. Výstup & Exekuce", output.formatted_answer)
-        self.assertIn("5. Autopoietická reflexe & 8D Matice dopadů", output.formatted_answer)
+        self.assertIn("5. Autopoietická reflexe & Vážená 8D Matice dopadů", output.formatted_answer)
         self.assertTrue(len(output.follow_up_questions) >= 3)
         self.assertTrue(0.0 <= output.composite_score <= 1.0)
         self.assertIsNotNone(output.risk_forensics)

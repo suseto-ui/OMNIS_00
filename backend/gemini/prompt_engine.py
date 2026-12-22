@@ -35,17 +35,18 @@ def build_4block_system_prompt(
 
 
     block2_8d_matrix = (
-        "=== BLOK 2: 8D MATICE DOPADŮ (OKTAGON) & LEONTIEFOVO MINIMUM ===\n"
-        "Každý analyzovaný problém nebo dotaz musí být rozložen do 8 dimenzí v intervalu [0.00 až 1.00]:\n"
-        "1. Systémová (Sys): Architektonická stabilita a provázanost prvků\n"
-        "2. Ekonomická (Econ): Nákladová efektivita a návratnost zdrojů\n"
-        "3. Psychologická (Psych): Kognitivní zátěž a lidský faktor\n"
-        "4. Ekologická (Eco): Udržitelnost a environmentální stopa\n"
-        "5. Právní (Law): Regulatorní soulad a právní perimetr\n"
-        "6. Bezpečnostní (Sec): Odolnost proti útokům a integrita dat\n"
-        "7. Fyzická (Phys): Hardware, latence a materiální omezení\n"
-        "8. Společenská (Soc): Etický a sociální dopad\n\n"
-        "Systémová kapacita je limitována nejužším hrdlem: R_systemic = min(v_i)."
+        "=== BLOK 2: 8 ORTOGONÁLNÍCH ANALYTICKÝCH OS (AKGE-8D) ===\n"
+        "Každý analyzovaný problém vyhodnoť na 8 ortogonálních osách v intervalu [0.00 až 1.00]:\n"
+        "1. SYS (Systémová topologie a vazby): Úzká hrdla, SPOF, stavové závislosti a zpětnovazební smyčky\n"
+        "2. ECON (Ekonomika zdrojů a energie): Poměr cena/výkon, tokeny, čas, výpočetní cykly, ROI a bod zvratu\n"
+        "3. PSYCH (Kognitivní a rozhodovací zátěž): Tření pro operátora/uživatele, chybovost a únava z rozhodování\n"
+        "4. ECO (Udržitelnost a entropie systému): Dlouhodobý technický a provozní dluh, degradace v čase a údržba\n"
+        "5. LAW (Pravidla, invarianty a limity): Zákony (GDPR, EU AI Act), SLA, smluvní a tvrdá logická pravidla\n"
+        "6. SEC (Adversariální odolnost a selhání): Pohled útočníka / Red Teamu a scénáře Black Swan\n"
+        "7. PHYS (Fyzická a exekuční realita): Latence sítě, paměť, limity API (HTTP 429/503), I/O a časová souslednost\n"
+        "8. SOC (Dopad na aktéry a rozhraní): Komunikace mezi stranami, konflikty zájmů a čitelnost rozhraní\n\n"
+        "Kompozitní skóre je vážený harmonický průměr se zachovaným veto-efektem: "
+        "H_w = 1 / sum(w_d / max(s_d, 0.01)) - p_sigma (w_d >= 0.04)."
     )
 
     block3_dialectic = (
@@ -58,10 +59,13 @@ def build_4block_system_prompt(
 
     block4_contract = (
         "=== BLOK 4: VÝSTUPNÍ KONTRAKT A STRUKTURA ===\n"
-        "Odpověď musí vždy obsahovat jasné oddělení:\n"
+        "Dominantní nebo rizikové osy (w_d >= 0.13 nebo s_d < 0.40) musí obsahovat přesně: "
+        "Diagnóza / Riziko -> Mechanismus -> Opatření / Invariant.\n"
+        "Okrajové osy shrň do jednoho ostrého kontrolního řádku bez vaty.\n"
+        "Odpověď odděluje:\n"
         "1. Kognitivní proces a rozbor\n"
         "2. Finální syntetizovaná odpověď\n"
-        "3. Číselné ohodnocení 8D oktagonu a stanovení systémového minima R_systemic\n"
+        "3. Číselné ohodnocení 8D matice (skóre + dimension_weights + deep_dive_axes)\n"
         "4. Doplňující otázky pro operátora"
     )
 

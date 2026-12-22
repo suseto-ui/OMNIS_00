@@ -105,23 +105,63 @@ def _normalize_relevance_weights(
     domain_weights: Optional[Dict[str, Any]],
     w_min: float = 0.04,
 ) -> Dict[str, float]:
-    """Normalizuje váhy 8D os do součtu 1.0 se zachováním minimální veto-váhy w_min."""
+    """
+    Normalizuje váhy 8D os iterativní projekcí na simplex {w: sum(w) == 1.0, w_d >= w_min}
+    se zachováním minimální garantované veto-váhy w_min.
+    """
+    n_axes = len(DOMAINS_8D)
+    uniform = 1.0 / n_axes
     if not isinstance(domain_weights, dict) or not domain_weights:
         return dict(DEFAULT_DOMAIN_RELEVANCE_WEIGHTS)
 
+    if w_min * n_axes > 1.0 + 1e-12:
+        raise ValueError("Součet minimálních vah w_min * 8 nesmí překročit 1.0.")
+
+    ci_lookup = {str(k).strip().upper(): v for k, v in domain_weights.items()}
     raw_w: Dict[str, float] = {}
     for d in DOMAINS_8D:
-        raw_val = domain_weights.get(d, domain_weights.get(d.lower(), 1.0 / len(DOMAINS_8D)))
+        raw_val = ci_lookup.get(d, uniform)
+        if isinstance(raw_val, bool) or raw_val is None:
+            raw_w[d] = uniform
+            continue
         try:
             num = float(raw_val)
-            raw_w[d] = max(w_min, num) if math.isfinite(num) else max(w_min, 1.0 / len(DOMAINS_8D))
         except (TypeError, ValueError):
-            raw_w[d] = max(w_min, 1.0 / len(DOMAINS_8D))
+            raw_w[d] = uniform
+            continue
+        raw_w[d] = min(1e9, max(0.0, num)) if math.isfinite(num) else uniform
 
-    total = sum(raw_w.values())
-    if total <= 0.0 or not math.isfinite(total):
+    total_raw = sum(raw_w.values())
+    if total_raw <= 0.0 or not math.isfinite(total_raw):
         return dict(DEFAULT_DOMAIN_RELEVANCE_WEIGHTS)
-    return {d: round(w / total, 6) for d, w in raw_w.items()}
+
+    fixed: Dict[str, float] = {}
+    remaining = set(DOMAINS_8D)
+    while remaining:
+        rem_budget = 1.0 - len(fixed) * w_min
+        rem_sum = sum(raw_w[d] for d in remaining)
+        if rem_sum <= 0.0:
+            even = rem_budget / len(remaining)
+            for d in remaining:
+                fixed[d] = even
+            remaining.clear()
+            break
+        newly_clamped = [d for d in remaining if (raw_w[d] / rem_sum) * rem_budget < w_min - 1e-12]
+        if not newly_clamped:
+            for d in remaining:
+                fixed[d] = (raw_w[d] / rem_sum) * rem_budget
+            remaining.clear()
+            break
+        for d in newly_clamped:
+            fixed[d] = w_min
+            remaining.remove(d)
+
+    rounded = {d: round(fixed[d], 6) for d in DOMAINS_8D}
+    diff = round(1.0 - sum(rounded.values()), 6)
+    if diff != 0.0:
+        max_axis = max(DOMAINS_8D, key=lambda axis: rounded[axis])
+        rounded[max_axis] = round(rounded[max_axis] + diff, 6)
+    return rounded
 
 
 @dataclass(frozen=True)
@@ -314,12 +354,14 @@ class GatekeeperG1G6:
             for k, v in domain_scores.items():
                 key = str(k).strip().upper()
                 if key in safe_preview:
+                    if isinstance(v, bool) or v is None:
+                        continue
                     try:
                         num = float(v)
                         if math.isfinite(num):
                             safe_preview[key] = min(1.0, max(0.0, num))
                     except (TypeError, ValueError):
-                        pass
+                        continue
 
         graph = CsrKnowledgeGraph.build_8d_tensor_graph(safe_preview)
         path = graph.find_shortest_causal_path("SYS", "LAW")
@@ -388,19 +430,48 @@ class GatekeeperG1G6:
         norm = "AKGE-8D Konečnost tenzorů, váhy & Invariant σ (G5)"
         corrupt = detect_corrupt_tensor_inputs(domain_scores=domain_scores, query_embedding=None)
 
-        try:
-            sigma_val = float(sigma)
-        except (TypeError, ValueError):
-            sigma_val = float("nan")
+        invalid_weights: List[str] = []
+        if domain_weights is not None:
+            if not isinstance(domain_weights, dict):
+                invalid_weights.append("<non-dict>")
+            else:
+                for wk, wv in domain_weights.items():
+                    if isinstance(wv, bool) or wv is None:
+                        invalid_weights.append(str(wk))
+                        continue
+                    try:
+                        wnum = float(wv)
+                    except (TypeError, ValueError):
+                        invalid_weights.append(str(wk))
+                        continue
+                    if not math.isfinite(wnum) or wnum < 0.0:
+                        invalid_weights.append(str(wk))
 
-        if corrupt["non_finite_domains"] or (
-            strict_tensor_gates and (not math.isfinite(sigma_val) or sigma_val < 0.0 or sigma_val >= 0.85)
+        if isinstance(sigma, bool) or sigma is None:
+            sigma_val = float("nan")
+        else:
+            try:
+                sigma_val = float(sigma)
+            except (TypeError, ValueError):
+                sigma_val = float("nan")
+
+        if (
+            corrupt["non_finite_domains"]
+            or invalid_weights
+            or (strict_tensor_gates and (not math.isfinite(sigma_val) or sigma_val < 0.0 or sigma_val >= 0.85))
         ):
-            reason = (
-                f"G5 selhala: ne-konečné hodnoty (NaN/Inf) v doménách {', '.join(corrupt['non_finite_domains'])}."
-                if corrupt["non_finite_domains"]
-                else f"G5 selhala: neplatné nebo kritické systémové pnutí σ={sigma}."
-            )
+            if corrupt["non_finite_domains"]:
+                reason = (
+                    f"G5 selhala: ne-konečné nebo neplatné hodnoty (bool/None/NaN/Inf) v doménách "
+                    f"{', '.join(corrupt['non_finite_domains'])}."
+                )
+            elif invalid_weights:
+                reason = (
+                    f"G5 selhala: neplatné nebo ne-konečné váhy v domain_weights "
+                    f"({', '.join(invalid_weights)})."
+                )
+            else:
+                reason = f"G5 selhala: neplatné nebo kritické systémové pnutí σ={sigma}."
             cls._abort("G5", norm, reason, trail, prev_hash, audit_sink)
 
         safe_sigma = sigma_val if (math.isfinite(sigma_val) and 0.0 <= sigma_val < 0.85) else 0.18
@@ -602,6 +673,7 @@ def evaluate_impact_matrix_guarded(
 
     weighted_inv_sum = sum(w_rel[d] / max(0.01, min(1.0, w_scores[d])) for d in DOMAINS_8D)
     win_win_win = round(1.0 / weighted_inv_sum, 4) if weighted_inv_sum > 0.0 else 0.0
+    deep_dive_axes = [d for d in DOMAINS_8D if w_rel[d] >= 0.13 or w_scores[d] < 0.40]
 
     econ = min(99.0, max(40.0, w_scores["ECON"] * 90.0 + 5.0))
     tech = min(99.0, max(50.0, w_scores["SYS"] * 92.0 + 6.0))
@@ -612,6 +684,7 @@ def evaluate_impact_matrix_guarded(
         "sanitized_query": validated.sanitized_query,
         "sanitized_domain_scores": w_scores,
         "sanitized_domain_weights": w_rel,
+        "deep_dive_axes": deep_dive_axes,
         "normalized_embedding": validated.normalized_embedding,
         "shannon_entropy": validated.shannon_entropy,
         "economic_viability": round(econ, 2),

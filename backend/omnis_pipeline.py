@@ -276,54 +276,99 @@ def phase_1_semantic_deconstruction(
 def phase_2_transdisciplinary_crossing(
     phase1: Phase1Result,
     parsed_input: Optional[Dict[str, Any]] = None,
+    domain_weights: Optional[Dict[str, Any]] = None,
+    domain_scores: Optional[Dict[str, Any]] = None,
 ) -> Phase2Result:
     """
     FUNKCE 2: 8D ortogonální křížení
     - Propojí problém optikou 8 univerzálních analytických os (bez umělé vaty).
-    - Každá osa dodržuje kontrakt: [Diagnóza / Riziko] -> [Mechanismus] -> [Opatření / Invariant].
+    - Dominantní / rizikové osy (w_d >= 0.13 nebo s_d < 0.40) mají kontrakt:
+      Diagnóza -> Mechanismus -> Opatření.
+    - Okrajové osy (nízká relevance) jsou shrnuty do jednoho ostrého kontrolního řádku.
     """
-    domain_mappings = {
-        "SYS (Systémová topologie a vazby)": (
+    deep_dive_specs: Dict[str, Tuple[str, str]] = {
+        "SYS": (
+            "SYS (Systémová topologie a vazby)",
             f"Diagnóza: Potenciální SPOF a kumulace stavu v jádru '{phase1.core_essence[:50]}'. "
             "Mechanismus: Neřízená zpětnovazební smyčka mezi moduly šíří chybu kaskádově. "
-            "Opatření: Modularizace na deterministické stavové automaty s jasnými hranicemi."
+            "Opatření: Modularizace na deterministické stavové automaty s jasnými hranicemi.",
         ),
-        "ECON (Ekonomika zdrojů a energie)": (
+        "ECON": (
+            "ECON (Ekonomika zdrojů a energie)",
             "Diagnóza: Riziko neefektivního poměru cena/výkon na token či výpočetní cyklus. "
             "Mechanismus: Opakované zpracování redundantního kontextu zvyšuje náklady bez přidané hodnoty. "
-            "Opatření: Alokovat hloubku analýzy váženě podle relevance dimenze."
+            "Opatření: Alokovat hloubku analýzy váženě podle relevance dimenze.",
         ),
-        "PSYCH (Kognitivní a rozhodovací zátěž)": (
+        "PSYCH": (
+            "PSYCH (Kognitivní a rozhodovací zátěž)",
             "Diagnóza: Vysoké tření pro operátora při nejasném nebo příliš zkratkovitém výstupu. "
             "Mechanismus: Chybějící kauzální kontext vede k chybným rozhodnutím a únavě. "
-            "Opatření: Strukturovat výstup s vysokou sémantickou hustotou (fakta + proč + další krok)."
+            "Opatření: Strukturovat výstup s vysokou sémantickou hustotou (fakta + proč + další krok).",
         ),
-        "ECO (Udržitelnost a entropie systému)": (
+        "ECO": (
+            "ECO (Udržitelnost a entropie systému)",
             "Diagnóza: Riziko postupné degradace a nárůstu technického/provozního dluhu. "
             "Mechanismus: Křehká pravidla a duplicitní logika zvyšují cenu každé další úpravy. "
-            "Opatření: Udržovat jediný zdroj pravdy (SSOT) a automaticky čistit nekonzistence."
+            "Opatření: Udržovat jediný zdroj pravdy (SSOT) a automaticky čistit nekonzistence.",
         ),
-        "LAW (Pravidla, invarianty a limity)": (
+        "LAW": (
+            "LAW (Pravidla, invarianty a limity)",
             "Diagnóza: Hranice SLA, bezpečnostních norem (GDPR, EU AI Act) nebo smluvních závazků. "
             "Mechanismus: Jediné porušení tvrdého invariantu zneplatní celý výstup bez ohledu na zbytek. "
-            "Opatření: Veto-efekt ve váženém harmonickém průměru a fail-closed validace."
+            "Opatření: Veto-efekt ve váženém harmonickém průměru a fail-closed validace.",
         ),
-        "SEC (Adversariální odolnost a selhání)": (
+        "SEC": (
+            "SEC (Adversariální odolnost a selhání)",
             "Diagnóza: Útočná plocha pro prompt injection, manipulaci vah nebo neočekávaný vstup (Black Swan). "
             "Mechanismus: Míchání bezpečnostních bran s přirozeným jazykem odpovědi oslabuje obojí. "
-            "Opatření: Oddělit Dual-Gate G1–G6 (pojistka) od generování analytického obsahu."
+            "Opatření: Oddělit Dual-Gate G1–G6 (pojistka) od generování analytického obsahu.",
         ),
-        "PHYS (Fyzická a exekuční realita)": (
+        "PHYS": (
+            "PHYS (Fyzická a exekuční realita)",
             "Diagnóza: Tvrdé limity latence sítě, paměti, I/O a časových oken API. "
             "Mechanismus: Teoreticky čisté řešení selhává při přetížení nebo výpadku spojení (429/503). "
-            "Opatření: Deterministické timeouty, jistič (circuit breaker) a omezení velikosti payloadů."
+            "Opatření: Deterministické timeouty, jistič (circuit breaker) a omezení velikosti payloadů.",
         ),
-        "SOC (Dopad na aktéry a rozhraní)": (
+        "SOC": (
+            "SOC (Dopad na aktéry a rozhraní)",
             "Diagnóza: Možné nepochopení nebo konflikt zájmů mezi uživatelem, týmem a externím rozhraním. "
             "Mechanismus: Asymetrie informací při předávání stavu systému navenek. "
-            "Opatření: Explicitně komunikovat míru jistoty, omezení a konkrétní dopad pro každou stranu."
+            "Opatření: Explicitně komunikovat míru jistoty, omezení a konkrétní dopad pro každou stranu.",
         ),
     }
+    marginal_lines: Dict[str, str] = {
+        "SYS": "Kontrolní řádek [okrajová osa]: Žádné kritické úzké hrdlo ani SPOF v aktuálním rozsahu dotazu.",
+        "ECON": "Kontrolní řádek [okrajová osa]: Nákladový poměr tokenů a výpočetního času zůstává v mezním limitu.",
+        "PSYCH": "Kontrolní řádek [okrajová osa]: Rozhodovací zátěž operátora nevyžaduje dodatečnou eskalaci.",
+        "ECO": "Kontrolní řádek [okrajová osa]: Provozní dluh a dlouhodobá entropie zůstávají bez strukturální změny.",
+        "LAW": "Kontrolní řádek [okrajová osa]: Tvrdé regulatorní invarianty a smluvní limity hlídány veto-vahou.",
+        "SEC": "Kontrolní řádek [okrajová osa]: Vstupní i tenzorová integrita pokryta branami G1–G6 bez odchylky.",
+        "PHYS": "Kontrolní řádek [okrajová osa]: Exekuční latence, paměť i I/O limity v bezpečné provozní rezervě.",
+        "SOC": "Kontrolní řádek [okrajová osa]: Rozhraní mezi aktéry nevykazuje třecí plochy ani rozpor zadání.",
+    }
+
+    focal_axes = set(CANONICAL_8D_DOMAINS)
+    if domain_weights is not None or domain_scores is not None:
+        norm_w = _normalize_domain_weights(domain_weights)
+        norm_s = {
+            d: _safe_akge_float(
+                (domain_scores or {}).get(d, (domain_scores or {}).get(d.lower(), 0.5)),
+                0.5,
+                low=0.0,
+                high=1.0,
+            )
+            for d in CANONICAL_8D_DOMAINS
+        }
+        detected_focal = {
+            d for d in CANONICAL_8D_DOMAINS if norm_w[d] >= 0.13 or norm_s[d] < 0.40
+        }
+        if detected_focal:
+            focal_axes = detected_focal
+
+    domain_mappings: Dict[str, str] = {}
+    for axis in CANONICAL_8D_DOMAINS:
+        label, full_analysis = deep_dive_specs[axis]
+        domain_mappings[label] = full_analysis if axis in focal_axes else marginal_lines[axis]
 
     leverage_point = (
         f"Uzlový bod (Leverage Point): Zavedení vážené 8D analytické roviny v doméně {phase1.ontology_domain}. "
@@ -437,26 +482,86 @@ def _safe_akge_float(val: Any, default: float = 0.5, low: float = 0.0, high: flo
     return max(low, min(high, numeric))
 
 
+def validate_domain_weights_strict(
+    domain_weights: Dict[str, Any],
+    *,
+    field_name: str = "domain_weights",
+) -> Dict[str, float]:
+    """
+    Přísně ověří, že váhy neobsahují bool, None, NaN, Inf, nečísla ani záporné hodnoty
+    dříve, než vstoupí do výpočtu nebo ořezu.
+    """
+    if not isinstance(domain_weights, dict):
+        raise ValueError(f"Pole {field_name} musí být objekt (mapa doménových vah).")
+    validated: Dict[str, float] = {}
+    for key, raw_val in domain_weights.items():
+        if isinstance(raw_val, bool) or raw_val is None:
+            raise ValueError(f"Pole {field_name}['{key}'] nesmí být bool ani None.")
+        try:
+            numeric = float(raw_val)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Pole {field_name}['{key}'] musí být konečné číslo.") from exc
+        if not math.isfinite(numeric):
+            raise ValueError(f"Pole {field_name}['{key}'] obsahuje ne-konečnou hodnotu (NaN/Inf).")
+        if numeric < 0.0:
+            raise ValueError(f"Pole {field_name}['{key}'] nesmí být záporné.")
+        validated[str(key).strip().upper()] = numeric
+    return validated
+
+
 def _normalize_domain_weights(
     domain_weights: Optional[Dict[str, Any]] = None,
     w_min: float = 0.04,
 ) -> Dict[str, float]:
     """
-    Normalizuje váhy pro 8 os tak, aby sum(w_d) == 1.0 a každá osa měla minimální váhu w_min
-    kvůli zachování veto-efektu při fatálním selhání (např. LAW = 0.08).
+    Normalizuje váhy pro 8 os pomocí iterativní projekce na simplex {w: sum(w) == 1.0, w_d >= w_min},
+    takže každá osa má garantovanou minimální váhu w_min pro zachování veto-efektu.
     """
-    if not domain_weights:
-        return {d: 1.0 / len(CANONICAL_8D_DOMAINS) for d in CANONICAL_8D_DOMAINS}
+    n_axes = len(CANONICAL_8D_DOMAINS)
+    uniform = 1.0 / n_axes
+    if not isinstance(domain_weights, dict) or not domain_weights:
+        return {d: uniform for d in CANONICAL_8D_DOMAINS}
 
+    if w_min * n_axes > 1.0 + 1e-12:
+        raise ValueError("Součet minimálních vah w_min * 8 nesmí překročit 1.0.")
+
+    ci_lookup = {str(k).strip().upper(): v for k, v in domain_weights.items()}
     raw_w: Dict[str, float] = {}
     for d in CANONICAL_8D_DOMAINS:
-        val = domain_weights.get(d, domain_weights.get(d.lower(), 1.0 / len(CANONICAL_8D_DOMAINS)))
-        raw_w[d] = max(w_min, _safe_akge_float(val, 1.0 / len(CANONICAL_8D_DOMAINS), low=0.0, high=1.0))
+        val = ci_lookup.get(d, uniform)
+        raw_w[d] = _safe_akge_float(val, uniform, low=0.0, high=1e9)
 
-    total = sum(raw_w.values())
-    if total <= 0.0 or not math.isfinite(total):
-        return {d: 1.0 / len(CANONICAL_8D_DOMAINS) for d in CANONICAL_8D_DOMAINS}
-    return {d: round(w / total, 6) for d, w in raw_w.items()}
+    total_raw = sum(raw_w.values())
+    if total_raw <= 0.0 or not math.isfinite(total_raw):
+        return {d: uniform for d in CANONICAL_8D_DOMAINS}
+
+    fixed: Dict[str, float] = {}
+    remaining = set(CANONICAL_8D_DOMAINS)
+    while remaining:
+        rem_budget = 1.0 - len(fixed) * w_min
+        rem_sum = sum(raw_w[d] for d in remaining)
+        if rem_sum <= 0.0:
+            even = rem_budget / len(remaining)
+            for d in remaining:
+                fixed[d] = even
+            remaining.clear()
+            break
+        newly_clamped = [d for d in remaining if (raw_w[d] / rem_sum) * rem_budget < w_min - 1e-12]
+        if not newly_clamped:
+            for d in remaining:
+                fixed[d] = (raw_w[d] / rem_sum) * rem_budget
+            remaining.clear()
+            break
+        for d in newly_clamped:
+            fixed[d] = w_min
+            remaining.remove(d)
+
+    rounded = {d: round(fixed[d], 6) for d in CANONICAL_8D_DOMAINS}
+    diff = round(1.0 - sum(rounded.values()), 6)
+    if diff != 0.0:
+        max_axis = max(CANONICAL_8D_DOMAINS, key=lambda axis: rounded[axis])
+        rounded[max_axis] = round(rounded[max_axis] + diff, 6)
+    return rounded
 
 
 def compute_akge8d_harmonic_composite(
@@ -472,9 +577,10 @@ def compute_akge8d_harmonic_composite(
     kde sum(w_d) == 1.0. Při rovnoměrných vahách (1/8) je 1:1 shodná s původním 8 / sum(1/s_d).
     """
     weights = _normalize_domain_weights(domain_weights)
+    ci_scores = {str(k).strip().upper(): v for k, v in (domain_scores or {}).items()}
     weighted_inverse_sum = 0.0
     for d in CANONICAL_8D_DOMAINS:
-        raw = domain_scores.get(d, domain_scores.get(d.lower(), 0.5))
+        raw = ci_scores.get(d, 0.5)
         score = _safe_akge_float(raw, 0.5, low=0.01, high=1.0)
         weighted_inverse_sum += weights[d] / score
 
@@ -502,14 +608,15 @@ def phase_5_impact_matrix_and_reflection(
         return _safe_akge_float(val, default=default, low=low, high=high)
 
     if raw_scores:
-        sys = safe_float(raw_scores.get("sys"), 0.5)
-        econ = safe_float(raw_scores.get("econ"), 0.5)
-        psych = safe_float(raw_scores.get("psych"), 0.5)
-        eco = safe_float(raw_scores.get("eco"), 0.5)
-        law = safe_float(raw_scores.get("law"), 0.5)
-        sec = safe_float(raw_scores.get("sec"), 0.5)
-        phys = safe_float(raw_scores.get("phys"), 0.5)
-        soc = safe_float(raw_scores.get("soc"), 0.5)
+        ci_raw = {str(k).strip().upper(): v for k, v in raw_scores.items()}
+        sys = safe_float(ci_raw.get("SYS"), 0.5)
+        econ = safe_float(ci_raw.get("ECON"), 0.5)
+        psych = safe_float(ci_raw.get("PSYCH"), 0.5)
+        eco = safe_float(ci_raw.get("ECO"), 0.5)
+        law = safe_float(ci_raw.get("LAW"), 0.5)
+        sec = safe_float(ci_raw.get("SEC"), 0.5)
+        phys = safe_float(ci_raw.get("PHYS"), 0.5)
+        soc = safe_float(ci_raw.get("SOC"), 0.5)
     else:
         sys, econ, psych, eco, law, sec, phys, soc = [0.5] * 8
 
@@ -564,10 +671,10 @@ def phase_5_impact_matrix_and_reflection(
         "SOC": soc,
     }
     norm_weights = _normalize_domain_weights(domain_weights)
-    # Osy s vahou nad průměrem (0.125) nebo kriticky nízkým skóre (< 0.4) jsou označeny pro hluboký ponor
+    # Osa patří do deep_dive_axes, pokud norm_weights[d] >= 0.13 NEBO s_d < 0.40 (riziková osa)
     deep_dive_axes = [
-        d for d in CANONICAL_8D_DOMAINS if norm_weights[d] >= 0.13 or domain_values[d] < 0.4
-    ] or list(CANONICAL_8D_DOMAINS[:3])
+        d for d in CANONICAL_8D_DOMAINS if norm_weights[d] >= 0.13 or domain_values[d] < 0.40
+    ]
 
     weighted_inv_sum = sum(norm_weights[d] / max(0.01, min(1.0, domain_values[d])) for d in CANONICAL_8D_DOMAINS)
     harmonic_mean = 1.0 / weighted_inv_sum
@@ -579,14 +686,16 @@ def phase_5_impact_matrix_and_reflection(
         precision=3,
     )
 
+    deep_axes_label = ", ".join(deep_dive_axes) if deep_dive_axes else "vyvážený profil (0 dominantních/rizikových os)"
     reasoning = (
         f"Vážená 8D Matice dopadů: harmonický průměr {round(harmonic_mean * 100, 1)}% "
         f"- Penalizace ({round(penalty, 3)}) = Kompozitní index {composite}. "
-        f"Hluboké osy: {', '.join(deep_dive_axes)}."
+        f"Hluboké osy: {deep_axes_label}."
     )
 
+    focus_label = ", ".join(deep_dive_axes[:3]) if deep_dive_axes else "všech 8 vyvážených os"
     reflexive_questions = [
-        f"Jak lze dále posílit dominantní osy ({', '.join(deep_dive_axes[:3])}) v doméně {phase1.ontology_domain}?",
+        f"Jak lze dále posílit osy ({focus_label}) v doméně {phase1.ontology_domain}?",
         "Jaké konkrétní metriky potvrdí dosažení nulové chybovosti během prvních 24 hodin provozu?",
         "Existuje v systému skrytá závislost, která by mohla vyvolat veto-efekt (skóre <= 0.08) v jiné dimenzi?",
     ]
@@ -642,6 +751,18 @@ async def assemble_omnis_cognitive_cycle(
         analytics_status = "DEGRADED"
         _pipeline_logger.warning("AIDomainDensityEngine degraded cleanly: %s", exc)
 
+    raw_matrix = None
+    red_team_data = None
+    legacy_vulnerabilities = None
+    inferred_weights = domain_weights
+    if gemini_parsed_response and "impact_matrix" in gemini_parsed_response:
+        raw_matrix = gemini_parsed_response["impact_matrix"]
+        if isinstance(raw_matrix, dict):
+            legacy_vulnerabilities = raw_matrix.get("adversarial_vulnerabilities", None)
+            red_team_data = raw_matrix.get("red_team_analysis", None)
+            if inferred_weights is None and isinstance(raw_matrix.get("dimension_weights"), dict):
+                inferred_weights = raw_matrix["dimension_weights"]
+
     p1 = phase_1_semantic_deconstruction(
         raw_query=raw_query,
         ontology_domain=ontology_domain,
@@ -651,6 +772,8 @@ async def assemble_omnis_cognitive_cycle(
     p2 = phase_2_transdisciplinary_crossing(
         phase1=p1,
         parsed_input=gemini_parsed_response,
+        domain_weights=inferred_weights,
+        domain_scores=raw_matrix if isinstance(raw_matrix, dict) else None,
     )
     p3 = phase_3_immediate_action_plan(
         phase1=p1,
@@ -663,18 +786,6 @@ async def assemble_omnis_cognitive_cycle(
         phase3=p3,
         parsed_input=gemini_parsed_response,
     )
-
-    raw_matrix = None
-    red_team_data = None
-    legacy_vulnerabilities = None
-    inferred_weights = domain_weights
-    if gemini_parsed_response and "impact_matrix" in gemini_parsed_response:
-        raw_matrix = gemini_parsed_response["impact_matrix"]
-        if isinstance(raw_matrix, dict):
-            legacy_vulnerabilities = raw_matrix.get("adversarial_vulnerabilities", None)
-            red_team_data = raw_matrix.get("red_team_analysis", None)
-            if inferred_weights is None and isinstance(raw_matrix.get("dimension_weights"), dict):
-                inferred_weights = raw_matrix["dimension_weights"]
 
     p5 = phase_5_impact_matrix_and_reflection(
         phase1=p1,
@@ -734,6 +845,7 @@ async def assemble_omnis_cognitive_cycle(
                 f"- **T+1 systémový drift:** {risk_results.t_plus_1_systemic_drift}\n"
                 f"- **Detekované vektory:** {len(risk_results.identified_vectors)} vektorů analyzováno.\n"
             )
+        deep_axes_str = ", ".join(p5.deep_dive_axes) if p5.deep_dive_axes else "žádná (vyvážený profil)"
         formatted_answer = (
             f"# O.M.N.I.S. 8D Analytická Syntéza: {p1.cleaned_query[:60]}\n\n"
             f"### 1. Sémantická dekonstrukce\n"
@@ -749,7 +861,7 @@ async def assemble_omnis_cognitive_cycle(
             f"```{p4.artifact_type}\n{p4.concrete_output}\n```\n\n"
             f"### 5. Autopoietická reflexe & Vážená 8D Matice dopadů\n"
             f"- **Kompozitní index harmonie:** {p5.composite_score * 100:.1f} %\n"
-            f"- **Dominantní osy (hluboký ponor):** {', '.join(p5.deep_dive_axes)}\n"
+            f"- **Dominantní osy (hluboký ponor):** {deep_axes_str}\n"
             f"- **Zdůvodnění:** {p5.reasoning}\n"
             f"#### Detailní Red-Teaming Analýza:\n"
             f"> {p5.red_team_analysis.risk_landscape_summary}\n\n"

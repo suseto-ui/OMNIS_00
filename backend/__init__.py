@@ -16,7 +16,7 @@ try:
 except ImportError as err:
     import logging
 
-    logging.getLogger("omnis.backend").warning("Failed to import router in backend package: %s", err)
+    logging.getLogger("omnis.backend").debug("Optional router import skipped in minimal environment: %s", err)
 
 __all__ = [
     "admin_router",

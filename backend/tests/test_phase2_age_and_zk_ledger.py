@@ -129,6 +129,26 @@ class TestPhase2AgeCausalGraph(unittest.TestCase):
         self.assertEqual(g3["shortest_causal_path"], ["SYS", "SEC", "LAW"])
         self.assertEqual(g3["mechanisms"], ["zero_trust_pipe", "nis2_art21"])
 
+    def test_prepare_age_session_skips_load_for_non_superuser_when_preloaded(self):
+        class _PreloadedPgConn(_DummyAsyncConn):
+            async def fetch(self, sql: str, *args):
+                if "shared_preload_libraries" in sql:
+                    self.executed_queries.append(sql)
+                    return [{"shared_libs": "age", "session_libs": "", "is_super": False}]
+                return await super().fetch(sql, *args)
+
+        dummy_conn = _PreloadedPgConn(
+            node_codes=list(DOMAINS_8D),
+            edge_rows=[("SYS", "SEC", 0.9, "telemetry_integrity")],
+        )
+        repo = AgeCausalGraphRepository()
+        with patch("backend.graph.age_repository.asyncpg") as mock_asyncpg:
+            mock_asyncpg.connect = AsyncMock(return_value=dummy_conn)
+            asyncio.run(repo.load_from_postgres("postgresql+asyncpg://omnis_app_rw:pw@db:5432/omnis_db"))
+
+        self.assertFalse(any("LOAD 'age'" in q for q in dummy_conn.executed_queries))
+        self.assertTrue(any('SET search_path = ag_catalog, "$user", public;' in q for q in dummy_conn.executed_queries))
+
 
 class TestPhase2ZkAuditLedger(unittest.TestCase):
     def _compute_canonical(self, prev_hash: str, query: str, r_sys: float, tier: str, nonce: str, override: bool) -> str:

@@ -30,7 +30,8 @@ BEGIN
 END
 $$;
 
-GRANT CREATE, USAGE ON SCHEMA public TO omnis_app_rw, omnis_sync_repl;
+GRANT CREATE, USAGE ON SCHEMA public TO omnis_app_rw;
+GRANT USAGE ON SCHEMA public TO omnis_sync_repl;
 
 SET search_path = public, ag_catalog;
 
@@ -248,7 +249,8 @@ ON CONFLICT (source_code, target_code) DO NOTHING;
 -- ==============================================================================
 -- 7. Grant Permissions to Least-Privilege Roles
 -- ==============================================================================
-GRANT USAGE, CREATE ON SCHEMA public TO omnis_app_rw, omnis_sync_repl;
+GRANT USAGE, CREATE ON SCHEMA public TO omnis_app_rw;
+GRANT USAGE ON SCHEMA public TO omnis_sync_repl;
 GRANT USAGE ON SCHEMA public TO omnis_audit_append;
 GRANT USAGE ON SCHEMA ag_catalog TO omnis_app_rw;
 GRANT SELECT ON ag_catalog.ag_graph, ag_catalog.ag_label TO omnis_app_rw;
@@ -273,7 +275,12 @@ END
 $$;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.rag_memory_64d, public.causal_nodes, public.causal_edges, public.retraction_watch_blacklist TO omnis_app_rw;
-GRANT SELECT ON public.zk_audit_ledger TO omnis_app_rw;
+ALTER TABLE public.zk_audit_ledger OWNER TO postgres;
+ALTER SEQUENCE public.zk_audit_ledger_seq_id_seq OWNER TO postgres;
+REVOKE ALL ON TABLE public.zk_audit_ledger FROM PUBLIC, omnis_app_rw, omnis_audit_append, omnis_sync_repl;
+REVOKE ALL ON SEQUENCE public.zk_audit_ledger_seq_id_seq FROM PUBLIC, omnis_app_rw, omnis_audit_append, omnis_sync_repl;
+GRANT SELECT, INSERT ON public.zk_audit_ledger TO omnis_app_rw;
+GRANT USAGE, SELECT ON SEQUENCE public.zk_audit_ledger_seq_id_seq TO omnis_app_rw;
 GRANT INSERT, SELECT ON public.zk_audit_ledger TO omnis_audit_append;
 GRANT USAGE, SELECT ON SEQUENCE public.zk_audit_ledger_seq_id_seq TO omnis_audit_append;
 

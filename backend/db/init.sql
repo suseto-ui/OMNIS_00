@@ -29,7 +29,8 @@ BEGIN
 END
 $$;
 
-GRANT CREATE, USAGE ON SCHEMA public TO omnis_app_rw, omnis_sync_repl;
+GRANT CREATE, USAGE ON SCHEMA public TO omnis_app_rw;
+GRANT USAGE ON SCHEMA public TO omnis_sync_repl;
 
 SET search_path = public, ag_catalog;
 
@@ -74,6 +75,8 @@ CREATE TABLE IF NOT EXISTS public.tensor_states_8d (
     val_phys DOUBLE PRECISION NOT NULL CHECK (val_phys >= 0.0 AND val_phys <= 1.0),
     val_soc DOUBLE PRECISION NOT NULL CHECK (val_soc >= 0.0 AND val_soc <= 1.0),
     correlation_tensor_28 JSONB NOT NULL DEFAULT '[]'::jsonb,
+    dimension_weights JSONB NOT NULL DEFAULT '{"SYS":0.125,"ECON":0.125,"PSYCH":0.125,"ECO":0.125,"LAW":0.125,"SEC":0.125,"PHYS":0.125,"SOC":0.125}'::jsonb,
+    deep_dive_axes JSONB NOT NULL DEFAULT '[]'::jsonb,
     system_stress_sigma DOUBLE PRECISION NOT NULL DEFAULT 0.0,
     shannon_entropy DOUBLE PRECISION NOT NULL DEFAULT 0.0,
     percolation_active BOOLEAN NOT NULL DEFAULT FALSE,
@@ -445,7 +448,8 @@ $$;
 -- ==============================================================================
 -- 8. Explicit Role Grants (Principle of Least Privilege)
 -- ==============================================================================
-GRANT USAGE, CREATE ON SCHEMA public TO omnis_app_rw, omnis_sync_repl;
+GRANT USAGE, CREATE ON SCHEMA public TO omnis_app_rw;
+GRANT USAGE ON SCHEMA public TO omnis_sync_repl;
 GRANT USAGE ON SCHEMA public TO omnis_audit_append;
 GRANT USAGE ON SCHEMA ag_catalog TO omnis_app_rw;
 GRANT SELECT ON ag_catalog.ag_graph, ag_catalog.ag_label TO omnis_app_rw;
@@ -470,14 +474,18 @@ END
 $$;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.rag_memory_64d, public.tensor_states_8d, public.messages, public.goals, public.rag_fragments, public.causal_nodes, public.causal_edges, public.retraction_watch_blacklist TO omnis_app_rw;
-REVOKE UPDATE, DELETE, TRUNCATE ON public.zk_audit_ledger FROM omnis_app_rw;
+ALTER TABLE public.zk_audit_ledger OWNER TO postgres;
+ALTER SEQUENCE public.zk_audit_ledger_seq_id_seq OWNER TO postgres;
+REVOKE ALL ON TABLE public.zk_audit_ledger FROM PUBLIC, omnis_app_rw, omnis_audit_append, omnis_sync_repl;
+REVOKE ALL ON SEQUENCE public.zk_audit_ledger_seq_id_seq FROM PUBLIC, omnis_app_rw, omnis_audit_append, omnis_sync_repl;
 GRANT SELECT, INSERT ON public.zk_audit_ledger TO omnis_app_rw;
 GRANT USAGE, SELECT ON SEQUENCE public.zk_audit_ledger_seq_id_seq TO omnis_app_rw;
 
 GRANT INSERT, SELECT ON public.zk_audit_ledger TO omnis_audit_append;
 GRANT USAGE, SELECT ON SEQUENCE public.zk_audit_ledger_seq_id_seq TO omnis_audit_append;
 
-GRANT ALL ON TABLE public.messages, public.goals, public.rag_fragments, public.tensor_states_8d TO omnis_sync_repl;
+REVOKE ALL ON TABLE public.messages, public.goals, public.rag_fragments, public.tensor_states_8d FROM omnis_sync_repl;
+GRANT SELECT ON TABLE public.messages, public.goals, public.rag_fragments, public.tensor_states_8d TO omnis_sync_repl;
 
 -- ==============================================================================
 -- 9. Server Vault & Dynamic Remote Configuration Tables
@@ -544,5 +552,8 @@ CREATE TABLE IF NOT EXISTS public.prompt_policies (
 );
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.secret_vault, public.runtime_config, public.model_registry, public.prompt_policies TO omnis_app_rw;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO omnis_app_rw, omnis_sync_repl;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON TABLES FROM omnis_sync_repl;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON SEQUENCES FROM omnis_sync_repl;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO omnis_app_rw;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO omnis_app_rw;
 

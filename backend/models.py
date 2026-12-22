@@ -1,7 +1,7 @@
 import time
 import uuid
-from sqlalchemy import Column, Integer, BigInteger, String, Float, JSON, DateTime, ForeignKey, Text, Boolean
-from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+from sqlalchemy import Column, Integer, BigInteger, String, Float, JSON, DateTime, ForeignKey, Text, Boolean, text
+from sqlalchemy.dialects.postgresql import JSONB as PG_JSONB, UUID as PG_UUID
 from sqlalchemy.orm import relationship, declarative_base
 from sqlalchemy.sql import func
 
@@ -11,6 +11,28 @@ except ImportError:  # pragma: no cover
     Vector = None
 
 Base = declarative_base()
+
+_DEFAULT_8D_WEIGHTS_JSON = (
+    '{"SYS":0.125,"ECON":0.125,"PSYCH":0.125,"ECO":0.125,'
+    '"LAW":0.125,"SEC":0.125,"PHYS":0.125,"SOC":0.125}'
+)
+
+
+def _default_dimension_weights() -> dict[str, float]:
+    return {
+        "SYS": 0.125,
+        "ECON": 0.125,
+        "PSYCH": 0.125,
+        "ECO": 0.125,
+        "LAW": 0.125,
+        "SEC": 0.125,
+        "PHYS": 0.125,
+        "SOC": 0.125,
+    }
+
+
+def _jsonb_type():
+    return JSON().with_variant(PG_JSONB(), "postgresql")
 
 
 def _vector_64_type():
@@ -117,6 +139,18 @@ class ImpactMatrixMetric(Base):
     phys = Column(Float, default=0.0)
     soc = Column(Float, default=0.0)
     composite_score = Column(Float, default=0.0)
+    dimension_weights = Column(
+        _jsonb_type(),
+        nullable=False,
+        default=_default_dimension_weights,
+        server_default=text(f"'{_DEFAULT_8D_WEIGHTS_JSON}'"),
+    )
+    deep_dive_axes = Column(
+        _jsonb_type(),
+        nullable=False,
+        default=list,
+        server_default=text("'[]'"),
+    )
     reasoning = Column(Text, default="")
 
 
@@ -172,6 +206,18 @@ class ImpactMatrix(Base):
 
     reasoning = Column(Text)
     adversarial_vulnerabilities = Column(JSON)
+    dimension_weights = Column(
+        _jsonb_type(),
+        nullable=False,
+        default=_default_dimension_weights,
+        server_default=text(f"'{_DEFAULT_8D_WEIGHTS_JSON}'"),
+    )
+    deep_dive_axes = Column(
+        _jsonb_type(),
+        nullable=False,
+        default=list,
+        server_default=text("'[]'"),
+    )
 
     synthesis = relationship("OmnisSynthesis", back_populates="impact_matrix")
 
@@ -341,6 +387,18 @@ class TensorState8D(Base):
     val_phys = Column(Float, nullable=False, default=0.5)
     val_soc = Column(Float, nullable=False, default=0.5)
     correlation_tensor_28 = Column(JSON, nullable=False, default=list)
+    dimension_weights = Column(
+        _jsonb_type(),
+        nullable=False,
+        default=_default_dimension_weights,
+        server_default=text(f"'{_DEFAULT_8D_WEIGHTS_JSON}'"),
+    )
+    deep_dive_axes = Column(
+        _jsonb_type(),
+        nullable=False,
+        default=list,
+        server_default=text("'[]'"),
+    )
     system_stress_sigma = Column(Float, nullable=False, default=0.0)
     shannon_entropy = Column(Float, nullable=False, default=0.0)
     percolation_active = Column(Boolean, nullable=False, default=False)

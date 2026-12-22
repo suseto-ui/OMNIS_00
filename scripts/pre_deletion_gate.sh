@@ -73,23 +73,47 @@ for node in nodes:
 print(f"PASS: Všech {len(nodes)} uzlů v _OMNIS_VAULT/ existuje a odpovídá SHA-256.")
 PYEOF
 
-# 3. Pytest / unittest integrity & ZK audit ledger tests
-echo "[Gate 3] Spouštím backendové integrační a ZK audit ledger testy..."
-PYTHONPATH=. python3 -c "import fastapi, sqlalchemy" &> /dev/null || {
-    echo "WARNING: Python prostředí postrádá fastapi/sqlalchemy v lokálním shellu, zkouším venv..."
+# 3. Oddělení pure-stdlib testů (Gate 3A) a FastAPI/SQLAlchemy integračních testů (Gate 3B)
+echo "[Gate 3A] Spouštím pure-stdlib architektonické a ZK audit ledger testy..."
+PYTHONPATH=. python3 -m unittest \
+    backend.tests.test_unified_db_integrity \
+    backend.tests.test_phase2_age_and_zk_ledger.TestPhase2AgeCausalGraph \
+    backend.tests.test_phase2_age_and_zk_ledger.TestPhase2ZkAuditLedger.test_zk_ledger_chain_continuity_and_tamper_detection_pure_python \
+    backend.tests.test_phase2_age_and_zk_ledger.TestPhase2ZkAuditLedger.test_sqlite_append_only_immutability_triggers_and_init_sql_invariants \
+    backend.tests.test_security_and_db_audit.TestUnifiedConstantsAndSqliteIntegrity.test_unified_circuit_breaker_constants \
+    backend.tests.test_security_and_db_audit.TestUnifiedConstantsAndSqliteIntegrity.test_sqlite_transaction_rollback_and_cascade_delete || {
+    echo "ERROR: Pure-stdlib testy [Gate 3A] selhaly!"
+    ERRORS=$((ERRORS + 1))
 }
 
-if command -v pytest &> /dev/null && PYTHONPATH=. python3 -c "import sqlalchemy" &> /dev/null; then
-    PYTHONPATH=. pytest backend/tests/test_unified_db_integrity.py backend/tests/test_phase2_age_and_zk_ledger.py -v || {
-        echo "ERROR: Pytest selhal na verifikačních testech!"
-        ERRORS=$((ERRORS + 1))
-    }
+echo "[Gate 3B] Kontroluji FastAPI/SQLAlchemy/Pydantic integrační prostředí..."
+if PYTHONPATH=. python3 -c "import fastapi, sqlalchemy, pydantic, aiosqlite" &> /dev/null; then
+    if command -v pytest &> /dev/null; then
+        PYTHONPATH=. pytest \
+            backend/tests/test_unified_db_integrity.py \
+            backend/tests/test_phase2_age_and_zk_ledger.py \
+            backend/tests/test_security_and_db_audit.py \
+            backend/tests/test_vault_and_remote_config.py \
+            backend/tests/test_phase3_4_hardening.py -v || {
+            echo "ERROR: Pytest integrační sada [Gate 3B] selhala!"
+            ERRORS=$((ERRORS + 1))
+        }
+    else
+        PYTHONPATH=. python3 -m unittest \
+            backend/tests/test_unified_db_integrity.py \
+            backend/tests/test_phase2_age_and_zk_ledger.py \
+            backend/tests/test_security_and_db_audit.py \
+            backend/tests/test_vault_and_remote_config.py \
+            backend/tests/test_phase3_4_hardening.py || {
+            echo "ERROR: Python unittest integrační sada [Gate 3B] selhala!"
+            ERRORS=$((ERRORS + 1))
+        }
+    fi
+elif [[ "${CI:-}" == "true" || "${GITHUB_ACTIONS:-}" == "true" || "${REQUIRE_FULL_BACKEND_TESTS:-0}" == "1" ]]; then
+    echo "ERROR: [Gate 3B] V CI/produkční bráně chybí povinné balíky (fastapi, sqlalchemy, pydantic, aiosqlite)!"
+    ERRORS=$((ERRORS + 1))
 else
-    echo "INFO: Používám python3 unittest runner..."
-    PYTHONPATH=. python3 -m unittest backend/tests/test_unified_db_integrity.py backend/tests/test_phase2_age_and_zk_ledger.py || {
-        echo "ERROR: Python unittest selhal!"
-        ERRORS=$((ERRORS + 1))
-    }
+    echo "INFO [Gate 3B]: SKIP (lokální shell bez fastapi/sqlalchemy/aiosqlite; plná integrační sada běží v CI a v kontejneru omnis_backend)."
 fi
 
 # 4. Android test & version catalog check
