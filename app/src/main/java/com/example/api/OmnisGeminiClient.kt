@@ -66,7 +66,8 @@ data class SynthesisResult(
     val failureKind: GatewayFailureKind = GatewayFailureKind.NONE,
     val retryAfterSeconds: Long? = null,
     val requestId: String? = null,
-    val technicalDetail: String? = null
+    val technicalDetail: String? = null,
+    val tierAttempts: List<com.example.ui.common.TierAttemptTelemetry> = emptyList()
 )
 
 data class ToolCallSpec(
@@ -559,7 +560,8 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
             failureKind = if (lastFailureKind == GatewayFailureKind.NONE) GatewayFailureKind.SERVER_UNAVAILABLE else lastFailureKind,
             retryAfterSeconds = lastFailureRetryAfterSec,
             requestId = lastFailureRequestId,
-            technicalDetail = proxyNote
+            technicalDetail = proxyNote,
+            tierAttempts = _lastTierAttempts.value
         )
     }
 
@@ -647,29 +649,92 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
         _lastTierAttempts.value = attempts
     }
 
+    private val diagnosticSecretPatterns = listOf(
+        Regex("AIza[0-9A-Za-z\\-_]{16,}"),
+        Regex("AQ\\.[0-9A-Za-z\\-_]{16,}"),
+        Regex("gsk_[0-9A-Za-z\\-_]{16,}"),
+        Regex("sk-(?:or-v1-)?[0-9A-Za-z\\-_]{16,}"),
+        Regex("(?i)bearer\\s+[0-9A-Za-z\\-_.=]{12,}"),
+        Regex("(?i)(?:api[_-]?key|x-goog-api-key|key|token)=[^\\s&\"']+")
+    )
+
+    internal fun sanitizeDiagnosticSnippet(raw: String?, maxLength: Int = 220): String {
+        if (raw.isNullOrBlank()) return ""
+        var cleaned = raw.replace('\n', ' ').replace('\r', ' ').trim()
+        val tbIdx = cleaned.indexOf("Traceback (most recent call last):")
+        if (tbIdx >= 0) {
+            cleaned = cleaned.substring(0, tbIdx).trim().ifBlank { "Internal backend error" }
+        }
+        diagnosticSecretPatterns.forEach { pat ->
+            cleaned = pat.replace(cleaned, "[REDACTED_KEY]")
+        }
+        return cleaned.take(maxLength)
+    }
+
+    internal fun formatExhaustedReason(
+        attempts: List<com.example.ui.common.TierAttemptTelemetry>,
+        httpCode: Int? = null
+    ): String {
+        if (attempts.isEmpty()) {
+            val codeTag = httpCode?.let { " (HTTP $it)" }.orEmpty()
+            return "Backend /api/v1/inference/cascade běží$codeTag, ale nemá v serverovém trezoru aktivní LLM klíč."
+        }
+        val formatted = attempts.joinToString("; ") { attempt ->
+            val statusPart = when {
+                attempt.httpStatus != null -> "HTTP ${attempt.httpStatus}"
+                !attempt.errorCode.isNullOrBlank() -> attempt.errorCode
+                else -> "ERR"
+            }
+            val slotPart = attempt.slotAlias.takeIf { it.isNotBlank() }?.let { " [$it]" }.orEmpty()
+            val detailSnippet = sanitizeDiagnosticSnippet(attempt.errorDetail, maxLength = 72)
+                .takeIf { it.isNotBlank() && it != statusPart }
+                ?.let { " — $it" }
+                .orEmpty()
+            val latencyPart = if (attempt.latencyMs > 0L) ", ${attempt.latencyMs} ms" else ""
+            "Tier ${attempt.tierIndex}: ${attempt.provider}/${attempt.modelId}$slotPart ($statusPart$latencyPart)$detailSnippet"
+        }
+        val headerCode = httpCode?.takeIf { it >= 400 }?.let { " [HTTP $it]" }.orEmpty()
+        return "Serverová LLM kaskáda je dočasně vyčerpaná$headerCode ($formatted)."
+    }
+
+    private fun extractErrorContainer(json: JSONObject?): JSONObject? {
+        if (json == null) return null
+        return json.optJSONObject("detail") ?: json
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun parseTierAttemptsForTesting(json: JSONObject?): List<com.example.ui.common.TierAttemptTelemetry> =
+        parseTierAttempts(json)
+
     private fun parseTierAttempts(json: JSONObject?): List<com.example.ui.common.TierAttemptTelemetry> {
         if (json == null) return emptyList()
-        val structured = json.optJSONArray("tier_attempts")
+        val container = extractErrorContainer(json) ?: json
+        val structured = json.optJSONArray("tier_attempts") ?: container.optJSONArray("tier_attempts")
         if (structured != null && structured.length() > 0) {
             val list = mutableListOf<com.example.ui.common.TierAttemptTelemetry>()
             for (i in 0 until structured.length()) {
                 val item = structured.optJSONObject(i) ?: continue
+                val tierNum = when {
+                    item.has("tier_index") -> item.optInt("tier_index", i + 1)
+                    item.has("tier") -> item.optInt("tier", i + 1)
+                    else -> i + 1
+                }
                 list.add(
                     com.example.ui.common.TierAttemptTelemetry(
-                        tierIndex = item.optInt("tier_index", i + 1),
+                        tierIndex = tierNum,
                         provider = item.optString("provider", "UNKNOWN"),
                         modelId = item.optString("model_id", "unknown"),
                         slotAlias = item.optString("slot_alias", ""),
                         httpStatus = item.optInt("http_status", 0).takeIf { it > 0 },
                         latencyMs = item.optLong("latency_ms", 0L),
                         errorCode = item.optString("error_code", "").takeIf { it.isNotBlank() },
-                        errorDetail = item.optString("error_detail", "").takeIf { it.isNotBlank() }
+                        errorDetail = sanitizeDiagnosticSnippet(item.optString("error_detail", "")).takeIf { it.isNotBlank() }
                     )
                 )
             }
             if (list.isNotEmpty()) return list
         }
-        val legacyTiers = json.optJSONArray("tiers_tried") ?: return emptyList()
+        val legacyTiers = json.optJSONArray("tiers_tried") ?: container.optJSONArray("tiers_tried") ?: return emptyList()
         return (0 until legacyTiers.length()).mapNotNull { idx ->
             val raw = legacyTiers.optString(idx).trim()
             if (raw.isEmpty()) null
@@ -677,7 +742,7 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                 tierIndex = idx + 1,
                 provider = raw.substringBefore(":").ifBlank { "TIER_${idx + 1}" },
                 modelId = raw.substringAfter(":", raw),
-                errorDetail = raw
+                errorDetail = sanitizeDiagnosticSnippet(raw)
             )
         }
     }
@@ -688,9 +753,13 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
         telemetry: com.example.gateway.HttpResponseTelemetry?
     ): Triple<GatewayFailureKind, String, String?> {
         val json = runCatching { JSONObject(rawBody) }.getOrNull()
+        val container = extractErrorContainer(json)
         val requestId = json?.optString("request_id", "")?.takeIf { it.isNotBlank() }
+            ?: container?.optString("request_id", "")?.takeIf { it.isNotBlank() }
         val serverUserMsg = json?.optString("user_message", "")?.takeIf { it.isNotBlank() }
+            ?: container?.optString("user_message", "")?.takeIf { it.isNotBlank() }
         val retryFromBody = json?.optLong("retry_after_seconds", 0L)?.takeIf { it > 0L }
+            ?: container?.optLong("retry_after_seconds", 0L)?.takeIf { it > 0L }
         val retrySec = telemetry?.retryAfterSeconds ?: retryFromBody
         lastFailureRetryAfterSec = retrySec
         lastFailureRequestId = requestId
@@ -802,7 +871,11 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                 _lastTierAttempts.value = parsedAttempts
             }
             if (!resp.isSuccessful) {
-                val reason = extractProxyErrorReason(resp.code, bodyStr, telemetry)
+                val reason = if (parsedAttempts.isNotEmpty()) {
+                    formatExhaustedReason(parsedAttempts, resp.code)
+                } else {
+                    extractProxyErrorReason(resp.code, bodyStr, telemetry)
+                }
                 com.example.gateway.OmnisCircuitBreaker.reportEndpointFailure(
                     "cascade", resp.code, reason, telemetry.retryAfterSeconds
                 )
@@ -860,13 +933,8 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                 )
                 return com.example.gateway.BackendProxyResponse(mapped, telemetry)
             }
-            val tiers = parsedAttempts.map { "Tier ${it.tierIndex}: ${it.provider}/${it.modelId}" }
             lastBackendHttpTelemetry = telemetry
-            val exhaustedReason = if (tiers.isEmpty()) {
-                "Backend /api/v1/inference/cascade běží, ale nemá v serverovém trezoru aktivní LLM klíč."
-            } else {
-                "Serverová LLM kaskáda je dočasně vyčerpaná (${tiers.joinToString()})."
-            }
+            val exhaustedReason = formatExhaustedReason(parsedAttempts, resp.code.takeIf { it >= 400 })
             lastBackendProxyReason = exhaustedReason
             _lastOnlineError.value = exhaustedReason
             val (kind, userMsg, reqId) = parseBackendErrorMeta(resp.code, bodyStr, telemetry)
@@ -874,7 +942,11 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
             lastFailureUserMessage = userMsg
             lastFailureRequestId = reqId
             if (kind != GatewayFailureKind.AUTH_401) {
-                val effectiveCode = parsedAttempts.lastOrNull()?.httpStatus ?: if (resp.code in 200..299) 503 else resp.code
+                val effectiveCode = when (json.optString("error_code", "")) {
+                    "RATE_LIMITED" -> 429
+                    "DEADLINE_EXCEEDED" -> 504
+                    else -> parsedAttempts.lastOrNull()?.httpStatus ?: if (resp.code in 200..299) 503 else resp.code
+                }
                 val effectiveTelemetry = telemetry.copy(httpCode = effectiveCode, serverDetail = exhaustedReason)
                 com.example.gateway.OmnisCircuitBreaker.reportFailure(effectiveTelemetry, exhaustedReason)
                 lastFailureReportedToBreaker = true
@@ -1530,7 +1602,8 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
             failureKind = effectiveKind,
             retryAfterSeconds = lastFailureRetryAfterSec,
             requestId = lastFailureRequestId,
-            technicalDetail = reason
+            technicalDetail = reason,
+            tierAttempts = _lastTierAttempts.value
         )
     }
 

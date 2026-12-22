@@ -27,22 +27,32 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.monitoring.TensorMonitorService
+import com.example.ui.common.OmnisCzechFormatter
 import com.example.ui.localization.AppLanguage
 import com.example.ui.localization.AppLocaleManager
 import com.example.ui.theme.*
 
 /**
- * Minimalistický prvek právního stavu a NIS2/EU AI Act souladu.
+ * Minimalistický prvek právního stavu a GDPR / EU AI Act / NIS2 souladu.
  * Umístěn v okně chatu přímo nad textovým polem vstupu.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ChatLegalStatusBar(
     onOpenAudit: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var isExpanded by remember { mutableStateOf(false) }
-    val tension = TensorMonitorService.cognitiveTension
-    val isTensionNormal = tension >= 0.3f
+    val tension by TensorMonitorService.stressTensorSigma
+    // AKGE-8D invariant G5: nižší systémové pnutí σ = stabilnější stav (0,0 ≤ σ < 0,85 = OK)
+    val isTensionNominal = tension < 0.75f
+    val isTensionWarning = tension >= 0.75f && tension < 0.85f
+    val tensionColor = when {
+        isTensionNominal -> OmnisEmerald
+        isTensionWarning -> OmnisAmber
+        else -> MaterialTheme.colorScheme.error
+    }
+    val formattedSigma = OmnisCzechFormatter.decimal(tension, 2)
     val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
     val isEnglish = currentLang == AppLanguage.EN
 
@@ -61,7 +71,6 @@ fun ChatLegalStatusBar(
         ),
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize()
             .testTag("chat_legal_status_bar")
     ) {
         Column(
@@ -72,57 +81,49 @@ fun ChatLegalStatusBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
-                    .clickable { isExpanded = !isExpanded },
+                    .clickable { isExpanded = !isExpanded }
+                    .testTag("chat_legal_status_toggle_row"),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                FlowRow(
+                    modifier = Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f)
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(if (isTensionNormal) OmnisEmerald else OmnisAmber)
-                    )
-                    Text(
-                        text = "🇪🇺 NIS2 • AI Act",
-                        color = OmnisEmerald,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Default,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    Text(
-                        text = "•",
-                        color = OmnisTextMuted,
-                        fontSize = 10.sp
-                    )
-                    Text(
-                        text = if (isEnglish) "Privacy OK" else "Soukromí OK",
-                        color = OmnisTextLight,
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Default,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(tensionColor)
+                        )
+                        Text(
+                            text = "🇪🇺 GDPR • AI Act • NIS2",
+                            color = OmnisEmerald,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Default,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                     Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = OmnisCyan.copy(alpha = 0.12f),
-                        border = BorderStroke(0.5.dp, OmnisCyan.copy(alpha = 0.4f))
+                        color = tensionColor.copy(alpha = 0.12f),
+                        border = BorderStroke(0.5.dp, tensionColor.copy(alpha = 0.45f)),
+                        modifier = Modifier.testTag("chat_legal_sigma_badge")
                     ) {
                         Text(
-                            text = "σ ${String.format(java.util.Locale.US, "%.2f", tension)}",
-                            color = if (isTensionNormal) OmnisCyan else OmnisAmber,
+                            text = if (isEnglish) {
+                                "σ $formattedSigma"
+                            } else {
+                                "σ $formattedSigma"
+                            },
+                            color = tensionColor,
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
@@ -131,7 +132,12 @@ fun ChatLegalStatusBar(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
+                }
 
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     IconButton(
                         onClick = onOpenAudit,
                         modifier = Modifier
@@ -160,11 +166,34 @@ fun ChatLegalStatusBar(
                     modifier = Modifier.padding(top = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    val sigmaStateLabel = when {
+                        isTensionNominal && isEnglish -> "nominal (< 0.85 = OK)"
+                        isTensionNominal -> "v normě (< 0,85 = OK)"
+                        isTensionWarning && isEnglish -> "near G5 threshold (limit < 0.85)"
+                        isTensionWarning -> "blíží se prahu G5 (limit < 0,85)"
+                        isEnglish -> "exceeds G5 limit (≥ 0.85)"
+                        else -> "překročen limit G5 (≥ 0,85)"
+                    }
                     Text(
                         text = if (isEnglish) {
-                            "O.M.N.I.S. automatically masks sensitive personal data (AI Act Art. 10) and applies causal safety oversight under NIS2."
+                            "System stress σ = $formattedSigma — $sigmaStateLabel (lower is more stable)."
                         } else {
-                            "Systém O.M.N.I.S. automaticky maskuje citlivé osobní údaje (čl. 10 AI Act) a aplikuje kauzální dohled nad generovaným textem dle směrnice NIS2."
+                            "Systémové pnutí σ = $formattedSigma — $sigmaStateLabel (nižší = stabilnější)."
+                        },
+                        color = tensionColor,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 14.sp
+                    )
+                    Text(
+                        text = if (isEnglish) {
+                            "• GDPR (Art. 5, 25, 32): automatic masking of personal data and secrets.\n" +
+                                "• EU AI Act (Art. 5 & 50): prohibited practices gate and transparency.\n" +
+                                "• NIS2 (Art. 21): cybersecurity risk management and audit logging."
+                        } else {
+                            "• GDPR (čl. 5, 25, 32): automatické maskování osobních údajů a tajemství.\n" +
+                                "• EU AI Act (čl. 5 a 50): blokace zakázaných praktik a transparence.\n" +
+                                "• NIS2 (čl. 21): řízení kybernetických rizik a auditní logování."
                         },
                         color = OmnisTextLight,
                         fontSize = 11.sp,

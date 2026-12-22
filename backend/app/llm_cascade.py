@@ -12,6 +12,7 @@ import asyncio
 import logging
 import os
 import random
+import re
 import time
 from dataclasses import dataclass, field
 from enum import Enum
@@ -296,11 +297,28 @@ def _trim_messages_for_context(messages: List[Dict[str, str]]) -> Optional[List[
     return None
 
 
+_SECRET_PATTERNS = (
+    re.compile(r"AIza[0-9A-Za-z\-_]{16,}"),
+    re.compile(r"AQ\.[0-9A-Za-z\-_]{16,}"),
+    re.compile(r"gsk_[0-9A-Za-z\-_]{16,}"),
+    re.compile(r"sk-(?:or-v1-)?[0-9A-Za-z\-_]{16,}"),
+    re.compile(r"(?i)bearer\s+[0-9A-Za-z\-_.=]{12,}"),
+    re.compile(r"(?i)(?:api[_-]?key|x-goog-api-key|key|token)=[^\s&\"']+"),
+)
+
+
 def _sanitize_error_snippet(raw_text: str) -> str:
-    """Odstraní potenciální klíče/tokeny z chybové zprávy před uložením do telemetrie."""
+    """Odstraní potenciální klíče, tokeny i stack trace z chybové zprávy před uložením do telemetrie."""
     if not raw_text:
         return ""
     cleaned = str(raw_text).replace("\n", " ").replace("\r", " ").strip()
+    if "Traceback (most recent call last):" in cleaned:
+        cleaned = cleaned.split("Traceback (most recent call last):", 1)[0].strip() or "Internal backend error"
+    vault_master = os.getenv("VAULT_MASTER_KEY", "").strip()
+    if vault_master and len(vault_master) >= 6 and vault_master in cleaned:
+        cleaned = cleaned.replace(vault_master, "[REDACTED_KEY]")
+    for pat in _SECRET_PATTERNS:
+        cleaned = pat.sub("[REDACTED_KEY]", cleaned)
     return cleaned[:220]
 
 
@@ -318,7 +336,7 @@ class LLMCascadeRouter:
         self.allow_failover_on_manual: bool = True
         self.openrouter_key = os.getenv("OPENROUTER_API_KEY", "")
         raw_mode = os.getenv("LLM_PROVIDER_MODE", settings.LLM_PROVIDER_MODE).lower()
-        self.mode = "all" if raw_mode in ("", "gemma4_local") else raw_mode
+        self.mode = raw_mode or "all"
         self.clock: Callable[[], float] = time.monotonic
 
         # Zpětně kompatibilní globální mapy jističů (např. pro ruční/testové přepnutí)
@@ -330,9 +348,52 @@ class LLMCascadeRouter:
         # PROČ: Izolace selhání per (provider, model_id) zabrání tomu, aby 429/404 na jednom modelu zablokovalo ostatní modely a poskytovatele.
         self.model_breakers: Dict[str, ProviderCircuitBreaker] = {}
         self.skipped_models: Dict[str, Dict[str, Any]] = {}
+        # Modely vyřazené živou verifikací model_registry (404 / deprecated / nedostupné)
+        self.unavailable_models: set[str] = set()
         self._provider_auth_blocked_until: Dict[str, float] = {}
         self.admin_alerts: List[Dict[str, Any]] = []
         self._last_http_failures: Dict[str, Dict[str, Any]] = {}
+
+    def set_model_availability(
+        self,
+        provider: str,
+        model_id: str,
+        is_available: bool,
+        reason: Optional[str] = None,
+    ) -> None:
+        """Synchronizuje manuální nebo verifikovaný stav dostupnosti modelu do aktivního plánu kaskády."""
+        prov = str(provider or "").strip().lower()
+        mid = str(model_id or "").strip()
+        if not prov or not mid:
+            return
+        key = f"{prov}:{mid}"
+        if is_available:
+            self.unavailable_models.discard(key)
+            self.skipped_models.pop(key, None)
+        else:
+            self.unavailable_models.add(key)
+            self.skipped_models[key] = {
+                "provider": prov,
+                "model_id": mid,
+                "status_code": 404 if reason == "not_found" else None,
+                "reason": _sanitize_error_snippet(reason or "Model vyřazen verifikací katalogu."),
+                "until": self.clock() + MODEL_SKIP_TTL_SECONDS,
+            }
+
+    def sync_unavailable_models(self, models: List[Dict[str, Any]]) -> None:
+        """Aplikuje výsledky živé verifikace model_registry na plán kaskády."""
+        for m in models:
+            prov = str(m.get("provider") or "").strip().lower()
+            mid = str(m.get("model_id") or "").strip()
+            if not prov or not mid:
+                continue
+            avail = bool(m.get("is_available", True)) and bool(m.get("is_enabled", True))
+            self.set_model_availability(
+                provider=prov,
+                model_id=mid,
+                is_available=avail,
+                reason=m.get("availability_reason"),
+            )
 
     def _get_model_breaker(self, provider: str, model_id: str) -> ProviderCircuitBreaker:
         key = f"{provider}:{model_id}"
@@ -462,7 +523,7 @@ class LLMCascadeRouter:
             self.execution_model = str(vault_config["execution_model"]).strip()
         if vault_config.get("mode"):
             mode_val = str(vault_config["mode"]).strip().lower()
-            self.mode = "all" if mode_val == "gemma4_local" else mode_val
+            self.mode = mode_val or "all"
         if "key_rotation_mode" in vault_config and vault_config["key_rotation_mode"]:
             mode_up = str(vault_config["key_rotation_mode"]).strip().upper()
             if mode_up in ("AUTO", "MANUAL"):
@@ -816,9 +877,18 @@ class LLMCascadeRouter:
             "gemini": gemini_models,
             "openrouter": [target_model] if preferred_provider == "openrouter" and target_model else [DEFAULT_OPENROUTER_MODEL],
         }
+        # Vyřadíme modely trvale označené jako nedostupné (404 / deprecated) z aktivního plánu,
+        # ale pokud by byly vyřazené všechny modely u poskytovatele, necháme explicitní záznam v tier_attempts.
+        for prov_key in list(provider_models.keys()):
+            filtered = [
+                m for m in provider_models[prov_key]
+                if f"{prov_key}:{m}" not in self.unavailable_models
+            ]
+            if filtered:
+                provider_models[prov_key] = filtered
 
         plan: List[Tuple[str, str]] = []
-        max_depth = max(len(provider_models[p]) for p in tier_order)
+        max_depth = max((len(provider_models[p]) for p in tier_order), default=0)
         for depth in range(max_depth):
             for provider in tier_order:
                 models_for_p = provider_models[provider]
@@ -1005,6 +1075,7 @@ class LLMCascadeRouter:
                         min_retry_after = rem if min_retry_after is None else min(min_retry_after, rem)
                 tier_attempts.append(
                     {
+                        "tier": tier_indices[provider],
                         "tier_index": tier_indices[provider],
                         "provider": provider_ssot[provider],
                         "model_id": model_id,
@@ -1012,7 +1083,7 @@ class LLMCascadeRouter:
                         "http_status": provider_breaker.last_status_code,
                         "latency_ms": 0,
                         "error_code": "CIRCUIT_OPEN",
-                        "error_detail": f"Jistič poskytovatele {provider} je OPEN ({provider_breaker.last_error or 'cooldown'}).",
+                        "error_detail": _sanitize_error_snippet(f"Jistič poskytovatele {provider} je OPEN ({provider_breaker.last_error or 'cooldown'})."),
                     }
                 )
                 continue
@@ -1022,6 +1093,7 @@ class LLMCascadeRouter:
                 skip_info = self.skipped_models.get(f"{provider}:{model_id}", {})
                 tier_attempts.append(
                     {
+                        "tier": tier_indices[provider],
                         "tier_index": tier_indices[provider],
                         "provider": provider_ssot[provider],
                         "model_id": model_id,
@@ -1029,7 +1101,7 @@ class LLMCascadeRouter:
                         "http_status": skip_info.get("status_code"),
                         "latency_ms": 0,
                         "error_code": "MODEL_SKIPPED",
-                        "error_detail": str(skip_info.get("reason") or f"Model {model_id} byl přeskočen (404/vyřazen)."),
+                        "error_detail": _sanitize_error_snippet(str(skip_info.get("reason") or f"Model {model_id} byl přeskočen (404/vyřazen).")),
                     }
                 )
                 continue
@@ -1044,6 +1116,7 @@ class LLMCascadeRouter:
                     min_retry_after = rem if min_retry_after is None else min(min_retry_after, rem)
                 tier_attempts.append(
                     {
+                        "tier": tier_indices[provider],
                         "tier_index": tier_indices[provider],
                         "provider": provider_ssot[provider],
                         "model_id": model_id,
@@ -1051,7 +1124,7 @@ class LLMCascadeRouter:
                         "http_status": model_breaker.last_status_code,
                         "latency_ms": 0,
                         "error_code": "MODEL_CIRCUIT_OPEN",
-                        "error_detail": f"Jistič modelu {model_id} je OPEN ({model_breaker.last_error or 'cooldown'}).",
+                        "error_detail": _sanitize_error_snippet(f"Jistič modelu {model_id} je OPEN ({model_breaker.last_error or 'cooldown'})."),
                     }
                 )
                 continue
@@ -1075,6 +1148,7 @@ class LLMCascadeRouter:
                     model_breaker.record_success()
                     tier_attempts.append(
                         {
+                            "tier": tier_indices[provider],
                             "tier_index": tier_indices[provider],
                             "provider": provider_ssot[provider],
                             "model_id": model_id,
@@ -1100,6 +1174,7 @@ class LLMCascadeRouter:
                 provider_errors.append(f"{provider}:{model_id}={status_code or 'err'}")
                 tier_attempts.append(
                     {
+                        "tier": tier_indices[provider],
                         "tier_index": tier_indices[provider],
                         "provider": provider_ssot[provider],
                         "model_id": model_id,
@@ -1172,6 +1247,7 @@ class LLMCascadeRouter:
                         model_breaker.record_success()
                         tier_attempts.append(
                             {
+                                "tier": tier_indices["gemini"],
                                 "tier_index": tier_indices["gemini"],
                                 "provider": "GEMINI",
                                 "model_id": model_id,
@@ -1199,6 +1275,7 @@ class LLMCascadeRouter:
                     self._sync_key_pool_slot(slot_name, success=False, error_detail=f"HTTP {status_code or 'empty'}: {detail_str}")
                     tier_attempts.append(
                         {
+                            "tier": tier_indices["gemini"],
                             "tier_index": tier_indices["gemini"],
                             "provider": "GEMINI",
                             "model_id": model_id,

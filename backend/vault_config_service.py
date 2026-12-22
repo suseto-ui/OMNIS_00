@@ -1171,10 +1171,6 @@ def _validate_optional_endpoint_url(endpoint_url: Optional[str], clean_provider:
     cleaned = str(endpoint_url).strip()
     if not cleaned:
         return None
-    if clean_provider == "ollama_self_hosted":
-        if not cleaned.startswith(("https://", "http://")):
-            raise ValueError("Endpoint URL musí začínat https:// nebo http://.")
-        return cleaned.rstrip("/")
     if not cleaned.startswith("https://"):
         raise ValueError("Endpoint URL musí používat HTTPS (https://).")
     return cleaned.rstrip("/")
@@ -1193,10 +1189,9 @@ async def upsert_vault_key(
 ) -> Dict[str, Any]:
     clean_slot = normalize_slot_alias(slot_name)
     raw_prov = (provider or "").strip().lower()
-    if raw_prov in ("gemini", "groq", "openrouter", "sync", "ollama_self_hosted"):
-        clean_provider = normalize_vault_provider(raw_prov)
-    else:
-        clean_provider = raw_prov
+    if raw_prov not in ("gemini", "groq", "openrouter", "sync"):
+        raise ValueError("Nepodporovaný poskytovatel. Povolené hodnoty: gemini, groq, openrouter, sync.")
+    clean_provider = normalize_vault_provider(raw_prov)
     clean_secret = raw_value.strip()
     if not clean_slot or not clean_secret:
         raise ValueError("slot_name a raw_value nesmí být prázdné.")
@@ -1482,27 +1477,6 @@ async def test_vault_key_connection(slot_name: str, admin_user: User, db: AsyncS
         test_status = "ACTIVE" if len(raw_val) >= 16 else "WEAK_KEY"
         http_status = 200 if test_status == "ACTIVE" else 400
         detail = "Synchronizační klíč úspěšně dešifrován z trezoru."
-    elif provider == "ollama_self_hosted":
-        ollama_base = (endpoint_url or os.getenv("OLLAMA_BASE_URL", "")).strip().rstrip("/")
-        if not ollama_base:
-            test_status = "UNCONFIGURED"
-            http_status = 503
-            detail = "Ollama endpoint není nakonfigurován."
-        elif httpx is not None:
-            try:
-                async with httpx.AsyncClient(timeout=5.0) as client:
-                    resp = await client.get(f"{ollama_base}/api/tags")
-                http_status = resp.status_code
-                if resp.status_code == 200:
-                    test_status = "ACTIVE"
-                    detail = f"HTTP 200 OK ({ollama_base})"
-                else:
-                    test_status = "INVALID"
-                    detail = f"HTTP {resp.status_code}"
-            except Exception as exc:
-                test_status = "NETWORK_ERROR"
-                http_status = 503
-                detail = f"Chyba spojení s Ollama endpointem: {str(exc)[:140]}"
     elif httpx is not None:
         try:
             async with httpx.AsyncClient(timeout=6.0) as client:
@@ -1625,7 +1599,7 @@ async def list_models_admin(db: AsyncSession) -> List[Dict[str, Any]]:
 async def verify_model_registry_live(db: AsyncSession) -> Dict[str, Any]:
     """
     Živě ověří dostupnost modelů z `model_registry` proti skutečným endpointům poskytovatelů.
-    Vyřazené nebo 404 modely označí `is_available = False` s důvodem (`not_found` / `Ollama endpoint není nakonfigurován`).
+    Vyřazené nebo 404 modely označí `is_available = False` s důvodem (`not_found`).
     Bez nakonfigurovaného klíče označí sondu poskytovatele jako `UNVERIFIED_ENV`.
     """
     rows = await _load_all_vault_rows(db)
@@ -1654,7 +1628,7 @@ async def verify_model_registry_live(db: AsyncSession) -> Dict[str, Any]:
         httpx = None  # type: ignore[assignment]
 
     provider_reports: Dict[str, Dict[str, Any]] = {}
-    discovered_ids: Dict[str, Optional[set[str]]] = {"gemini": None, "groq": None, "openrouter": None, "ollama_self_hosted": None}
+    discovered_ids: Dict[str, Optional[set[str]]] = {"gemini": None, "groq": None, "openrouter": None}
 
     if httpx is not None:
         async with httpx.AsyncClient(timeout=8.0) as client:
@@ -1709,26 +1683,8 @@ async def verify_model_registry_live(db: AsyncSession) -> Dict[str, Any]:
                     provider_reports["openrouter"] = {"status": "UNREACHABLE", "detail": str(exc)[:120]}
             else:
                 provider_reports["openrouter"] = {"status": "UNVERIFIED_ENV"}
-
-            ollama_base = (provider_endpoints.get("ollama_self_hosted") or os.getenv("OLLAMA_BASE_URL", "")).strip().rstrip("/")
-            if ollama_base:
-                try:
-                    resp = await client.get(f"{ollama_base}/api/tags")
-                    if resp.status_code == 200:
-                        ids = {str(item.get("name", "")) for item in (resp.json().get("models") or []) if item.get("name")}
-                        discovered_ids["ollama_self_hosted"] = ids
-                        provider_reports["ollama_self_hosted"] = {"status": "VERIFIED", "http_status": 200, "count": len(ids)}
-                    else:
-                        provider_reports["ollama_self_hosted"] = {"status": "UNREACHABLE", "http_status": resp.status_code}
-                        discovered_ids["ollama_self_hosted"] = set()
-                except Exception as exc:
-                    provider_reports["ollama_self_hosted"] = {"status": "UNREACHABLE", "detail": str(exc)[:120]}
-                    discovered_ids["ollama_self_hosted"] = set()
-            else:
-                provider_reports["ollama_self_hosted"] = {"status": "UNCONFIGURED", "detail": "Ollama endpoint není nakonfigurován"}
-                discovered_ids["ollama_self_hosted"] = set()
     else:
-        for p in ("gemini", "groq", "openrouter", "ollama_self_hosted"):
+        for p in ("gemini", "groq", "openrouter"):
             provider_reports[p] = {"status": "UNVERIFIED_ENV"}
 
     now_dt = datetime.now(timezone.utc)
@@ -1742,12 +1698,7 @@ async def verify_model_registry_live(db: AsyncSession) -> Dict[str, Any]:
             prov = str(m.get("provider", "gemini")).lower()
             model_id = str(m.get("model_id", ""))
             ids_set = discovered_ids.get(prov)
-            if prov == "ollama_self_hosted" and not (provider_endpoints.get("ollama_self_hosted") or os.getenv("OLLAMA_BASE_URL", "").strip()):
-                m["is_available"] = False
-                m["availability_reason"] = "Ollama endpoint není nakonfigurován"
-                m["is_default_eco"] = False
-                m["is_default_pro"] = False
-            elif ids_set is not None:
+            if ids_set is not None:
                 if model_id in ids_set:
                     m["is_available"] = True
                     m["availability_reason"] = None
@@ -1765,12 +1716,7 @@ async def verify_model_registry_live(db: AsyncSession) -> Dict[str, Any]:
         for row in db_models:
             prov = str(row.provider or "gemini").lower()
             ids_set = discovered_ids.get(prov)
-            if prov == "ollama_self_hosted" and not (provider_endpoints.get("ollama_self_hosted") or os.getenv("OLLAMA_BASE_URL", "").strip()):
-                row.is_available = False
-                row.availability_reason = "Ollama endpoint není nakonfigurován"
-                row.is_default_eco = False
-                row.is_default_pro = False
-            elif ids_set is not None:
+            if ids_set is not None:
                 if row.model_id in ids_set:
                     row.is_available = True
                     row.availability_reason = None
@@ -1791,6 +1737,13 @@ async def verify_model_registry_live(db: AsyncSession) -> Dict[str, Any]:
                 }
             )
         await _commit_or_rollback(db)
+
+    try:
+        from backend.app.llm_cascade import get_llm_cascade
+
+        get_llm_cascade().sync_unavailable_models(models_out)
+    except Exception:
+        pass
 
     return {
         "verified_at": now_iso,
@@ -1854,8 +1807,29 @@ async def upsert_model_entry(model_data: Dict[str, Any], admin_user: User, db: A
         if "availability_reason" in model_data:
             row.availability_reason = model_data.get("availability_reason")
     await set_pg_rls_context(db, str(admin_user.id), str(admin_user.role or "ADMIN_OPERATOR"))
-    await _record_admin_audit(db, admin_user.email, "CONFIG_UPSERT_MODEL", model_id, {"is_enabled": row.is_enabled})
+    await _record_admin_audit(
+        db,
+        admin_user.email,
+        "CONFIG_UPSERT_MODEL",
+        model_id,
+        {
+            "is_enabled": row.is_enabled,
+            "is_available": bool(getattr(row, "is_available", True)),
+            "availability_reason": getattr(row, "availability_reason", None),
+        },
+    )
     await _commit_or_rollback(db)
+    try:
+        from backend.app.llm_cascade import get_llm_cascade
+
+        get_llm_cascade().set_model_availability(
+            provider=row.provider,
+            model_id=row.model_id,
+            is_available=bool(getattr(row, "is_available", True)) and bool(row.is_enabled),
+            reason=getattr(row, "availability_reason", None),
+        )
+    except Exception:
+        pass
     return {
         "model_id": row.model_id,
         "provider": row.provider,

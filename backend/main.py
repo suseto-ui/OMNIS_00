@@ -824,23 +824,25 @@ async def run_unified_llm_cascade(
         operation_name="llm_cascade",
     )
     is_dict = isinstance(result, dict)
+    is_fallback = is_dict and result.get("status") == "fallback"
     completion_text = str(result.get("content") or "") if is_dict else ""
     attempts = result.get("attempts") if is_dict else None
     request.state.omnis_obs = {
         "provider": result.get("provider") if is_dict else None,
         "model_id": effective_model or (result.get("model_used") if is_dict else None),
         "fallback_count": max(0, len(attempts) - 1) if isinstance(attempts, list) else int((result.get("fallback_count") if is_dict else 0) or 0),
-        "analytics_status": "DEGRADED" if (is_dict and result.get("status") == "fallback") else "OK",
+        "analytics_status": "DEGRADED" if is_fallback else "OK",
         "meta_leak_blocked": bool(result.get("meta_leak_blocked", False)) if is_dict else False,
     }
-    await rate_limiter.record_usage_and_audit(
-        user=current_user,
-        db=db,
-        endpoint="/api/v1/inference/cascade",
-        model_used=effective_model or str((result or {}).get("model_used") or (result or {}).get("provider") or req.mode or "cascade"),
-        prompt_tokens=est_in,
-        completion_tokens=estimate_tokens(completion_text),
-    )
+    if not is_fallback:
+        await rate_limiter.record_usage_and_audit(
+            user=current_user,
+            db=db,
+            endpoint="/api/v1/inference/cascade",
+            model_used=effective_model or str((result or {}).get("model_used") or (result or {}).get("provider") or req.mode or "cascade"),
+            prompt_tokens=est_in,
+            completion_tokens=estimate_tokens(completion_text),
+        )
     if is_dict:
         try:
             from backend.remote_config_router import _sync_cascade_telemetry
@@ -855,6 +857,27 @@ async def run_unified_llm_cascade(
             "vault": bool(getattr(request.app.state, "vault_loaded", False)),
             "migrations": bool(getattr(request.app.state, "migrations_applied", False)),
         }
+        if is_fallback:
+            error_code = str(result.get("error_code") or "PROVIDERS_UNAVAILABLE")
+            if error_code == "RATE_LIMITED":
+                http_status = status.HTTP_429_TOO_MANY_REQUESTS
+            elif error_code == "DEADLINE_EXCEEDED":
+                http_status = status.HTTP_504_GATEWAY_TIMEOUT
+            else:
+                http_status = status.HTTP_503_SERVICE_UNAVAILABLE
+            resp_headers = {
+                "X-RateLimit-Limit": str(ticket.limit),
+                "X-RateLimit-Remaining": str(ticket.remaining),
+            }
+            retry_after_val = result.get("retry_after_seconds")
+            if retry_after_val is not None:
+                try:
+                    retry_int = int(max(1, round(float(retry_after_val))))
+                    if retry_int > 0:
+                        resp_headers["Retry-After"] = str(retry_int)
+                except (TypeError, ValueError):
+                    pass
+            return JSONResponse(status_code=http_status, content=result, headers=resp_headers)
     return result
 
 

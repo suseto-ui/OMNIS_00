@@ -100,9 +100,12 @@ class ProductionAuditHardeningTest {
             ),
             selectableIds
         )
-        val gemma4 = DynamicRuntimeConfigManager.UNIFIED_FALLBACK_MODELS.first { it.modelId == "gemma4:e4b" }
-        assertFalse(gemma4.isAvailable)
-        assertFalse(gemma4.isReachable)
+        assertEquals(6, DynamicRuntimeConfigManager.UNIFIED_FALLBACK_MODELS.size)
+        assertFalse(
+            DynamicRuntimeConfigManager.UNIFIED_FALLBACK_MODELS.any {
+                it.modelId.contains("gemma", ignoreCase = true) || it.provider.contains("ollama", ignoreCase = true)
+            }
+        )
 
         val stdToken = JwtTokenManager.createToken("std_user", UserRole.STANDARD_USER.name, 3600)
         AuthenticationManager.instance.saveExternalSession(

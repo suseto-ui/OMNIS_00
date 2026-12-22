@@ -98,7 +98,7 @@ fun CascadeRiskSimulatorView(
                         fontFamily = FontFamily.Monospace
                     )
                     Text(
-                        text = "8 DOMÉNOVÝCH SÍŤOVÝCH VEKTORŮ | BARYCENTRUM ROVNOVÁHY",
+                        text = "8 DOMÉNOVÝCH SÍŤOVÝCH VEKTORŮ · BARYCENTRUM ROVNOVÁHY",
                         color = OmnisTextMuted,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace

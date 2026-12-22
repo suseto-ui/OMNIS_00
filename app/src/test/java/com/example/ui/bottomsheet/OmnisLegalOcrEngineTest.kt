@@ -54,7 +54,8 @@ class OmnisLegalOcrEngineTest {
     fun testSunkCostLimiter() {
         val warningUnder500 = OmnisLegalOcrEngine.checkSunkCost(350.0)
         assertNotNull("Při částce do 500 Kč musí naskočit Sunk Cost varování", warningUnder500)
-        assertTrue(warningUnder500!!.contains("VAROVÁNÍ Sunk Cost"))
+        assertTrue(warningUnder500!!.contains("VAROVÁNÍ (Sunk Cost)"))
+        assertFalse(warningUnder500.startsWith("["))
 
         val warningOver500 = OmnisLegalOcrEngine.checkSunkCost(1500.0)
         assertNull("Při částce nad 500 Kč se Sunk Cost neuplatní", warningOver500)

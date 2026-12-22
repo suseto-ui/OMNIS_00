@@ -37,7 +37,6 @@ class VaultProvider(StrEnum):
     GROQ = "GROQ"
     OPENROUTER = "OPENROUTER"
     SYNC = "SYNC"
-    OLLAMA_SELF_HOSTED = "OLLAMA_SELF_HOSTED"
 
 
 class VaultSelectionMode(StrEnum):
@@ -118,8 +117,6 @@ def normalize_vault_provider(raw_provider: Optional[str]) -> VaultProvider:
         "GROQ": VaultProvider.GROQ,
         "OPENROUTER": VaultProvider.OPENROUTER,
         "SYNC": VaultProvider.SYNC,
-        "OLLAMA": VaultProvider.OLLAMA_SELF_HOSTED,
-        "OLLAMA_SELF_HOSTED": VaultProvider.OLLAMA_SELF_HOSTED,
     }
     return alias.get(val, VaultProvider.GEMINI)
 

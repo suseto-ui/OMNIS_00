@@ -896,9 +896,7 @@ fun GeminiApiKeyDiagnosticCard(
                     }
                     val trimmedEndpoint = endpointUrlInput.trim()
                     val isEndpointValid = trimmedEndpoint.isBlank() ||
-                        trimmedEndpoint.startsWith("https://", ignoreCase = true) ||
-                        trimmedEndpoint.startsWith("http://localhost", ignoreCase = true) ||
-                        trimmedEndpoint.startsWith("http://127.0.0.1", ignoreCase = true)
+                        trimmedEndpoint.startsWith("https://", ignoreCase = true)
 
                     Column(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -943,7 +941,7 @@ fun GeminiApiKeyDiagnosticCard(
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        // Sjednocený enum poskytovatelů VaultProvider (včetně SYNC a OLLAMA_SELF_HOSTED)
+                        // Sjednocený enum poskytovatelů VaultProvider (cloud + SYNC)
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1003,7 +1001,7 @@ fun GeminiApiKeyDiagnosticCard(
                                 if (!isEndpointValid) {
                                     Text("Zadejte platnou adresu začínající na https://", color = MaterialTheme.colorScheme.error, fontSize = 9.sp)
                                 } else {
-                                    Text("Vyžadováno pro vlastní inference servery (Ollama / OMNIS Sync).", fontSize = 9.sp)
+                                    Text("Vyžadováno pouze pro vlastní cloudový HTTPS endpoint (např. OMNIS Sync).", fontSize = 9.sp)
                                 }
                             },
                             singleLine = true,
@@ -1038,17 +1036,13 @@ fun GeminiApiKeyDiagnosticCard(
                                 coroutineScope.launch {
                                     val prio = priorityInput.toIntOrNull() ?: 100
                                     val normalizedSlot = DynamicRuntimeConfigManager.normalizeSlotAlias(slotNameInput)
-                                    val payloadSecret = if (trimmedEndpoint.isNotBlank() && rawKeyInput.isBlank()) {
-                                        trimmedEndpoint
-                                    } else {
-                                        rawKeyInput.trim()
-                                    }
                                     DynamicRuntimeConfigManager.upsertAdminVaultKey(
                                         slotName = normalizedSlot,
                                         provider = selectedProvider.name.lowercase(),
-                                        rawValue = payloadSecret,
+                                        rawValue = rawKeyInput.trim(),
                                         priority = prio,
-                                        isActive = true
+                                        isActive = true,
+                                        endpointUrl = trimmedEndpoint.takeIf { it.isNotBlank() }
                                     ).onSuccess { saved ->
                                         rawKeyInput = ""
                                         endpointUrlInput = ""
@@ -1060,7 +1054,7 @@ fun GeminiApiKeyDiagnosticCard(
                                 }
                             },
                             enabled = slotNameInput.isNotBlank() &&
-                                (rawKeyInput.isNotBlank() || (selectedProvider == VaultProvider.OLLAMA_SELF_HOSTED && trimmedEndpoint.isNotBlank())) &&
+                                rawKeyInput.isNotBlank() &&
                                 isEndpointValid,
                             colors = ButtonDefaults.buttonColors(containerColor = OmnisEmerald, contentColor = Color.Black),
                             shape = RoundedCornerShape(8.dp),

@@ -46,9 +46,17 @@ fun AdminHubView(
     lastOutboxSyncTimestamp: Long? = null,
     onSyncCloudSql: () -> Unit = {},
     onTestCloudSqlConnection: () -> Unit = {},
-    onTestProtectedApi: (withoutToken: Boolean, adminPath: Boolean) -> Unit = { _, _ -> }
+    onTestProtectedApi: (withoutToken: Boolean, adminPath: Boolean) -> Unit = { _, _ -> },
+    openServerVault: Boolean = false,
+    onServerVaultOpened: () -> Unit = {}
 ) {
-    var selectedSection by remember { mutableStateOf("DB_HEALTH") }
+    var selectedSection by remember { mutableStateOf(if (openServerVault) "VAULT" else "DB_HEALTH") }
+    LaunchedEffect(openServerVault) {
+        if (openServerVault) {
+            selectedSection = "VAULT"
+            onServerVaultOpened()
+        }
+    }
 
     val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
     val isEnglish = currentLang == AppLanguage.EN
@@ -342,9 +350,9 @@ fun AdminLearningLabsCard(isEnglish: Boolean = false) {
             Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = if (isEnglish) {
-                    "Experimental sandbox for tuning LLM cascade parameters and local tensor kernel models."
+                    "Experimental sandbox for tuning cloud LLM cascade parameters and the 8D tensor kernel."
                 } else {
-                    "Experimentální prostředí pro ladění LLM parametrů a trénování lokálních tensorových modelů."
+                    "Experimentální prostředí pro ladění parametrů cloudové LLM kaskády a 8D tensorového jádra."
                 },
                 color = OmnisTextMuted,
                 fontSize = 11.sp

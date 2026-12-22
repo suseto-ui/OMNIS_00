@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
+import com.example.ui.common.OmnisCzechFormatter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -115,7 +116,8 @@ fun SyncStatusComponent(
         lastSuccessWork != null || logLastSuccessTime != null -> {
             val payloadInfo = if (payloadBytes > 0L) {
                 if (payloadBytes < 1024L) " · $payloadBytes B"
-                else String.format(Locale.US, " · %.1f KB", payloadBytes / 1024.0)
+                else if (isEnglish) String.format(Locale.US, " · %.1f KB", payloadBytes / 1024.0)
+                else " · ${OmnisCzechFormatter.decimal(payloadBytes / 1024.0, 1)} KB"
             } else ""
             if (isEnglish) {
                 "Synchronized (Batch: $syncedCount records$payloadInfo)"

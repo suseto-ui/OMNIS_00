@@ -22,6 +22,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import com.example.ui.OmnisCorrelationEngine
+import com.example.ui.common.OmnisCzechFormatter
 import com.example.ui.theme.*
 import kotlin.math.cos
 import kotlin.math.sin
@@ -437,7 +438,7 @@ fun OctagonRadarVisualizer(
                     )
 
                     // Line 3: Koeficient dopadu
-                    val formattedVal = String.format(java.util.Locale.US, "%.2f", dimValue)
+                    val formattedVal = OmnisCzechFormatter.decimal(dimValue, 2)
                     tooltipPaint.color = if (activeTooltipDim == hoveredDimension) android.graphics.Color.rgb(52, 211, 153) else android.graphics.Color.rgb(96, 165, 250)
                     tooltipPaint.textSize = 17f
                     tooltipPaint.typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)

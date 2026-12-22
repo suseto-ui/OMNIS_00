@@ -106,7 +106,8 @@ data class VaultKeySummary(
     val failCount: Int,
     val successCount: Int,
     val lastError: String?,
-    val lastTestedAt: String?
+    val lastTestedAt: String?,
+    val endpointUrl: String? = null
 )
 
 data class RemotePromptPolicySpec(
@@ -251,20 +252,6 @@ object DynamicRuntimeConfigManager {
             maxTokens = 16384,
             isDefaultEco = false,
             isDefaultPro = true
-        ),
-        RemoteModelSpec(
-            modelId = "gemma4:e4b",
-            provider = "ollama_self_hosted",
-            displayName = "Gemma 4 E4B (Ollama Self-Hosted)",
-            tier = "eco",
-            capabilities = listOf("text", "dialectic"),
-            priority = 55,
-            maxTokens = 8192,
-            isDefaultEco = false,
-            isDefaultPro = false,
-            isAvailable = false,
-            isReachable = false,
-            unavailableReason = "Ollama endpoint není nakonfigurován"
         ),
         RemoteModelSpec(
             modelId = "llama-3.3-70b-versatile",
@@ -611,6 +598,7 @@ object DynamicRuntimeConfigManager {
         rawValue: String,
         priority: Int = 100,
         isActive: Boolean = true,
+        endpointUrl: String? = null,
         token: String? = OmnisAuthService.currentSession.value?.token
     ): Result<VaultKeySummary> = withContext(Dispatchers.IO) {
         if (token.isNullOrBlank()) return@withContext Result.failure(IllegalStateException("Chybí autorizace."))
@@ -621,6 +609,10 @@ object DynamicRuntimeConfigManager {
                 put("raw_value", rawValue.trim())
                 put("priority", priority)
                 put("is_active", isActive)
+                val cleanEndpoint = endpointUrl?.trim()?.takeIf { it.isNotBlank() }
+                if (cleanEndpoint != null) {
+                    put("endpoint_url", cleanEndpoint)
+                }
             }
             val req = Request.Builder()
                 .url(endpoint("admin_vault_keys", "/api/v1/admin/vault/keys"))
@@ -848,8 +840,7 @@ object DynamicRuntimeConfigManager {
             val capsArr = m.optJSONArray("capabilities") ?: JSONArray()
             val caps = (0 until capsArr.length()).map { c -> capsArr.optString(c) }
             val prov = m.optString("provider", "gemini")
-            val isOllama = prov.equals("ollama_self_hosted", ignoreCase = true) || m.optString("model_id").startsWith("gemma4:")
-            val isAvail = m.optBoolean("is_available", !isOllama)
+            val isAvail = m.optBoolean("is_available", true)
             val isReach = m.optBoolean("is_reachable", isAvail)
             val unavailReason = if (m.isNull("unavailable_reason")) {
                 if (!isAvail || !isReach) "Endpoint modelu není nakonfigurován" else null
@@ -974,7 +965,8 @@ object DynamicRuntimeConfigManager {
             failCount = o.optInt("fail_count", 0),
             successCount = o.optInt("success_count", 0),
             lastError = if (o.isNull("last_error")) null else o.optString("last_error", "").takeIf { it.isNotBlank() },
-            lastTestedAt = if (o.isNull("last_tested_at")) null else o.optString("last_tested_at", "").takeIf { it.isNotBlank() }
+            lastTestedAt = if (o.isNull("last_tested_at")) null else o.optString("last_tested_at", "").takeIf { it.isNotBlank() },
+            endpointUrl = if (o.isNull("endpoint_url")) null else o.optString("endpoint_url", "").takeIf { it.isNotBlank() }
         )
     }
 

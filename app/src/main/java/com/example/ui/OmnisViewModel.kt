@@ -182,13 +182,28 @@ class OmnisViewModel @JvmOverloads constructor(
         val retryAfterSeconds: Long? = null,
         val requestId: String? = null,
         val technicalDetail: String? = null,
+        val tierAttempts: List<com.example.ui.common.TierAttemptTelemetry> = emptyList(),
         val failedQuery: String = "",
         val attachedImagePath: String? = null,
         val requiresReauth: Boolean = false
     )
 
     val chatFailureState = MutableStateFlow<ChatFailureState?>(null)
+    val pendingOpenServerVault = MutableStateFlow(false)
     private var lastPersistedQueryForRetry: Pair<String, String>? = null
+
+    fun openAdminServerVault(): Boolean {
+        if (com.example.auth.OmnisAuthService.effectiveRole() != com.example.auth.UserRole.ADMIN_OPERATOR) {
+            return false
+        }
+        pendingOpenServerVault.value = true
+        setTab(OmnisTab.ADMIN)
+        return true
+    }
+
+    fun consumePendingOpenServerVault() {
+        pendingOpenServerVault.value = false
+    }
 
     fun dismissChatFailure() {
         chatFailureState.value = null
@@ -1379,6 +1394,7 @@ class OmnisViewModel @JvmOverloads constructor(
                     retryAfterSeconds = synthRes.retryAfterSeconds,
                     requestId = synthRes.requestId,
                     technicalDetail = synthRes.technicalDetail,
+                    tierAttempts = synthRes.tierAttempts,
                     failedQuery = textToSend,
                     attachedImagePath = effectiveAttachmentPath,
                     requiresReauth = synthRes.failureKind == com.example.api.GatewayFailureKind.AUTH_401
@@ -1416,7 +1432,11 @@ class OmnisViewModel @JvmOverloads constructor(
                         confidenceBefore = initialConfidence,
                         confidenceAfter = correctedRes.confidenceScore,
                         correctionType = "Zpřesnění odpovědi",
-                        triggerReason = if (initialTension < 0.3f) "Nízká sémantická hloubka" else "Nízká konfidence (${String.format(java.util.Locale.US, "%.2f", initialConfidence)})",
+                        triggerReason = if (initialTension < 0.75f && initialConfidence < 0.70f) {
+                            "Nízká koherence C = ${com.example.ui.common.OmnisCzechFormatter.decimal(initialConfidence, 2)} (vyšší = lepší)"
+                        } else {
+                            "Zvýšené pnutí σ = ${com.example.ui.common.OmnisCzechFormatter.decimal(initialTension, 2)} (< 0,85 = OK)"
+                        },
                         latencyMs = latency
                     )
                     withContext(ioDispatcher) {
@@ -1425,7 +1445,7 @@ class OmnisViewModel @JvmOverloads constructor(
                             com.example.monitoring.UserActivityLogger.getInstance(getApplication()).logActivity(
                                 userId = sessionUser,
                                 action = "TENSOR_OVERSIGHT_ACTIVATED",
-                                details = "Zpřesnění konfidence: ${String.format(java.util.Locale.US, "%.2f", initialConfidence)} -> ${String.format(java.util.Locale.US, "%.2f", correctedRes.confidenceScore)}"
+                                details = "Zpřesnění koherence C: ${com.example.ui.common.OmnisCzechFormatter.decimal(initialConfidence, 2)} -> ${com.example.ui.common.OmnisCzechFormatter.decimal(correctedRes.confidenceScore, 2)}"
                             )
                         } catch (ce: kotlinx.coroutines.CancellationException) {
                             throw ce

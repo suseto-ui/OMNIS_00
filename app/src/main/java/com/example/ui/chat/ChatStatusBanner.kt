@@ -381,15 +381,14 @@ fun ChatStatusBanner(
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Box(
                                 modifier = Modifier
@@ -398,36 +397,30 @@ fun ChatStatusBanner(
                                     .background(OmnisStyleSheet.Colors.WarningAmber)
                             )
                             Text(
-                                text = if (isEnglish)
-                                    "OMNIS Assistant — temporarily limited"
-                                else
-                                    "Asistent OMNIS — dočasně omezeno",
+                                text = if (isEnglish) "OMNIS limited" else "Asistent OMNIS",
                                 color = OmnisStyleSheet.Colors.WarningAmber,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                softWrap = false
                             )
                         }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            if (isAdminOperator && readiness.status != BackendReadinessStatus.UNKNOWN) {
-                                ReadinessStatusBadge(
-                                    readiness = readiness,
-                                    isEnglish = isEnglish,
-                                    inFailureBanner = true
-                                )
-                            }
-                            if (isAdminOperator) {
-                                Text(
-                                    text = if (isEnglish) "Details" else "Detail",
-                                    color = OmnisStyleSheet.Colors.CyanAccent,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
+                        if (isAdminOperator && readiness.status != BackendReadinessStatus.UNKNOWN) {
+                            ReadinessStatusBadge(
+                                readiness = readiness,
+                                isEnglish = isEnglish,
+                                inFailureBanner = true
+                            )
+                        }
+                        if (isAdminOperator) {
+                            Text(
+                                text = if (isEnglish) "Details" else "Detail",
+                                color = OmnisStyleSheet.Colors.CyanAccent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
 
@@ -848,7 +841,7 @@ private fun omnisPanelDarkOrDialog(): Color = OmnisStyleSheet.Colors.DialogBackg
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TierAttemptsSection(
+internal fun TierAttemptsSection(
     tierAttempts: List<TierAttemptTelemetry>,
     expanded: Boolean,
     copied: Boolean,
@@ -936,6 +929,7 @@ private fun TierAttemptsSection(
                     },
                     color = OmnisStyleSheet.Colors.TextMuted,
                     fontSize = 10.sp,
+                    lineHeight = 14.sp,
                     fontFamily = FontFamily.Monospace
                 )
             } else {
@@ -954,20 +948,23 @@ private fun TierAttemptsSection(
                                 text = "Tier ${attempt.tierIndex} • ${attempt.provider} • ${attempt.modelId}",
                                 color = Color.White,
                                 fontSize = 10.5.sp,
+                                lineHeight = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace
                             )
                             Text(
-                                text = "Slot: ${attempt.slotAlias} | HTTP: ${attempt.httpStatus ?: "—"} | Latence: ${attempt.latencyMs} ms",
+                                text = "Slot: ${attempt.slotAlias.ifBlank { "—" }} | HTTP: ${attempt.httpStatus ?: "—"} | Latence: ${attempt.latencyMs} ms",
                                 color = OmnisStyleSheet.Colors.CyanAccent,
                                 fontSize = 9.5.sp,
+                                lineHeight = 13.sp,
                                 fontFamily = FontFamily.Monospace
                             )
                             if (!attempt.errorDetail.isNullOrBlank()) {
                                 Text(
-                                    text = attempt.errorDetail,
+                                    text = com.example.api.OmnisGeminiClient.sanitizeDiagnosticSnippet(attempt.errorDetail),
                                     color = OmnisStyleSheet.Colors.WarningAmber,
                                     fontSize = 9.5.sp,
+                                    lineHeight = 13.sp,
                                     fontFamily = FontFamily.Monospace
                                 )
                             }
@@ -979,20 +976,21 @@ private fun TierAttemptsSection(
     }
 }
 
-private fun buildDiagnosticCopyPayload(
+internal fun buildDiagnosticCopyPayload(
     headerTitle: String,
     summaryText: String,
     readiness: BackendReadiness,
     tierAttempts: List<TierAttemptTelemetry>
 ): String = buildString {
     appendLine("=== OMNIS DIAGNOSTIKA KASKÁDY ===")
-    appendLine(headerTitle)
+    appendLine(com.example.api.OmnisGeminiClient.sanitizeDiagnosticSnippet(headerTitle, 180))
     appendLine("Infra (/readyz): ${readiness.status.name} (DB=${readiness.databaseHealthy}, Vault=${readiness.vaultLoaded}, Migrations=${readiness.migrationsApplied})")
-    appendLine(summaryText)
+    appendLine(com.example.api.OmnisGeminiClient.sanitizeDiagnosticSnippet(summaryText, 400))
     if (tierAttempts.isNotEmpty()) {
         appendLine("--- Vyzkoušené tiery ---")
         tierAttempts.forEach { t ->
-            appendLine("Tier ${t.tierIndex} [${t.provider}] model=${t.modelId} slot=${t.slotAlias} http=${t.httpStatus ?: "-"} latency=${t.latencyMs}ms detail=${t.errorDetail ?: "-"}")
+            val safeDetail = com.example.api.OmnisGeminiClient.sanitizeDiagnosticSnippet(t.errorDetail ?: "-", 220)
+            appendLine("Tier ${t.tierIndex} [${t.provider}] model=${t.modelId} slot=${t.slotAlias} http=${t.httpStatus ?: "-"} code=${t.errorCode ?: "-"} latency=${t.latencyMs}ms detail=$safeDetail")
         }
     }
 }

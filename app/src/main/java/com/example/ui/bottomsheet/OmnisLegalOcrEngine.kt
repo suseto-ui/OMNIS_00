@@ -81,7 +81,7 @@ object OmnisLegalOcrEngine {
      */
     fun checkSunkCost(amountCzk: Double): String? {
         return if (amountCzk in 0.01..500.0) {
-            "[VAROVÁNÍ Sunk Cost: Spor o tuto částku se nevyplatí hloubkově analyzovat. Generuji nejrychlejší řešení copy-paste.]"
+            "VAROVÁNÍ (Sunk Cost): Spor o tuto částku se nevyplatí hloubkově analyzovat. Generuji nejrychlejší řešení copy-paste."
         } else {
             null
         }
@@ -207,12 +207,12 @@ object OmnisLegalOcrEngine {
             append("dle zákona č. 89/2012 Sb., občanský zákoník (OZ)\n")
             append("Datum vyhotovení: $dateNow\n")
             append("Adresát (protistrana): $opponentParty\n")
-            append("Věc: $subjectTitle | Požadovaná kompenzace: ${String.format(Locale.US, "%.2f", claimAmountCzk)} Kč\n\n")
+            append("Věc: $subjectTitle | Požadovaná kompenzace: ${com.example.ui.common.OmnisCzechFormatter.decimal(claimAmountCzk, 2)} Kč\n\n")
             append("I. Skutkový stav a právní základ\n")
             append("V souladu s § 2161 odst. 2 OZ odpovídá prodávající za ujednané a obvyklé vlastnosti věci při převzetí. ")
             append("Dle § 2161 odst. 5 OZ platí: „Projeví-li se vada v průběhu jednoho roku od převzetí, má se za to, že věc byla vadná již při převzetí, ledaže to povaha věci nebo vady vylučuje.“\n\n")
             append("II. Nárok a stanovení lhůty\n")
-            append("Požaduji bezodkladnou nápravu, resp. vrácení plné kupní ceny ve výši ${String.format(Locale.US, "%.2f", claimAmountCzk)} Kč ve lhůtě 5 pracovních dnů na uvedený bankovní účet.\n\n")
+            append("Požaduji bezodkladnou nápravu, resp. vrácení plné kupní ceny ve výši ${com.example.ui.common.OmnisCzechFormatter.decimal(claimAmountCzk, 2)} Kč ve lhůtě 5 pracovních dnů na uvedený bankovní účet.\n\n")
             append("III. Žádost o výpis údajů dle čl. 15 GDPR\n")
             append("Současně v souladu s čl. 15 Nařízení Evropského parlamentu a Rady (EU) 2016/679 (GDPR) požaduji kompletní výpis všech mých osobních údajů zpracovávaných Vaší společností včetně interních záznamů reklamačního řízení.\n\n")
             append("IV. Upozornění na dozorové orgány\n")
@@ -223,7 +223,7 @@ object OmnisLegalOcrEngine {
         val email = buildString {
             append("Předmět: Výzva k plnění a reklamace – $subjectTitle (O.M.N.I.S. Ref)\n\n")
             append("Vážení,\n\n")
-            append("v příloze Vám zasílám formální výzvu k nápravě a uplatnění práv z vadného plnění ve výši ${String.format(Locale.US, "%.2f", claimAmountCzk)} Kč a současně žádost o výpis údajů dle čl. 15 GDPR.\n\n")
+            append("v příloze Vám zasílám formální výzvu k nápravě a uplatnění práv z vadného plnění ve výši ${com.example.ui.common.OmnisCzechFormatter.decimal(claimAmountCzk, 2)} Kč a současně žádost o výpis údajů dle čl. 15 GDPR.\n\n")
             append("Žádám o potvrzení přijetí a vyřízení v zákonné lhůtě.\n\n")
             append("S pozdravem,\nOdesílatel v zastoupení O.M.N.I.S. Legal Guard\n")
             append("Přílohy:\n1. Formalni_Podani_OMNIS.pdf\n2. Reklamacni_Duvody.pdf")

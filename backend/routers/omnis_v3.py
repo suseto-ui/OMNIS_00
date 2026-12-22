@@ -300,8 +300,17 @@ async def process_hybrid_omnis_intent(
             logger.warning("Sekundární GeminiKeyPool fallback v /api/v3/omnis/process selhal: %s", exc)
 
     tiers_tried = cascade_result.get("tiers_tried") or []
+    tier_attempts = cascade_result.get("tier_attempts") or []
     open_breakers = cascade_result.get("open_circuit_breakers") or []
     retry_after = int(cascade_result.get("retry_after_seconds") or 0)
+    error_code = str(cascade_result.get("error_code") or "PROVIDERS_UNAVAILABLE")
+    cascade_state = str(cascade_result.get("cascade_state") or "OPEN")
+    if error_code == "RATE_LIMITED":
+        http_status = status.HTTP_429_TOO_MANY_REQUESTS
+    elif error_code == "DEADLINE_EXCEEDED":
+        http_status = status.HTTP_504_GATEWAY_TIMEOUT
+    else:
+        http_status = status.HTTP_503_SERVICE_UNAVAILABLE
     user_message = str(
         cascade_result.get("user_message")
         or (
@@ -310,15 +319,21 @@ async def process_hybrid_omnis_intent(
             else "AI služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu."
         )
     )
+    headers: Dict[str, str] = {}
+    if retry_after > 0:
+        headers["Retry-After"] = str(retry_after)
     raise HTTPException(
-        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        status_code=http_status,
+        headers=headers or None,
         detail={
-            "error_code": str(cascade_result.get("error_code") or "PROVIDERS_UNAVAILABLE"),
+            "error_code": error_code,
             "user_message": user_message,
             "message": user_message,
             "retry_after_seconds": retry_after,
+            "cascade_state": cascade_state,
             "provider_summary": cascade_result.get("provider_summary") or {},
             "tiers_tried": tiers_tried,
+            "tier_attempts": tier_attempts,
             "open_circuit_breakers": open_breakers,
             "degraded_mode": True,
         },

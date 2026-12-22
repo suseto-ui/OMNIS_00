@@ -44,7 +44,7 @@ import com.example.ui.theme.*
  * Administrátorská horní lišta (TopAppBar).
  * Obsahuje systémové indikátory, stav jističe, název vlákna a bezpečnostní odznak Admin / Operátor.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AdminTopAppBar(
     activeTab: OmnisTab,
@@ -386,13 +386,13 @@ fun AdminTopAppBar(
             )
 
             // Kompaktní sekundární stavová lišta (Beg/Exp, Eco ON/OFF, aktivní karta a vlákno)
-            Row(
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(OmnisPanelDark.copy(alpha = 0.72f))
                     .padding(horizontal = 12.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Surface(
                     color = OmnisAmber.copy(alpha = 0.15f),
@@ -407,7 +407,6 @@ fun AdminTopAppBar(
                         fontFamily = FontFamily.Monospace,
                         maxLines = 1,
                         softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                     )
                 }
@@ -416,9 +415,7 @@ fun AdminTopAppBar(
                     Surface(
                         color = OmnisBgDark,
                         shape = RoundedCornerShape(4.dp),
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .border(0.5.dp, OmnisBorderDark, RoundedCornerShape(4.dp))
+                        modifier = Modifier.border(0.5.dp, OmnisBorderDark, RoundedCornerShape(4.dp))
                     ) {
                         Text(
                             text = "🧵 $activeThreadTitle",
@@ -427,13 +424,12 @@ fun AdminTopAppBar(
                             fontWeight = FontWeight.Medium,
                             fontFamily = FontFamily.Monospace,
                             maxLines = 1,
-                            softWrap = false,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                            modifier = Modifier
+                                .widthIn(max = 220.dp)
+                                .padding(horizontal = 6.dp, vertical = 3.dp)
                         )
                     }
-                } else {
-                    Spacer(modifier = Modifier.weight(1f))
                 }
 
                 Surface(
@@ -452,9 +448,9 @@ fun AdminTopAppBar(
                 ) {
                     Text(
                         text = if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) {
-                            if (currentLang == AppLanguage.EN) "🌱 Beg" else "🌱 Zač"
+                            if (currentLang == AppLanguage.EN) "🌱 Beginner" else "🌱 Začátečník"
                         } else {
-                            "⚡ Exp"
+                            "⚡ Expert"
                         },
                         color = if (userExperienceMode == com.example.ui.UserExperienceMode.STANDARD) OmnisEmerald else OmnisViolet,
                         fontSize = 10.sp,

@@ -352,6 +352,13 @@ def _raise_providers_unavailable(
     local_quota: Optional[Dict[str, Any]] = None,
 ) -> None:
     retry_after = int((last_cascade_res or {}).get("retry_after_seconds") or 0)
+    error_code = str((last_cascade_res or {}).get("error_code") or "PROVIDERS_UNAVAILABLE")
+    if error_code == "RATE_LIMITED":
+        http_status = status.HTTP_429_TOO_MANY_REQUESTS
+    elif error_code == "DEADLINE_EXCEEDED":
+        http_status = status.HTTP_504_GATEWAY_TIMEOUT
+    else:
+        http_status = status.HTTP_503_SERVICE_UNAVAILABLE
     user_msg = str(
         (last_cascade_res or {}).get("user_message")
         or (
@@ -362,10 +369,14 @@ def _raise_providers_unavailable(
     )
     cascade_state = str((last_cascade_res or {}).get("cascade_state") or "OPEN")
     tier_attempts = (last_cascade_res or {}).get("tier_attempts") or []
+    headers: Dict[str, str] = {}
+    if retry_after > 0:
+        headers["Retry-After"] = str(retry_after)
     raise HTTPException(
-        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        status_code=http_status,
+        headers=headers or None,
         detail={
-            "error_code": str((last_cascade_res or {}).get("error_code") or "PROVIDERS_UNAVAILABLE"),
+            "error_code": error_code,
             "user_message": user_msg,
             "message": user_msg,
             "retry_after_seconds": retry_after,
@@ -382,7 +393,17 @@ def _raise_providers_unavailable(
 
 def _gemini_model_candidates(effective_model: Optional[str]) -> Optional[List[str]]:
     if effective_model and effective_model.startswith("gemini"):
-        return [effective_model, "gemini-3.5-flash", "gemini-2.5-flash", "gemini-flash-latest", "gemini-3.1-pro-preview"]
+        raw_candidates = [
+            effective_model,
+            "gemini-3.5-flash",
+            "gemini-2.5-flash",
+            "gemini-flash-latest",
+            "gemini-3.1-pro-preview",
+        ]
+        deduped = list(dict.fromkeys(raw_candidates))
+        unavailable = getattr(get_llm_cascade(), "unavailable_models", set()) or set()
+        available = [m for m in deduped if f"gemini:{m}" not in unavailable]
+        return available or deduped
     return None
 
 
@@ -438,17 +459,17 @@ async def proxy_vision_ocr(
         timeout_seconds=max(1.0, deadline - time.monotonic()),
         operation_name="vision_ocr",
     )
+    local_quota = rate_limiter.local_quota_snapshot(current_user)
+    if not text:
+        _raise_providers_unavailable(err_detail=err, local_quota=local_quota)
     await rate_limiter.record_usage_and_audit(
         user=current_user,
         db=db,
         endpoint="/api/v1/inference/vision-ocr",
         model_used=model_used or "gemini-vision-server",
         prompt_tokens=est_in,
-        completion_tokens=estimate_tokens(text or ""),
+        completion_tokens=estimate_tokens(text),
     )
-    local_quota = rate_limiter.local_quota_snapshot(current_user)
-    if not text:
-        _raise_providers_unavailable(err_detail=err, local_quota=local_quota)
     return {
         "status": "success",
         "text": text,
@@ -507,17 +528,17 @@ async def proxy_document_extract(
         timeout_seconds=max(1.0, deadline - time.monotonic()),
         operation_name="document_extract",
     )
+    local_quota = rate_limiter.local_quota_snapshot(current_user)
+    if not text:
+        _raise_providers_unavailable(err_detail=err, local_quota=local_quota)
     await rate_limiter.record_usage_and_audit(
         user=current_user,
         db=db,
         endpoint="/api/v1/inference/document-extract",
         model_used=model_used or "gemini-document-server",
         prompt_tokens=est_in,
-        completion_tokens=estimate_tokens(text or ""),
+        completion_tokens=estimate_tokens(text),
     )
-    local_quota = rate_limiter.local_quota_snapshot(current_user)
-    if not text:
-        _raise_providers_unavailable(err_detail=err, local_quota=local_quota)
     return {
         "status": "success",
         "text": text,
@@ -618,19 +639,20 @@ async def proxy_dialectic_debate(
             operation_name="dialectic_raw_fallback",
         )
 
+    await _sync_cascade_telemetry(db, last_cascade_res)
+    local_quota = rate_limiter.local_quota_snapshot(current_user)
+
+    if not raw_text or not raw_text.strip():
+        _raise_providers_unavailable(last_cascade_res=last_cascade_res, err_detail=last_err, local_quota=local_quota)
+
     await rate_limiter.record_usage_and_audit(
         user=current_user,
         db=db,
         endpoint="/api/v1/inference/dialectic",
         model_used=model_used or "unavailable",
         prompt_tokens=est_in,
-        completion_tokens=estimate_tokens(raw_text or ""),
+        completion_tokens=estimate_tokens(raw_text),
     )
-    await _sync_cascade_telemetry(db, last_cascade_res)
-    local_quota = rate_limiter.local_quota_snapshot(current_user)
-
-    if not raw_text or not raw_text.strip():
-        _raise_providers_unavailable(last_cascade_res=last_cascade_res, err_detail=last_err, local_quota=local_quota)
 
     parsed, plain_synthesis = parse_llm_json_or_text(raw_text)
     if parsed and isinstance(parsed, dict):
@@ -743,19 +765,20 @@ async def proxy_compare_records(
             operation_name="compare_raw_fallback",
         )
 
+    await _sync_cascade_telemetry(db, last_cascade_res)
+    local_quota = rate_limiter.local_quota_snapshot(current_user)
+
+    if not text or not text.strip():
+        _raise_providers_unavailable(last_cascade_res=last_cascade_res, err_detail=last_err, local_quota=local_quota)
+
     await rate_limiter.record_usage_and_audit(
         user=current_user,
         db=db,
         endpoint="/api/v1/inference/compare",
         model_used=model_used or "unavailable",
         prompt_tokens=est_in,
-        completion_tokens=estimate_tokens(text or ""),
+        completion_tokens=estimate_tokens(text),
     )
-    await _sync_cascade_telemetry(db, last_cascade_res)
-    local_quota = rate_limiter.local_quota_snapshot(current_user)
-
-    if not text or not text.strip():
-        _raise_providers_unavailable(last_cascade_res=last_cascade_res, err_detail=last_err, local_quota=local_quota)
 
     return {
         "status": "success",
@@ -839,19 +862,20 @@ async def proxy_summarize_thread(
             operation_name="summarize_raw_fallback",
         )
 
+    await _sync_cascade_telemetry(db, last_cascade_res)
+    local_quota = rate_limiter.local_quota_snapshot(current_user)
+
+    if not text or not text.strip():
+        _raise_providers_unavailable(last_cascade_res=last_cascade_res, err_detail=last_err, local_quota=local_quota)
+
     await rate_limiter.record_usage_and_audit(
         user=current_user,
         db=db,
         endpoint="/api/v1/inference/summarize",
         model_used=model_used or "unavailable",
         prompt_tokens=est_in,
-        completion_tokens=estimate_tokens(text or ""),
+        completion_tokens=estimate_tokens(text),
     )
-    await _sync_cascade_telemetry(db, last_cascade_res)
-    local_quota = rate_limiter.local_quota_snapshot(current_user)
-
-    if not text or not text.strip():
-        _raise_providers_unavailable(last_cascade_res=last_cascade_res, err_detail=last_err, local_quota=local_quota)
 
     return {
         "status": "success",

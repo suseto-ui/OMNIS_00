@@ -11,7 +11,7 @@ import org.json.JSONObject
  * FÁZE X (10.1): Dataset Distillation & Auto-Evolution Exporter.
  * Extrahuje vysoce kvalitní kognitivní řetězce (Chain-of-Thought) a 8D hodnocení
  * a konvertuje je do standardního formátu JSONL pro jemné doladění (Fine-Tuning)
- * menších lokálních modelů (Gemma-2, Llama-3, Phi-3).
+ * cloudových modelů.
  */
 object DatasetDistillationExporter {
 

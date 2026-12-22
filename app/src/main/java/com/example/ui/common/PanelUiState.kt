@@ -41,8 +41,7 @@ enum class VaultProvider {
     GEMINI,
     GROQ,
     OPENROUTER,
-    SYNC,
-    OLLAMA_SELF_HOSTED;
+    SYNC;
 
     val displayLabel: String
         get() = when (this) {
@@ -50,7 +49,6 @@ enum class VaultProvider {
             GROQ -> "Groq Cloud"
             OPENROUTER -> "OpenRouter"
             SYNC -> "OMNIS Sync"
-            OLLAMA_SELF_HOSTED -> "Ollama (Self-Hosted)"
         }
 }
 

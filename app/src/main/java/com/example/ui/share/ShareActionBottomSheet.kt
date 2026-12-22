@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.share.PendingSharePayload
+import com.example.ui.common.OmnisCzechFormatter
 import com.example.share.SharedContentType
 import com.example.ui.theme.*
 import java.io.File
@@ -356,7 +357,7 @@ private fun ShareQuickActionButton(
 
 private fun formatBytes(bytes: Long): String {
     return when {
-        bytes >= 1024 * 1024 -> String.format(Locale.US, "%.1f MB", bytes / (1024f * 1024f))
+        bytes >= 1024 * 1024 -> "${OmnisCzechFormatter.decimal(bytes / (1024.0 * 1024.0), 1)} MB"
         bytes >= 1024 -> "${bytes / 1024} KB"
         else -> "$bytes B"
     }

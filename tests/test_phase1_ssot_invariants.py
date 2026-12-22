@@ -44,7 +44,7 @@ class TestPhase1SsotContracts(unittest.TestCase):
         self.assertEqual([e.value for e in _ssot.CircuitBreakerState], ["CLOSED", "HALF_OPEN", "OPEN"])
         self.assertEqual(
             [e.value for e in _ssot.VaultProvider],
-            ["GEMINI", "GROQ", "OPENROUTER", "SYNC", "OLLAMA_SELF_HOSTED"],
+            ["GEMINI", "GROQ", "OPENROUTER", "SYNC"],
         )
         self.assertEqual([e.value for e in _ssot.VaultSelectionMode], ["AUTO_ROTATION", "MANUAL_OVERRIDE"])
         self.assertEqual([e.value for e in _ssot.BillingTier], ["FREE_TIER", "PAID_TIER"])
@@ -59,7 +59,6 @@ class TestPhase1SsotContracts(unittest.TestCase):
         self.assertEqual(_ssot.normalize_slot_alias("GEMINI_API_KEY3"), "GEMINI_BACKUP_3")
         self.assertEqual(_ssot.normalize_slot_alias("CUSTOM_TEST_SLOT"), "CUSTOM_TEST_SLOT")
         self.assertEqual(_ssot.normalize_vault_provider("sync"), _ssot.VaultProvider.SYNC)
-        self.assertEqual(_ssot.normalize_vault_provider("OLLAMA_SELF_HOSTED"), _ssot.VaultProvider.OLLAMA_SELF_HOSTED)
         self.assertEqual(_ssot.mask_tail_only("AQ.Ab8R9NTestSecret1234"), "••••1234")
         self.assertEqual(_ssot.mask_tail_only("sk-or-v1-abcd9999"), "••••9999")
         self.assertIn("OPENROUTER_PRIMARY", _ssot.ROTATION_NOTICE_SLOTS)
@@ -226,7 +225,6 @@ class TestPhase1SsotContracts(unittest.TestCase):
             "build_vault_snapshot",
             "build_billing_snapshot",
             "_validate_prompt_policy_payload",
-            "Ollama endpoint není nakonfigurován",
         ):
             self.assertIn(symbol, vault_src)
 

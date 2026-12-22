@@ -16,12 +16,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,8 +31,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -308,7 +312,14 @@ fun ChatView(
 
         chatFailure?.let { failure ->
             var showAdminFailureDetail by remember(failure) { mutableStateOf(false) }
-            val isAdmin = currentRole == com.example.auth.UserRole.ADMIN_OPERATOR
+            var expandTierAttempts by remember(failure) { mutableStateOf(false) }
+            var copiedDiagnostics by remember(failure) { mutableStateOf(false) }
+            val clipboardManager = LocalClipboardManager.current
+            val readiness by com.example.data.sync.ReadinessProbeRepository.readiness.collectAsStateWithLifecycle()
+            val fallbackTierAttempts by com.example.api.OmnisGeminiClient.lastTierAttempts.collectAsStateWithLifecycle()
+            val effectiveAttempts = failure.tierAttempts.ifEmpty { fallbackTierAttempts }
+            val isAdmin = currentRole == com.example.auth.UserRole.ADMIN_OPERATOR &&
+                com.example.auth.OmnisAuthService.effectiveRole() == com.example.auth.UserRole.ADMIN_OPERATOR
             Surface(
                 color = OmnisPanelDark,
                 shape = RoundedCornerShape(10.dp),
@@ -385,13 +396,24 @@ fun ChatView(
                                 )
                             }
                         }
-                        if (isAdmin && (!failure.technicalDetail.isNullOrBlank() || !failure.requestId.isNullOrBlank())) {
+                        if (isAdmin && (
+                                !failure.technicalDetail.isNullOrBlank() ||
+                                    !failure.requestId.isNullOrBlank() ||
+                                    effectiveAttempts.isNotEmpty()
+                                )
+                        ) {
                             TextButton(
                                 onClick = { showAdminFailureDetail = !showAdminFailureDetail },
-                                modifier = Modifier.heightIn(min = 48.dp)
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("chat_failure_detail_toggle")
                             ) {
                                 Text(
-                                    text = if (showAdminFailureDetail) "Skrýt detail" else "Detail (Admin)",
+                                    text = if (showAdminFailureDetail) {
+                                        if (isEnglish) "Hide details" else "Skrýt detail"
+                                    } else {
+                                        if (isEnglish) "Details (Admin)" else "Detail (Admin)"
+                                    },
                                     color = OmnisAmber,
                                     fontSize = 11.sp
                                 )
@@ -401,12 +423,68 @@ fun ChatView(
 
                     if (isAdmin && showAdminFailureDetail) {
                         val reqSuffix = failure.requestId?.let { " | req=$it" }.orEmpty()
-                        Text(
-                            text = "${failure.technicalDetail ?: failure.failureKind.name}$reqSuffix",
-                            color = OmnisTextMuted,
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace
+                        val detailText = com.example.api.OmnisGeminiClient.sanitizeDiagnosticSnippet(
+                            "${failure.technicalDetail ?: failure.failureKind.name}$reqSuffix",
+                            maxLength = 600
                         )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 220.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = detailText,
+                                color = OmnisTextMuted,
+                                fontSize = 10.sp,
+                                lineHeight = 14.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            if (effectiveAttempts.isNotEmpty()) {
+                                TierAttemptsSection(
+                                    tierAttempts = effectiveAttempts,
+                                    expanded = expandTierAttempts,
+                                    copied = copiedDiagnostics,
+                                    isEnglish = isEnglish,
+                                    onToggleExpand = { expandTierAttempts = !expandTierAttempts },
+                                    onCopyDiagnostics = {
+                                        val payload = buildDiagnosticCopyPayload(
+                                            headerTitle = failure.userMessage,
+                                            summaryText = detailText,
+                                            readiness = readiness,
+                                            tierAttempts = effectiveAttempts
+                                        )
+                                        clipboardManager.setText(AnnotatedString(payload))
+                                        copiedDiagnostics = true
+                                    }
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { viewModel.openAdminServerVault() },
+                                border = BorderStroke(1.dp, OmnisCyan.copy(alpha = 0.7f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("chat_failure_open_server_vault_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.VpnKey,
+                                    contentDescription = null,
+                                    tint = OmnisCyan,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (isEnglish) "Open Server Vault" else "Otevřít Server Vault",
+                                    color = OmnisCyan,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
                     }
                 }
             }

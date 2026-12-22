@@ -74,13 +74,13 @@ fun AiLegalHUD(
                 }
                 IconButton(
                     onClick = { isExpanded = !isExpanded },
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
                     Icon(
                         imageVector = Icons.Default.AspectRatio,
                         contentDescription = "Změnit velikost",
                         tint = OmnisCyan,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -99,9 +99,14 @@ fun AiLegalHUD(
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
                 )
+                val tensionColor = when {
+                    tension < 0.75f -> OmnisEmerald
+                    tension < 0.85f -> OmnisAmber
+                    else -> MaterialTheme.colorScheme.error
+                }
                 Text(
-                    text = "Kognitivní tenze: ${String.format(java.util.Locale.US, "%.2f", tension)}",
-                    color = if (tension < 0.3f) OmnisAmber else OmnisCyan,
+                    text = "Systémové pnutí σ: ${com.example.ui.common.OmnisCzechFormatter.decimal(tension, 2)} (< 0,85 = OK)",
+                    color = tensionColor,
                     fontSize = 9.5.sp,
                     fontFamily = FontFamily.Monospace
                 )
@@ -115,7 +120,7 @@ fun AiLegalHUD(
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = OmnisViolet),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(30.dp)
+                        .heightIn(min = 48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Autorenew,

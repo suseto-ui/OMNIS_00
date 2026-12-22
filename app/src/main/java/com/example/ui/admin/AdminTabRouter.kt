@@ -81,6 +81,7 @@ fun AdminTabRouter(
                 val cloudSqlSyncStatus by viewModel.cloudSqlSyncStatus.collectAsStateWithLifecycle()
                 val pendingOutboxCount by viewModel.pendingOutboxCount.collectAsStateWithLifecycle()
                 val lastOutboxSyncTimestamp by viewModel.lastOutboxSyncTimestamp.collectAsStateWithLifecycle()
+                val pendingOpenServerVault by viewModel.pendingOpenServerVault.collectAsStateWithLifecycle()
 
                 AdminHubView(
                     records = records,
@@ -108,7 +109,9 @@ fun AdminTabRouter(
                     onTestCloudSqlConnection = { viewModel.testCloudSqlConnection() },
                     onTestProtectedApi = { withoutToken, adminPath ->
                         viewModel.testProtectedApiAccess(withoutToken, adminPath)
-                    }
+                    },
+                    openServerVault = pendingOpenServerVault,
+                    onServerVaultOpened = { viewModel.consumePendingOpenServerVault() }
                 )
             }
             OmnisTab.NODES -> {

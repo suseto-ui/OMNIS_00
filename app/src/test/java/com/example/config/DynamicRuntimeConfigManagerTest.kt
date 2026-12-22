@@ -129,19 +129,14 @@ class DynamicRuntimeConfigManagerTest {
         val selectableAdmin = adminModels.filter { it.isAvailable && it.isReachable }
         val selectableStd = stdModels.filter { it.isAvailable && it.isReachable }
 
-        assertEquals(7, adminModels.size)
+        assertEquals(6, adminModels.size)
         assertEquals(6, selectableAdmin.size)
         assertEquals(5, selectableStd.size)
         assertTrue(selectableAdmin.any { it.modelId == "gemini-3.1-pro-preview" })
         assertFalse(stdModels.any { it.modelId == "gemini-3.1-pro-preview" })
         assertTrue(selectableStd.any { it.modelId == "llama-3.3-70b-versatile" })
         assertTrue(selectableStd.any { it.modelId == "openrouter/free" })
-        val gemma4 = adminModels.firstOrNull { it.modelId == "gemma4:e4b" }
-        assertNotNull(gemma4)
-        assertEquals("ollama_self_hosted", gemma4?.provider)
-        assertFalse(gemma4?.isAvailable == true)
-        assertFalse(gemma4?.isReachable == true)
-        assertEquals("Ollama endpoint není nakonfigurován", gemma4?.unavailableReason)
+        assertFalse(adminModels.any { it.modelId.contains("gemma", ignoreCase = true) || it.provider.contains("ollama", ignoreCase = true) })
 
         val adminBootstrapJson = """
             {
