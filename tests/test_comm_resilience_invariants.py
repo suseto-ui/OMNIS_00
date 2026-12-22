@@ -226,6 +226,8 @@ def test_semantic_cache_anti_poisoning_guard() -> None:
     assert _is_cacheable_response("Chyba HTTP 429 Too Many Requests", 0.9) is False
     assert _is_cacheable_response("Kritické selhání při komunikaci", 0.9) is False
     assert _is_cacheable_response("Služba je momentálně dočasně nedostupná.", 0.0) is False
+    assert _is_cacheable_response("Poskytovatelé AI jsou dočasně přetíženi. Zkuste to prosím znovu za 15 s.", 0.9) is False
+    assert _is_cacheable_response("Platnost vašeho přihlášení vypršela. Přihlaste se prosím znovu.", 0.9) is False
     assert _is_cacheable_response("Validní, konkrétní odborná odpověď na dotaz uživatele.", 0.92) is True
 
 

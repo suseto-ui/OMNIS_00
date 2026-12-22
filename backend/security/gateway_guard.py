@@ -4,10 +4,12 @@ O.M.N.I.S. Sovereign Gateway Verification Guard (backend/security/gateway_guard.
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import logging
 import os
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import AsyncGenerator, List, Optional
 
 from fastapi import Depends, Header, HTTPException, status
@@ -145,6 +147,68 @@ async def verify_omnis_auth(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="Váš účet čeká na schválení administrátorem.",
                 )
+
+            raw_status = str(getattr(db_user, "account_status", None) or "").strip().upper()
+            if not raw_status:
+                raw_status = "ACTIVE" if (db_user.is_active and db_user.is_approved) else ("SUSPENDED" if not db_user.is_active else "PENDING_VERIFICATION")
+            if raw_status != "ACTIVE":
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Uživatelský účet není aktivní.",
+                )
+
+            db_tv = int(getattr(db_user, "token_version", 1) or 1)
+            jwt_tv = jwt_payload.get("tv")
+            if jwt_tv is None:
+                if db_tv > 1:
+                    raise HTTPException(
+                        status_code=status.HTTP_401_UNAUTHORIZED,
+                        detail="JWT token byl zneplatněn (chybí token_version).",
+                    )
+            else:
+                try:
+                    parsed_tv = int(jwt_tv)
+                except (TypeError, ValueError) as exc:
+                    raise HTTPException(
+                        status_code=status.HTTP_401_UNAUTHORIZED,
+                        detail="Neplatný claim token_version.",
+                    ) from exc
+                if parsed_tv != db_tv:
+                    raise HTTPException(
+                        status_code=status.HTTP_401_UNAUTHORIZED,
+                        detail="JWT token byl zneplatněn (token_version mismatch).",
+                    )
+
+            sid = jwt_payload.get("sid")
+            if sid and db is not None:
+                from backend.database import is_mock_session
+                from backend.models_iam import UserSession
+
+                if not is_mock_session(db):
+                    sess_res = await db.execute(
+                        select(UserSession).where(
+                            UserSession.id == str(sid),
+                            UserSession.user_id == str(db_user.id),
+                        )
+                    )
+                    sess = sess_res.scalar_one_or_none()
+                    now_utc = datetime.now(timezone.utc)
+                    sess_exp = None
+                    if sess is not None and sess.expires_at is not None:
+                        sess_exp = sess.expires_at if sess.expires_at.tzinfo else sess.expires_at.replace(tzinfo=timezone.utc)
+                    if sess is None or sess.revoked_at is not None or (sess_exp is not None and sess_exp <= now_utc):
+                        raise HTTPException(
+                            status_code=status.HTTP_401_UNAUTHORIZED,
+                            detail="Relace byla ukončena nebo expirovala.",
+                        )
+                    raw_jti = jwt_payload.get("jti")
+                    if raw_jti:
+                        jti_hash = hashlib.sha256(str(raw_jti).encode("utf-8")).hexdigest()
+                        if not hmac.compare_digest(jti_hash, str(sess.jti_hash)):
+                            raise HTTPException(
+                                status_code=status.HTTP_401_UNAUTHORIZED,
+                                detail="Token jti neodpovídá aktivní relaci.",
+                            )
 
             raw_role = str(db_user.role or "STANDARD_USER").strip().upper()
             resolved_role = raw_role if raw_role in ("ADMIN_OPERATOR", "AUDITOR") else "STANDARD_USER"

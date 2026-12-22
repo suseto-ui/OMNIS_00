@@ -90,6 +90,16 @@ class CommunicationResilienceTest {
         assertFalse(OmnisSemanticCache.isCacheableResponse(standbyPoison.answer, standbyPoison.defenseTier))
         assertFalse(OmnisSemanticCache.isCacheableResponse("Chyba HTTP 429 rate limit", "APPROVED"))
         assertFalse(OmnisSemanticCache.isCacheableResponse("EXPLICIT GROUNDED REFUSAL: G3", "APPROVED"))
+        assertFalse(OmnisSemanticCache.isCacheableResponse("Poskytovatelé AI jsou dočasně přetíženi. Zkuste to prosím znovu.", "APPROVED"))
+        assertFalse(OmnisSemanticCache.isCacheableResponse("Platnost vašeho přihlášení vypršela. Přihlaste se prosím znovu.", "APPROVED"))
+
+        // Reset jističe (stejně jako v ChatStatusBanner) musí odblokovat gateway i lokální defense circuitBreaker
+        OmnisGeminiClient.circuitBreaker.recordFailure()
+        OmnisGeminiClient.circuitBreaker.recordFailure()
+        assertFalse(OmnisGeminiClient.circuitBreaker.canExecute())
+        OmnisCircuitBreaker.reset()
+        OmnisGeminiClient.clearLastOnlineError()
+        assertTrue(OmnisGeminiClient.circuitBreaker.canExecute())
 
         val testQuery = "Ahoj, jak se dnes máš?"
         OmnisSemanticCache.put(testQuery, "SYS", UserExperienceMode.STANDARD, standbyPoison)

@@ -56,11 +56,11 @@ Z repozitáře byly odstraněny cizorodé a nekompatibilní soubory pocházejíc
 ## 4. Matematické, algoritmické a stavové opravy
 
 - **AKGE-8D harmonický průměr (`backend/omnis_pipeline.py`, `AkgeTensorKernel.kt`):**
-  - Sjednocen clamped vážený harmonický průměr $H_w = 8 / \sum(1 / \max(s_d, 0.01)) - p_\sigma$ nad pevným pořadím 8 dimenzí `[SYS, ECON, PSYCH, ECO, LAW, SEC, PHYS, SOC]` včetně výpočtu 28 párových interakcí a ořezu výsledku do `[0.0, 1.0]`.
+  - Sjednocen clamped rovnoměrný harmonický průměr $H_w = 8 / \sum(1 / \max(s_d, 0.01)) - p_\sigma$ nad pevným pořadím 8 dimenzí `[SYS, ECON, PSYCH, ECO, LAW, SEC, PHYS, SOC]` (bez váhového zkreslení čitatele, s ořezem do `[0.0, 1.0]` až po odečtení `p_sigma`) včetně výpočtu všech 28 párových interakcí.
 - **Brána Gatekeeper G1–G6 a Shannonova entropie (`backend/gateway/gatekeeper.py`, `GatekeeperG1G6.kt`, `backend/csr_graph.py`):**
   - Paritní implementace bran G1–G6 (ISO/IEC 42001, EU AI Act čl. 5, NIS2 čl. 21 + `SYS -> LAW`, NIST SP 800-207 s PII/KEY redakcí).
   - Brána G5 odmítá `NaN`, `+Inf`, `-Inf` a neplatné váhy před jakýmkoli clampováním.
-  - Brána G6 ověřuje L2 normu (s odmítnutím nulového/nekonečného vektoru) a Shannonovu entropii konzistentně v přirozených logaritmech (`math.log` / `ln`, tj. v natech) vůči prahu `S >= 2.08` (kde `ln(8) ≈ 2.07944`).
+  - Brána G6 ověřuje L2 normu (s odmítnutím nulového/nekonečného vektoru) a Shannonovu entropii konzistentně v přirozených logaritmech (`math.log` / `ln`, ošetření `0 * ln(0) = 0`) vůči explicitnímu hornímu sanity capu `SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS = 2.08` natů (nad $\ln(8) \approx 2.07944$, proti numerické divergenci/`NaN`/`Inf`).
 - **Kryptografické ZK řetězení (`OmnisConfidenceGate`, `AkgeTensorKernel.kt`, `backend/security/zk_ledger_service.py`):**
   - Sjednocena deterministická UTF-8 serializace řetězce `OMNIS-ZK-PROOF||...` a SHA-256 hashování.
 - **Kvóty, jistič a vláknová bezpečnost (`backend/security/rate_limit_guard.py`, `OmnisCircuitBreaker.kt`, `HttpResponseTelemetry.kt`):**
@@ -76,7 +76,7 @@ Z repozitáře byly odstraněny cizorodé a nekompatibilní soubory pocházejíc
 ## 5. Úpravy `_OMNIS_VAULT/`, CI/CD, dokumentace a testů
 
 - **`_OMNIS_VAULT/` a integritní indexy:**
-  - Obnoveny a synchronizovány všechny uzly (`01_*` až `04_*`), odstraněn odkaz na `Gemma 4 + ` z `_OMNIS_VAULT/04_AUDIT_AND_REMEDIATION/impact_verifications.md` a přepočteny skutečné SHA-256 otisky v `_OMNIS_VAULT/00_TOPOLOGY_GRAPH.json` a `_OMNIS_VAULT/00_OMNIS_MASTER_INDEX.md` (`IMP-001`: `21a68b0e734f52cdc712bc43a8f6754e3980f25a83b955ba6fa4933930df06ce`).
+  - Obnoveny a synchronizovány všechny uzly (`01_*` až `04_*`), odstraněn odkaz na `Gemma 4 + ` z `_OMNIS_VAULT/04_AUDIT_AND_REMEDIATION/impact_verifications.md` a přepočteny skutečné SHA-256 otisky v `_OMNIS_VAULT/00_TOPOLOGY_GRAPH.json` a `_OMNIS_VAULT/00_OMNIS_MASTER_INDEX.md` (`IMP-001`: `42ecc4e8d82989d78dc5ca0749f6a10b1705b5a10e6c39dcbc38450277af173f`).
 - **CI/CD (`.github/workflows/`):**
   - Workflow soubory konsolidovány na `.github/workflows/production-ci-cd.yml` a `.github/workflows/deploy.yml` s navázáním na `scripts/pre_deletion_gate.sh`.
 - **Dokumentace (`README.md`, `DOCUMENTATION.md`, `DEPLOYMENT_FREE_NON_GCP.md`, `TEST_OPERATION_PROTOCOL.md`):**
@@ -101,3 +101,30 @@ Z repozitáře byly odstraněny cizorodé a nekompatibilní soubory pocházejíc
   ```bash
   RUN_PG_INTEGRATION_TESTS=1 pytest backend/tests tests -v
   ```
+
+---
+
+## 7. Doplňková fáze ověření a náprav (`FIX-R1` až `FIX-R7`)
+
+1. **`FIX-R1` — Gatekeeper G6 (`SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS = 2.08`):**
+   - Přejmenována konstanta a sjednocena dokumentace i paritní testy (`backend/csr_graph.py`, `backend/graph/csr_engine.py`, `backend/gateway/gatekeeper.py`, `backend/schemas/akge.py`, `backend/routers/inference.py`, `backend/audit_router.py`, `AkgeTensorKernel.kt`, `GatekeeperG1G6.kt`, `RefusalLadderEngine.kt`, `TopologicalInferenceEngine.kt`, `GatekeeperG1G6Test.kt`, `RefusalLadderEngineTest.kt`, `backend/tests/test_phase3_4_hardening.py`).
+   - Doplněno 6 paritních vektorů v Pythonu i Kotlinu (rovnoměrný $\ln(8)$, téměř plochý, rozlišený, nulové složky $0 \cdot \ln(0) = 0$, `NaN` a `±Inf`).
+2. **`FIX-R2` — Sjednocení ASGI vstupního bodu (`backend.main:app`):**
+   - Potvrzen kanonický cíl `Dockerfile:59` (`backend.main:app`) s fail-closed lifespanem, `/livez`, `/readyz` a CORS (`allow_credentials=False`).
+   - Opraven `ImportError` v re-exportu `backend/app/main.py` (`healthz` importováno z `backend.system.health_check`) a doplněny testy vstupního cíle (`test_09_entrypoint_parity_and_reexport_hygiene`, `tests/test_prod_db_failfast.py`).
+3. **`FIX-R3` — PG17 replikace, `init-omnis-db.sql` a Alembic `0001` → `0002`:**
+   - V `backend/db/init-omnis-db.sql:278-298` odstraněno `FOR ALL TABLES` a nahrazeno explicitní 4tabulkovou publikací (`messages`, `goals`, `rag_fragments`, `tensor_states_8d`) bez `secret_vault` a `zk_audit_ledger`.
+   - V `alembic/versions/0002_schema_variable_parity.py:86-109` doplněn `DO $$` guard kontrolující `timestamp without time zone` před převodem `birth_date` na `TIMESTAMPTZ`.
+4. **`FIX-R4` — Rozsah `pg_advisory_xact_lock`, AKGE-8D parita a ZK commitment:**
+   - Potvrzeno, že `pg_advisory_xact_lock` leží výhradně uvnitř krátkého insert triggeru `zk_audit_ledger` (nikdy kolem HTTP/LLM volání), a doplněny `lock_timeout = '5s'` a `statement_timeout = '10s'` v `init.sql`, `init-omnis-db.sql` a `zk_ledger_service.py`.
+   - Srovnán výpočet `compute_akge8d_harmonic_composite` a `AkgeTensorKernel.computeWeightedHarmonicMean` + `computeLedgerChainCommitment` s křížovými vektory (`c61eec5a...`, `15548b9c...`) v Python i Kotlin testech.
+5. **`FIX-R5` — R8 shrinking, `OmnisBatchSyncWorker` outbox a OAuth SHA-1:**
+   - Do `app/proguard-rules.pro` doplněna keep pravidla pro `OmnisTask`, `OmnisTask$*` a `com.omnis.apex.**`.
+   - `OmnisBatchSyncWorker` a `OmnisRepository.flushOutboxNow` napojeny na `OmnisSyncRepository` s 50položkovým chunkováním, průběžným `markSynced` a zachováním fronty (`Result.retry()`, bez `markFailed` a bez otevření chatovacího `OmnisCircuitBreaker`) při HTTP `429 Retry-After`, `503` a `IOException`; ověřeno novými testy v `OmnisBatchSyncWorkerTest.kt`.
+   - V produkčním prostředí mimo tento shell je nutné ověřit SHA-1 release klíče (`keytool -list -v`) pro `com.aistudio.omnis.app.bnndfx` v Google Cloud OAuth 2.0 (debug SHA-1 v tomto prostředí: `5D:72:B4:AC:9D:69:94:01:F8:E9:34:6D:F1:1D:10:4F:33:26:C3:A7`) a dokončit `:app:assembleRelease` (`:app:minifyReleaseWithR8` v tomto kontejneru vypršel na RPC/504 limitu).
+6. **`FIX-R6` & `FIX-R7` — Smoke skript modelů, Vault synchronizace a závora:**
+   - Přidán bezklíčový read-only skript `scripts/smoke_check_models.py` (kontroluje `/livez`, `/readyz`, `/api/v1/admin/config/models`, `/api/v1/inference/cascade/status` a kaskádu všech 6 kanonických modelů s rozlišením `200`, `404`, `429` a `503`).
+   - Synchronizován `IMP-001` SHA-256 v `_OMNIS_VAULT/00_TOPOLOGY_GRAPH.json` a `_OMNIS_VAULT/00_OMNIS_MASTER_INDEX.md`.
+   - Opakovaně potvrzeno: `./scripts/pre_deletion_gate.sh` (`PASS`, 0 chyb), `./scripts/verify_and_clean_legacy.sh --verify-only` (`PASS`), `python3 scripts/verify_quality_gate.py` (`PASSED` dry-run), `python3 -m py_compile` (`OK`), `40` backendových `unittest` testů (`26 PASS`, `14 skipped` pro chybějící `fastapi`/`sqlalchemy`/`pydantic`/`python-jose`/PG17), `./gradlew :app:testDebugUnitTest --no-daemon` (`BUILD SUCCESSFUL`) a `compile_applet` (`Build succeeded`).
+   - **`UNVERIFIED_ENV` pro CI / produkční hostitel:** `.git/` není součástí kontejneru (nelze spustit `git status`/`git diff --check` ani vyčíst CI log commitu `80ac78d`), v kontejneru dále chybí `ruff`, `bandit`, `radon`, `docker`, `alembic`, `pytest`, `detekt`, živá PostgreSQL 17 a release podpisový keystore.
+

@@ -90,6 +90,7 @@ _CARD_RE = re.compile(r"\b(?:4\d{12}(?:\d{3})?|5[1-5]\d{14}|6(?:011|5\d{2})\d{12
 _API_KEY_RE = re.compile(
     r"(?:AIza[0-9A-Za-z\-_]{20,}|AQ\.[0-9A-Za-z\-_.]{12,}|sk-(?:proj-|live-|or-v1-|test-)?[0-9A-Za-z\-_]{16,}|"
     r"gsk_[0-9A-Za-z\-_]{16,}|xai-[0-9A-Za-z\-_]{16,}|ghp_[0-9A-Za-z]{20,}|"
+    r"\b(?:DUMMY|TEST|FAKE|MOCK|SAMPLE)_KEY_[0-9A-Za-z\-_]{4,}\b|"
     r"Bearer\s+[A-Za-z0-9\-._~+/]+=*|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})"
 )
 _CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")

@@ -311,6 +311,7 @@ class TestUnifiedDatabaseIntegrity(unittest.TestCase):
                 "0001_initial_schema.py",
                 "0002_schema_variable_parity.py",
                 "0003_vault_telemetry_and_slot_aliases.py",
+                "0004_iam_users_sessions_quotas.py",
             ],
         )
 

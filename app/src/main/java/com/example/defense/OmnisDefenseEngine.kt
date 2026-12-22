@@ -97,7 +97,7 @@ object OmnisPromptSanitizer {
                 pii = true
                 clean = cardRegex.replace(clean, "[PRIVACY_SHIELD:CARD_REDACTED]")
             }
-            val secretRegex = Regex("(?:AIza[0-9A-Za-z\\-_]{20,}|sk-(?:proj-|live-|test-)?[0-9A-Za-z\\-_]{16,}|gsk_[0-9A-Za-z\\-_]{16,}|xai-[0-9A-Za-z\\-_]{16,})")
+            val secretRegex = Regex("(?:AIza[0-9A-Za-z\\-_]{20,}|sk-(?:proj-|live-|test-)?[0-9A-Za-z\\-_]{16,}|gsk_[0-9A-Za-z\\-_]{16,}|xai-[0-9A-Za-z\\-_]{16,}|\\b(?:DUMMY|TEST|FAKE|MOCK|SAMPLE)_KEY_[0-9A-Za-z\\-_]{4,}\\b)")
             if (secretRegex.containsMatchIn(clean)) {
                 pii = true
                 clean = secretRegex.replace(clean, "[PRIVACY_SHIELD:KEY_REDACTED]")

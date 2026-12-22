@@ -658,3 +658,207 @@ rate_limiter = InferenceRateLimiter()
 
 def reset_rate_limiter_for_tests() -> None:
     rate_limiter.reset()
+
+
+async def check_and_consume_persistent_quota(
+    db: AsyncSession,
+    *,
+    user_id: str,
+    role: str,
+    estimated_tokens: int,
+    completion_tokens: int = 0,
+) -> Dict[str, Any]:
+    """
+    Perzistentní denní kvóta nad tabulkami `user_quota_policies` a `user_quota_usage_daily`.
+    Používá atomický `INSERT ... ON CONFLICT (user_id, usage_date_utc) DO UPDATE` a vrací
+    hlavičky `X-RateLimit-Limit`, `X-RateLimit-Remaining` a dynamický UTC půlnoční `Retry-After` (1..86400 s).
+    V ENV=production nikdy tiše nespadne do in-memory mocku.
+    """
+    from sqlalchemy import text as _sa_text
+    from backend.config import is_production_env
+    from backend.database import DatabaseUnavailableError
+    from backend.models_iam import UserQuotaPolicy, UserQuotaUsageDaily
+    from backend.schemas.iam import DEFAULT_ROLE_DAILY_TOKEN_BUDGETS, DEFAULT_ROLE_RPM_LIMITS
+
+    if is_mock_session(db):
+        if is_production_env():
+            raise DatabaseUnavailableError(
+                "Perzistentní kvóta vyžaduje aktivní SQL databázi v ENV=production."
+            )
+        raise DatabaseUnavailableError("Mock session nepodporuje perzistentní denní kvótu.")
+
+    now_utc = datetime.now(timezone.utc)
+    today_utc = now_utc.date()
+    retry_after = rate_limiter._seconds_until_utc_midnight(now_utc)
+    role_key = str(role or "STANDARD_USER").strip().upper()
+    default_rpm = DEFAULT_ROLE_RPM_LIMITS.get(role_key, 20)
+    default_budget = DEFAULT_ROLE_DAILY_TOKEN_BUDGETS.get(role_key, 200_000)
+
+    policy = (
+        await db.execute(select(UserQuotaPolicy).where(UserQuotaPolicy.user_id == str(user_id)))
+    ).scalar_one_or_none()
+    policy_exp = None
+    if policy is not None and policy.boost_expires_at is not None:
+        policy_exp = (
+            policy.boost_expires_at
+            if policy.boost_expires_at.tzinfo
+            else policy.boost_expires_at.replace(tzinfo=timezone.utc)
+        )
+    policy_active = policy is not None and (policy_exp is None or policy_exp > now_utc)
+    daily_budget = (
+        int(policy.daily_token_budget)
+        if (policy_active and policy is not None and policy.daily_token_budget is not None)
+        else default_budget
+    )
+    rpm_limit = (
+        int(policy.rpm_limit)
+        if (policy_active and policy is not None and policy.rpm_limit is not None)
+        else default_rpm
+    )
+
+    prompt_add = max(0, int(estimated_tokens))
+    completion_add = max(0, int(completion_tokens))
+    total_add = prompt_add + completion_add
+
+    bind = getattr(db, "bind", None)
+    if bind is None and hasattr(db, "get_bind"):
+        try:
+            bind = db.get_bind()
+        except Exception:
+            bind = None
+    dialect_name = getattr(getattr(bind, "dialect", None), "name", "")
+
+    # Zajistíme existenci denního řádku bez race condition
+    if dialect_name == "postgresql":
+        await db.execute(
+            _sa_text(
+                """
+                INSERT INTO public.user_quota_usage_daily
+                    (user_id, usage_date_utc, requests_count, prompt_tokens_used, completion_tokens_used, total_tokens_used, blocked_429_count, updated_at)
+                VALUES
+                    (:user_id, :usage_date, 0, 0, 0, 0, 0, now())
+                ON CONFLICT (user_id, usage_date_utc) DO NOTHING
+                """
+            ),
+            {"user_id": str(user_id), "usage_date": today_utc},
+        )
+        cur_row = (
+            await db.execute(
+                _sa_text(
+                    """
+                    SELECT requests_count, total_tokens_used
+                    FROM public.user_quota_usage_daily
+                    WHERE user_id = :user_id AND usage_date_utc = :usage_date
+                    FOR UPDATE
+                    """
+                ),
+                {"user_id": str(user_id), "usage_date": today_utc},
+            )
+        ).fetchone()
+        current_total = int(cur_row[1] or 0) if cur_row else 0
+    else:
+        usage = (
+            await db.execute(
+                select(UserQuotaUsageDaily).where(
+                    UserQuotaUsageDaily.user_id == str(user_id),
+                    UserQuotaUsageDaily.usage_date_utc == today_utc,
+                )
+            )
+        ).scalar_one_or_none()
+        if usage is None:
+            usage = UserQuotaUsageDaily(
+                user_id=str(user_id),
+                usage_date_utc=today_utc,
+                requests_count=0,
+                prompt_tokens_used=0,
+                completion_tokens_used=0,
+                total_tokens_used=0,
+                blocked_429_count=0,
+                updated_at=now_utc,
+            )
+            db.add(usage)
+            await db.flush()
+        current_total = int(usage.total_tokens_used or 0)
+
+    if rpm_limit <= 0 or daily_budget <= 0 or (current_total + total_add) > daily_budget:
+        if dialect_name == "postgresql":
+            await db.execute(
+                _sa_text(
+                    """
+                    UPDATE public.user_quota_usage_daily
+                    SET blocked_429_count = blocked_429_count + 1, updated_at = now()
+                    WHERE user_id = :user_id AND usage_date_utc = :usage_date
+                    """
+                ),
+                {"user_id": str(user_id), "usage_date": today_utc},
+            )
+        else:
+            usage.blocked_429_count = int(usage.blocked_429_count or 0) + 1
+            usage.updated_at = now_utc
+        await db.commit()
+        effective_limit_hdr = 0 if rpm_limit <= 0 else daily_budget
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Denní perzistentní tokenová nebo RPM kvóta uživatele byla vyčerpána.",
+            headers={
+                "X-RateLimit-Limit": str(effective_limit_hdr),
+                "X-RateLimit-Remaining": "0",
+                "Retry-After": str(retry_after),
+            },
+        )
+
+    if dialect_name == "postgresql":
+        upd_row = (
+            await db.execute(
+                _sa_text(
+                    """
+                    INSERT INTO public.user_quota_usage_daily
+                        (user_id, usage_date_utc, requests_count, prompt_tokens_used, completion_tokens_used, total_tokens_used, blocked_429_count, updated_at)
+                    VALUES
+                        (:user_id, :usage_date, 1, :p_tok, :c_tok, :t_tok, 0, now())
+                    ON CONFLICT (user_id, usage_date_utc) DO UPDATE SET
+                        requests_count = user_quota_usage_daily.requests_count + 1,
+                        prompt_tokens_used = user_quota_usage_daily.prompt_tokens_used + EXCLUDED.prompt_tokens_used,
+                        completion_tokens_used = user_quota_usage_daily.completion_tokens_used + EXCLUDED.completion_tokens_used,
+                        total_tokens_used = user_quota_usage_daily.total_tokens_used + EXCLUDED.total_tokens_used,
+                        updated_at = now()
+                    RETURNING requests_count, total_tokens_used
+                    """
+                ),
+                {
+                    "user_id": str(user_id),
+                    "usage_date": today_utc,
+                    "p_tok": prompt_add,
+                    "c_tok": completion_add,
+                    "t_tok": total_add,
+                },
+            )
+        ).fetchone()
+        new_requests = int(upd_row[0]) if upd_row else 1
+        new_total = int(upd_row[1]) if upd_row else total_add
+    else:
+        usage.requests_count = int(usage.requests_count or 0) + 1
+        usage.prompt_tokens_used = int(usage.prompt_tokens_used or 0) + prompt_add
+        usage.completion_tokens_used = int(usage.completion_tokens_used or 0) + completion_add
+        usage.total_tokens_used = int(usage.total_tokens_used or 0) + total_add
+        usage.updated_at = now_utc
+        new_requests = usage.requests_count
+        new_total = usage.total_tokens_used
+
+    await db.commit()
+    remaining = max(0, daily_budget - new_total)
+    return {
+        "user_id": str(user_id),
+        "usage_date_utc": today_utc.isoformat(),
+        "requests_count": new_requests,
+        "total_tokens_used": new_total,
+        "rpm_limit": rpm_limit,
+        "daily_token_budget": daily_budget,
+        "remaining_tokens": remaining,
+        "headers": {
+            "X-RateLimit-Limit": str(daily_budget),
+            "X-RateLimit-Remaining": str(remaining),
+            "Retry-After": str(retry_after),
+        },
+    }
+

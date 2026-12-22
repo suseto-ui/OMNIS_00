@@ -155,6 +155,7 @@ object GatekeeperG1G6 {
     private val API_KEY_REGEX = Regex(
         "(?:AIza[0-9A-Za-z\\-_]{20,}|AQ\\.[0-9A-Za-z\\-_.]{12,}|sk-(?:proj-|live-|test-)?[0-9A-Za-z\\-_]{16,}|" +
             "gsk_[0-9A-Za-z\\-_]{16,}|xai-[0-9A-Za-z\\-_]{16,}|ghp_[0-9A-Za-z]{20,}|" +
+            "\\b(?:DUMMY|TEST|FAKE|MOCK|SAMPLE)_KEY_[0-9A-Za-z\\-_]{4,}\\b|" +
             "Bearer\\s+[A-Za-z0-9\\-._~+/]+=*|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})"
     )
     private val CONTROL_CHARS_REGEX = Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]")

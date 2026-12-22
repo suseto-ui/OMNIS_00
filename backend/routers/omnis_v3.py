@@ -219,6 +219,29 @@ async def process_hybrid_omnis_intent(
 
     if cascade_result.get("status") == "success" and str(cascade_result.get("content") or "").strip():
         content_text = str(cascade_result["content"]).strip()
+        try:
+            gk_out = GatekeeperG1G6.validate_and_sanitize(
+                query=content_text,
+                strict_tensor_gates=False,
+            )
+            content_text = gk_out.sanitized_query or content_text
+            out_redacted = bool(getattr(gk_out, "redacted", False))
+        except GatekeeperChainException as exc:
+            return HybridOmnisResponse(
+                intent=f"REFUSED_OUTPUT_{exc.gate_id}",
+                confidence_score=0.25,
+                execution_plan=[
+                    HybridExecutionPlanStep(
+                        step_number=1,
+                        action_description=f"Výstupní brána {exc.gate_id}: {exc.reason}",
+                    )
+                ],
+                immediate_response="Vygenerovanou odpověď nebylo možné zobrazit z bezpečnostních důvodů.",
+                required_output_format="PLAIN_TEXT",
+                active_persona=persona_name,
+                system_entropy=0.22,
+                meta={"blocked": True, "gate_id": exc.gate_id, "gate_stage": "OUTPUT", "gate_reason": exc.reason},
+            )
         provider_label = str(cascade_result.get("model_used") or cascade_result.get("provider") or "Sovereign Cascade")
         await rate_limiter.record_usage_and_audit(
             user=_current_user,
@@ -245,7 +268,7 @@ async def process_hybrid_omnis_intent(
                 "model_used": provider_label,
                 "provider": cascade_result.get("provider"),
                 "experience_mode": exp_mode,
-                "redacted": gk_redacted,
+                "redacted": gk_redacted or out_redacted,
             },
         )
 
@@ -267,6 +290,29 @@ async def process_hybrid_omnis_intent(
             )
             if matrix.composite_score > 0.0 and answer.strip():
                 clean_answer = answer.strip()
+                try:
+                    gk_fb_out = GatekeeperG1G6.validate_and_sanitize(
+                        query=clean_answer,
+                        strict_tensor_gates=False,
+                    )
+                    clean_answer = gk_fb_out.sanitized_query or clean_answer
+                    fb_out_redacted = bool(getattr(gk_fb_out, "redacted", False))
+                except GatekeeperChainException as exc:
+                    return HybridOmnisResponse(
+                        intent=f"REFUSED_OUTPUT_{exc.gate_id}",
+                        confidence_score=0.25,
+                        execution_plan=[
+                            HybridExecutionPlanStep(
+                                step_number=1,
+                                action_description=f"Výstupní brána {exc.gate_id}: {exc.reason}",
+                            )
+                        ],
+                        immediate_response="Vygenerovanou odpověď nebylo možné zobrazit z bezpečnostních důvodů.",
+                        required_output_format="PLAIN_TEXT",
+                        active_persona=persona_name,
+                        system_entropy=0.22,
+                        meta={"blocked": True, "gate_id": exc.gate_id, "gate_stage": "OUTPUT", "gate_reason": exc.reason},
+                    )
                 await rate_limiter.record_usage_and_audit(
                     user=_current_user,
                     db=db,
@@ -291,7 +337,7 @@ async def process_hybrid_omnis_intent(
                     meta={
                         "model_used": effective_model or "gemini_keypool",
                         "experience_mode": exp_mode,
-                        "redacted": gk_redacted,
+                        "redacted": gk_redacted or fb_out_redacted,
                     },
                 )
         except HTTPException:

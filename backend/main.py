@@ -50,6 +50,7 @@ from backend import (
     sync_router,
     system_router,
 )
+from backend.admin_users_router import router as admin_users_router
 from backend.audit_router import akge_router
 from backend.auth_router import get_current_user, router as auth_router, user_router
 from backend.remote_config_router import remote_config_router
@@ -663,6 +664,7 @@ app.include_router(auth_router)
 app.include_router(user_router)
 app.include_router(thread_router)
 app.include_router(admin_router)
+app.include_router(admin_users_router)
 app.include_router(sync_router)
 app.include_router(audit_router)
 app.include_router(akge_router)
@@ -772,6 +774,7 @@ async def run_unified_llm_cascade(
     """[FIX-04] Jednotná LLM brána se striktní Pydantic v2 validací, whitelistováním modelů, rate limitem, kvótou a timeoutem."""
     import inspect
     from backend.app.llm_cascade import get_llm_cascade
+    from backend.gateway import GatekeeperChainException, GatekeeperG1G6
     from backend.vault_config_service import resolve_execution_preferences
 
     effective_model, effective_slot = await resolve_execution_preferences(
@@ -780,7 +783,31 @@ async def run_unified_llm_cascade(
         requested_key_slot=req.key_slot,
         db=db,
     )
-    messages = list(req.to_messages())
+    raw_messages = list(req.to_messages())
+    messages: List[Dict[str, str]] = []
+    input_redacted = False
+    for msg in raw_messages:
+        if msg.get("role") == "system":
+            messages.append(msg)
+            continue
+        try:
+            gk_in = GatekeeperG1G6.validate_and_sanitize(
+                query=str(msg.get("content") or ""),
+                strict_tensor_gates=False,
+            )
+            input_redacted = input_redacted or bool(getattr(gk_in, "redacted", False))
+            messages.append({"role": msg["role"], "content": gk_in.sanitized_query})
+        except GatekeeperChainException as exc:
+            return JSONResponse(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                content={
+                    "error_code": f"GATEKEEPER_{exc.gate_id}_BLOCKED",
+                    "gate_id": exc.gate_id,
+                    "gate_stage": "INPUT",
+                    "message": exc.reason,
+                    "user_message": "Požadavek nebylo možné z bezpečnostních důvodů zpracovat.",
+                },
+            )
     if not any(m.get("role") == "system" for m in messages):
         try:
             from backend.vault_config_service import get_active_prompt_policy
@@ -794,14 +821,56 @@ async def run_unified_llm_cascade(
         except Exception as exc:
             logger.warning("Prompt policy lookup degraded cleanly on /inference/cascade: %s", exc)
     est_in = estimate_messages_tokens(messages)
+    persistent_headers: Dict[str, str] = {}
+    if not is_mock_session(db):
+        from backend.models_iam import UserQuotaPolicy
+        from backend.security.rate_limit_guard import check_and_consume_persistent_quota
+
+        policy = (
+            await db.execute(select(UserQuotaPolicy).where(UserQuotaPolicy.user_id == str(current_user.id)))
+        ).scalar_one_or_none()
+        if policy is not None:
+            now_utc = datetime.now(timezone.utc)
+            p_exp = policy.boost_expires_at
+            if p_exp is not None and p_exp.tzinfo is None:
+                p_exp = p_exp.replace(tzinfo=timezone.utc)
+            if p_exp is None or p_exp > now_utc:
+                if policy.max_payload_bytes is not None:
+                    payload_bytes = len(json.dumps(raw_messages, ensure_ascii=False).encode("utf-8"))
+                    if payload_bytes > int(policy.max_payload_bytes):
+                        raise HTTPException(
+                            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                            detail=f"Velikost payloadu ({payload_bytes} B) překračuje per-user limit {policy.max_payload_bytes} B.",
+                        )
+                if policy.allowed_models_json and effective_model:
+                    allowed_lower = {str(m).strip().lower() for m in policy.allowed_models_json if str(m).strip()}
+                    if effective_model.strip().lower() not in allowed_lower:
+                        raise HTTPException(
+                            status_code=status.HTTP_403_FORBIDDEN,
+                            detail=f"Model '{effective_model}' není v per-user povoleném seznamu modelů.",
+                        )
+
     ticket = await rate_limiter.check_and_reserve(
         request=request,
         user=current_user,
         estimated_input_tokens=est_in,
         scope="inference",
     )
-    response.headers["X-RateLimit-Limit"] = str(ticket.limit)
-    response.headers["X-RateLimit-Remaining"] = str(ticket.remaining)
+    if not is_mock_session(db):
+        from backend.security.rate_limit_guard import check_and_consume_persistent_quota
+
+        persistent_res = await check_and_consume_persistent_quota(
+            db,
+            user_id=str(current_user.id),
+            role=current_user.role,
+            estimated_tokens=est_in,
+        )
+        persistent_headers = dict(persistent_res.get("headers") or {})
+
+    response.headers["X-RateLimit-Limit"] = persistent_headers.get("X-RateLimit-Limit", str(ticket.limit))
+    response.headers["X-RateLimit-Remaining"] = persistent_headers.get("X-RateLimit-Remaining", str(ticket.remaining))
+    if "Retry-After" in persistent_headers:
+        response.headers["Retry-After"] = persistent_headers["Retry-After"]
 
     import time as _time
     timeout_s = min(45.0, float(get_inference_timeout_seconds()))
@@ -826,6 +895,32 @@ async def run_unified_llm_cascade(
     is_dict = isinstance(result, dict)
     is_fallback = is_dict and result.get("status") == "fallback"
     completion_text = str(result.get("content") or "") if is_dict else ""
+    output_redacted = False
+    if is_dict and not is_fallback and completion_text.strip():
+        try:
+            gk_out = GatekeeperG1G6.validate_and_sanitize(
+                query=completion_text,
+                strict_tensor_gates=False,
+            )
+            completion_text = gk_out.sanitized_query or completion_text
+            output_redacted = bool(getattr(gk_out, "redacted", False))
+            result["content"] = completion_text
+            result["gatekeeper_redacted"] = input_redacted or output_redacted
+        except GatekeeperChainException as exc:
+            return JSONResponse(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                content={
+                    "error_code": f"GATEKEEPER_OUTPUT_{exc.gate_id}_BLOCKED",
+                    "gate_id": exc.gate_id,
+                    "gate_stage": "OUTPUT",
+                    "message": exc.reason,
+                    "user_message": "Vygenerovanou odpověď nebylo možné zobrazit z bezpečnostních důvodů.",
+                },
+                headers={
+                    "X-RateLimit-Limit": str(ticket.limit),
+                    "X-RateLimit-Remaining": str(ticket.remaining),
+                },
+            )
     attempts = result.get("attempts") if is_dict else None
     request.state.omnis_obs = {
         "provider": result.get("provider") if is_dict else None,

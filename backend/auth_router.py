@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import hmac
 import ipaddress
 import logging
@@ -9,7 +10,7 @@ import threading
 import time
 import uuid
 from collections import defaultdict, deque
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Deque, Dict, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -49,8 +50,10 @@ from backend.security import (
     get_password_hash,
     verify_password,
 )
+from backend.security.auth_utils import ACCESS_TOKEN_EXPIRE_MINUTES
 from backend.security.env_secrets import get_secret
 from backend.security.in_memory_store import fs_delete_doc, fs_find_one, fs_get_doc, fs_list_collection, fs_set_doc
+from backend.schemas.iam import mask_ip
 
 logger = logging.getLogger("omnis.auth")
 
@@ -191,6 +194,11 @@ def _fs_dict_to_user(data: dict) -> User:
         if isinstance(created_raw, str)
         else (created_raw if isinstance(created_raw, datetime) else datetime.now(timezone.utc))
     )
+    is_act = bool(data.get("is_active", True))
+    is_app = bool(data.get("is_approved", False))
+    raw_status = str(data.get("account_status") or "").strip().upper()
+    if not raw_status:
+        raw_status = "ACTIVE" if (is_act and is_app) else ("SUSPENDED" if not is_act else "PENDING_VERIFICATION")
     return User(
         id=str(data.get("id") or data.get("username") or uuid.uuid4()),
         username=str(data.get("username") or ""),
@@ -198,13 +206,20 @@ def _fs_dict_to_user(data: dict) -> User:
         google_id=data.get("google_id"),
         hashed_password=data.get("hashed_password"),
         role=str(data.get("role") or "STANDARD_USER"),
-        is_active=bool(data.get("is_active", True)),
-        is_approved=bool(data.get("is_approved", False)),
+        is_active=is_act,
+        is_approved=is_app,
+        account_status=raw_status,
+        token_version=int(data.get("token_version", 1) or 1),
         created_at=created_dt,
     )
 
 
 def _fs_save_user(user: User) -> None:
+    is_act = bool(user.is_active)
+    is_app = bool(user.is_approved)
+    raw_status = str(getattr(user, "account_status", None) or "").strip().upper()
+    if not raw_status:
+        raw_status = "ACTIVE" if (is_act and is_app) else ("SUSPENDED" if not is_act else "PENDING_VERIFICATION")
     fs_set_doc(
         "users",
         str(user.id),
@@ -215,8 +230,10 @@ def _fs_save_user(user: User) -> None:
             "google_id": user.google_id,
             "hashed_password": user.hashed_password,
             "role": user.role,
-            "is_active": bool(user.is_active),
-            "is_approved": bool(user.is_approved),
+            "is_active": is_act,
+            "is_approved": is_app,
+            "account_status": raw_status,
+            "token_version": int(getattr(user, "token_version", 1) or 1),
             "created_at": (user.created_at or datetime.now(timezone.utc)).isoformat(),
         },
         merge=True,
@@ -229,6 +246,70 @@ def _verify_google_oauth_token(raw_token: str) -> dict:
     if GOOGLE_CLIENT_ID:
         return id_token.verify_oauth2_token(raw_token, transport_req, GOOGLE_CLIENT_ID)
     raise ValueError("GOOGLE_CLIENT_ID není nakonfigurováno.")
+
+
+def _parse_client_version_code(request: Optional[Request]) -> Optional[int]:
+    if request is None:
+        return None
+    raw = (request.headers.get("X-Omnis-Client-Version") or "").strip()
+    if raw.isdigit():
+        return int(raw)
+    return None
+
+
+async def _create_user_session_and_token(
+    db: AsyncSession,
+    user: User,
+    request: Optional[Request] = None,
+    *,
+    include_email: bool = False,
+) -> str:
+    """
+    Vytvoří řádek `user_sessions` (ukládá pouze SHA-256 hash `jti`), aktualizuje `last_login_at`,
+    resetuje `failed_login_count` / `locked_until` a vrátí JWT obsahující `sid`, `tv` a `jti`.
+    """
+    now_utc = datetime.now(timezone.utc)
+    expires_at = now_utc + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    raw_jti = uuid.uuid4().hex
+    jti_hash = hashlib.sha256(raw_jti.encode("utf-8")).hexdigest()
+    session_id = str(uuid.uuid4())
+    token_ver = int(getattr(user, "token_version", 1) or 1)
+
+    claims: Dict[str, object] = {
+        "sub": user.username,
+        "role": user.role,
+        "jti": raw_jti,
+        "sid": session_id,
+        "tv": token_ver,
+    }
+    if include_email and user.email:
+        claims["email"] = user.email
+
+    if not is_mock_session(db):
+        from backend.models_iam import UserSession
+
+        ua_raw = (request.headers.get("User-Agent") if request else "") or ""
+        client_ip = _resolve_client_ip(request)
+        db.add(
+            UserSession(
+                id=session_id,
+                user_id=str(user.id),
+                jti_hash=jti_hash,
+                platform="android" if "okhttp" in ua_raw.lower() or "android" in ua_raw.lower() else "web",
+                app_version_code=_parse_client_version_code(request),
+                ip_masked=mask_ip(client_ip),
+                user_agent_short=ua_raw[:160] or None,
+                created_at=now_utc,
+                last_seen_at=now_utc,
+                expires_at=expires_at,
+            )
+        )
+        user.last_login_at = now_utc
+        user.failed_login_count = 0
+        user.locked_until = None
+        await db.commit()
+
+    return create_access_token(data=claims)
 
 
 async def get_current_user(token: str = Depends(oauth2_scheme), db: AsyncSession = Depends(get_db)):
@@ -254,6 +335,45 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db: AsyncSession
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Uživatelský účet byl deaktivován.")
     if not user.is_approved:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Váš účet čeká na schválení administrátorem.")
+
+    raw_status = str(getattr(user, "account_status", None) or "").strip().upper()
+    if not raw_status:
+        raw_status = "ACTIVE" if (user.is_active and user.is_approved) else ("SUSPENDED" if not user.is_active else "PENDING_VERIFICATION")
+    if raw_status != "ACTIVE":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Uživatelský účet není aktivní.")
+
+    db_tv = int(getattr(user, "token_version", 1) or 1)
+    jwt_tv = payload.get("tv")
+    if jwt_tv is None:
+        if db_tv > 1:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token byl zneplatněn (chybí token_version).")
+    else:
+        try:
+            parsed_tv = int(jwt_tv)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Neplatný claim token_version.") from exc
+        if parsed_tv != db_tv:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token byl zneplatněn (token_version mismatch).")
+
+    sid = payload.get("sid")
+    if sid and not is_mock_session(db):
+        from backend.models_iam import UserSession
+
+        sess_res = await db.execute(
+            select(UserSession).where(UserSession.id == str(sid), UserSession.user_id == str(user.id))
+        )
+        sess = sess_res.scalar_one_or_none()
+        now_utc = datetime.now(timezone.utc)
+        sess_exp = None
+        if sess is not None and sess.expires_at is not None:
+            sess_exp = sess.expires_at if sess.expires_at.tzinfo else sess.expires_at.replace(tzinfo=timezone.utc)
+        if sess is None or sess.revoked_at is not None or (sess_exp is not None and sess_exp <= now_utc):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Relace byla ukončena nebo expirovala.")
+        raw_jti = payload.get("jti")
+        if raw_jti:
+            jti_hash = hashlib.sha256(str(raw_jti).encode("utf-8")).hexdigest()
+            if not hmac.compare_digest(jti_hash, str(sess.jti_hash)):
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token jti neodpovídá aktivní relaci.")
     return user
 
 
@@ -341,6 +461,8 @@ async def bootstrap_first_admin(
                 role="ADMIN_OPERATOR",
                 is_active=True,
                 is_approved=True,
+                account_status="ACTIVE",
+                token_version=1,
                 created_at=datetime.now(timezone.utc),
             )
             _fs_save_user(admin_user)
@@ -372,6 +494,8 @@ async def bootstrap_first_admin(
                 role="ADMIN_OPERATOR",
                 is_active=True,
                 is_approved=True,
+                account_status="ACTIVE",
+                token_version=1,
             )
             db.add(admin_user)
             await db.flush()
@@ -400,9 +524,7 @@ async def bootstrap_first_admin(
 
         _reset_auth_failure("bootstrap_admin", request, clean_email)
         logger.info("One-time ADMIN_OPERATOR bootstrap completed (user_id=%s); bootstrap permanently locked.", admin_user.id)
-        access_token = create_access_token(
-            data={"sub": admin_user.username, "role": admin_user.role, "email": admin_user.email}
-        )
+        access_token = await _create_user_session_and_token(db, admin_user, request, include_email=True)
         return {
             "access_token": access_token,
             "token_type": "bearer",
@@ -446,6 +568,8 @@ async def register(user_in: UserCreate, request: Request, db: AsyncSession = Dep
             role="STANDARD_USER",
             is_active=True,
             is_approved=False,
+            account_status="PENDING_VERIFICATION",
+            token_version=1,
             created_at=now_utc,
         )
         _fs_save_user(user)
@@ -466,6 +590,8 @@ async def register(user_in: UserCreate, request: Request, db: AsyncSession = Dep
             role="STANDARD_USER",
             is_active=True,
             is_approved=False,
+            account_status="PENDING_VERIFICATION",
+            token_version=1,
         )
         db.add(user)
         await db.flush()
@@ -521,8 +647,28 @@ async def login(user_in: UserLogin, request: Request, db: AsyncSession = Depends
         )
         user = result.scalar_one_or_none()
 
+    now_utc = datetime.now(timezone.utc)
+    if user is not None and not is_mock_session(db):
+        locked_until = getattr(user, "locked_until", None)
+        if locked_until is not None:
+            lu_utc = locked_until if locked_until.tzinfo else locked_until.replace(tzinfo=timezone.utc)
+            if lu_utc > now_utc:
+                retry_after = max(1, int((lu_utc - now_utc).total_seconds()) + 1)
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Účet je dočasně uzamčen kvůli opakovaným neúspěšným přihlášením.",
+                    headers={"Retry-After": str(retry_after)},
+                )
+
     if not user or not user.hashed_password or not verify_password(user_in.password, user.hashed_password):
         _record_auth_failure("login", request, identifier)
+        if user is not None and not is_mock_session(db):
+            fails = int(getattr(user, "failed_login_count", 0) or 0) + 1
+            user.failed_login_count = fails
+            if fails >= _AUTH_BACKOFF_THRESHOLD:
+                delay = min(_AUTH_BACKOFF_MAX_SECONDS, _AUTH_BACKOFF_BASE_SECONDS * (2 ** (fails - _AUTH_BACKOFF_THRESHOLD)))
+                user.locked_until = now_utc + timedelta(seconds=delay)
+            await db.commit()
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Nesprávné uživatelské jméno nebo heslo.")
 
     if not user.is_active:
@@ -531,8 +677,12 @@ async def login(user_in: UserLogin, request: Request, db: AsyncSession = Depends
     if not user.is_approved:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Váš účet čeká na schválení administrátorem.")
 
+    raw_status = str(getattr(user, "account_status", None) or "").strip().upper()
+    if raw_status and raw_status != "ACTIVE":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Uživatelský účet není aktivní.")
+
     _reset_auth_failure("login", request, identifier)
-    access_token = create_access_token(data={"sub": user.username, "role": user.role})
+    access_token = await _create_user_session_and_token(db, user, request, include_email=False)
     return {"access_token": access_token, "token_type": "bearer", "username": user.username, "role": user.role}
 
 
@@ -580,6 +730,8 @@ async def google_auth(req: GoogleAuthRequest, request: Request, db: AsyncSession
                     role="STANDARD_USER",
                     is_active=True,
                     is_approved=False,
+                    account_status="PENDING_VERIFICATION",
+                    token_version=1,
                     created_at=datetime.now(timezone.utc),
                 )
                 fs_set_doc(
@@ -619,6 +771,8 @@ async def google_auth(req: GoogleAuthRequest, request: Request, db: AsyncSession
                         role="STANDARD_USER",
                         is_active=True,
                         is_approved=False,
+                        account_status="PENDING_VERIFICATION",
+                        token_version=1,
                     )
                     db.add(user)
                     await db.flush()
@@ -637,13 +791,31 @@ async def google_auth(req: GoogleAuthRequest, request: Request, db: AsyncSession
                     await db.rollback()
                     raise
 
+        if not is_mock_session(db):
+            locked_until = getattr(user, "locked_until", None)
+            now_utc = datetime.now(timezone.utc)
+            if locked_until is not None:
+                lu_utc = locked_until if locked_until.tzinfo else locked_until.replace(tzinfo=timezone.utc)
+                if lu_utc > now_utc:
+                    retry_after = max(1, int((lu_utc - now_utc).total_seconds()) + 1)
+                    raise HTTPException(
+                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                        detail="Účet je dočasně uzamčen.",
+                        headers={"Retry-After": str(retry_after)},
+                    )
+
         if not user.is_active:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Uživatelský účet byl deaktivován.")
 
         if not user.is_approved:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Váš účet čeká na schválení administrátorem.")
 
-        access_token = create_access_token(data={"sub": user.username, "role": user.role, "email": user.email})
+        raw_status = str(getattr(user, "account_status", None) or "").strip().upper()
+        if raw_status and raw_status != "ACTIVE":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Uživatelský účet není aktivní.")
+
+        _reset_auth_failure("google_auth", request)
+        access_token = await _create_user_session_and_token(db, user, request, include_email=True)
         return {"access_token": access_token, "token_type": "bearer", "username": user.username, "role": user.role}
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid Google ID token")
@@ -901,22 +1073,83 @@ async def delete_user_account_gdpr(
 
     await set_pg_rls_context(db, uid, current_user.role)
     try:
+        from backend.models_iam import UserSession
+
+        target_res = await db.execute(select(User).where(User.id == uid))
+        target = target_res.scalar_one_or_none()
+        if target is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Uživatelský účet nebyl nalezen.")
+
+        if str(target.role or "").upper() == "ADMIN_OPERATOR":
+            admin_rows = (
+                await db.execute(
+                    select(User.id).where(
+                        User.role == "ADMIN_OPERATOR",
+                        User.is_active.is_(True),
+                        User.is_approved.is_(True),
+                        User.account_status == "ACTIVE",
+                    )
+                )
+            ).fetchall()
+            if len([str(r[0]) for r in admin_rows if str(r[0]) != uid]) == 0:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="LAST_ACTIVE_ADMIN_PROTECTED: Poslední aktivní administrátor nemůže anonymizovat vlastní účet.",
+                )
+
         await db.execute(sql_delete(RagMemory64D).where(RagMemory64D.user_id == uid))
         await db.execute(sql_delete(TensorState8D).where(TensorState8D.user_id == uid))
         await db.execute(sql_delete(RagFragmentRecord).where(RagFragmentRecord.user_id == uid))
         await db.execute(sql_delete(GoalRecord).where(GoalRecord.user_id == uid))
         await db.execute(sql_delete(Message).where(Message.user_id == uid))
         await db.execute(sql_delete(Conversation).where(Conversation.user_id == uid))
-        await db.execute(sql_delete(UserProfile).where(UserProfile.user_id == uid))
-        await db.execute(sql_delete(User).where(User.id == uid))
+
+        now_utc = datetime.now(timezone.utc)
+        tombstone_suffix = hashlib.sha256(f"{uid}:{now_utc.isoformat()}".encode("utf-8")).hexdigest()[:16]
+        target.account_status = "DELETED_TOMBSTONE"
+        target.is_active = False
+        target.is_approved = False
+        target.username = f"tombstone_{tombstone_suffix}"
+        target.email = f"tombstone_{tombstone_suffix}@deleted.invalid"
+        target.hashed_password = None
+        target.google_id = None
+        target.capability_scopes = []
+        target.failed_login_count = 0
+        target.locked_until = None
+        target.status_reason = "GDPR_SELF_SERVICE_TOMBSTONE"
+        target.token_version = int(getattr(target, "token_version", 1) or 1) + 1
+        target.anonymized_at = now_utc
+        target.updated_at = now_utc
+
+        profile_row = (await db.execute(select(UserProfile).where(UserProfile.user_id == uid))).scalar_one_or_none()
+        if profile_row is not None:
+            profile_row.avatar_url = None
+            profile_row.birth_date = None
+            profile_row.bio = None
+            profile_row.preferences_json = {}
+
+        active_sessions = (
+            await db.execute(
+                select(UserSession).where(UserSession.user_id == uid, UserSession.revoked_at.is_(None))
+            )
+        ).scalars().all()
+        for sess in active_sessions:
+            sess.revoked_at = now_utc
+            sess.revoked_by = uid
+            sess.revoked_reason = "GDPR_SELF_TOMBSTONE"
+
         await db.commit()
+    except HTTPException:
+        await db.rollback()
+        raise
     except Exception:
         await db.rollback()
         raise
 
     return {
         "status": "deleted",
+        "account_status": "DELETED_TOMBSTONE",
         "gdpr_article": "17",
         "ledger_chain_preserved": True,
-        "message": "Účet a všechna uživatelská data byla trvale smazána (zk_audit_ledger hash řetězec zachován).",
+        "message": "Účet byl anonymizován (DELETED_TOMBSTONE) a osobní data byla odstraněna (zk_audit_ledger hash řetězec zachován).",
     }

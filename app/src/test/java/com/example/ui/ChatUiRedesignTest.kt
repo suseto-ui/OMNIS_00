@@ -128,8 +128,9 @@ class ChatUiRedesignTest {
                 }
             }
         }
-        composeRule.onNodeWithText("🇪🇺 NIS2 • AI Act").assertIsDisplayed()
-        composeRule.onNodeWithText("Soukromí OK").assertIsDisplayed()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("🇪🇺 GDPR • AI Act • NIS2", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_legal_sigma_badge", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("open_modular_sheet_from_status_bar").assertIsDisplayed()
         composeRule.onNodeWithTag("open_modular_bottom_sheet_btn").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_input_field").assertIsDisplayed()

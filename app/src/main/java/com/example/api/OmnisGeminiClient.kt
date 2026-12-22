@@ -641,7 +641,10 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
         _lastTierAttempts.value = emptyList()
         lastBackendProxyReason = null
         lastFailureKind = GatewayFailureKind.NONE
+        lastFailureRetryAfterSec = null
+        lastFailureRequestId = null
         lastFailureUserMessage = null
+        circuitBreaker.recordSuccess()
     }
 
     @androidx.annotation.VisibleForTesting
@@ -1095,6 +1098,20 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
             lastFailureReportedToBreaker = true
             null
         } catch (e: Exception) {
+            // PROČ: Při protokolárním/EOF přerušení jednoho proxy endpointu zkusíme /api/v1/inference/cascade,
+            // pokud je síť jinak dostupná (nejde o UnknownHost/ConnectException).
+            val isRouteStreamDrop = e is java.io.EOFException || e is java.net.ProtocolException
+            if (isRouteStreamDrop && com.example.gateway.OmnisCircuitBreaker.canExecuteEndpoint("cascade")) {
+                com.example.gateway.OmnisCircuitBreaker.reportEndpointFailure(
+                    "omnis_process", 502, e.localizedMessage ?: e.javaClass.simpleName
+                )
+                val cascadeFallback = runCatching {
+                    tryLegacyCascadeFallback(cleanBase, token, safeRaw, useLite = isEcoMode, userExperienceMode = userExperienceMode).data
+                }.getOrNull()
+                if (cascadeFallback != null) {
+                    return@withContext cascadeFallback
+                }
+            }
             val networkReason = "Síťové spojení s OMNIS backendem ($cleanBase) selhalo: ${e.localizedMessage ?: e.javaClass.simpleName}."
             lastBackendProxyReason = networkReason
             lastFailureKind = GatewayFailureKind.NETWORK

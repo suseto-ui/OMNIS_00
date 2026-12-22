@@ -70,21 +70,32 @@ async def set_user_role(
         if not matched:
             raise HTTPException(status_code=404, detail="Uživatel nebyl nalezen.")
         old_role = matched.get("role", "STANDARD_USER")
+        if str(matched.get("account_status") or "").upper() == "DELETED_TOMBSTONE":
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Účet byl anonymizován (DELETED_TOMBSTONE).")
         if old_role == "ADMIN_OPERATOR" and new_role != "ADMIN_OPERATOR":
-            admin_count = sum(1 for u in users if u.get("role") == "ADMIN_OPERATOR" and u.get("is_active", True))
+            admin_count = sum(
+                1
+                for u in users
+                if u.get("role") == "ADMIN_OPERATOR"
+                and u.get("is_active", True)
+                and u.get("is_approved", True)
+                and str(u.get("account_status") or "ACTIVE").upper() == "ACTIVE"
+            )
             if admin_count <= 1:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="Nelze odebrat roli poslednímu aktivnímu administrátorovi.",
                 )
         matched["role"] = new_role
+        if old_role != new_role:
+            matched["token_version"] = int(matched.get("token_version", 1) or 1) + 1
         fs_set_doc("users", str(matched["id"]), matched, merge=True)
         fs_set_doc(
             "audit_logs",
             str(uuid.uuid4()),
             {
                 "actor_email": current_admin.email,
-                "target_email": matched.get("email"),
+                "target_email": "[REDACTED_PII]",
                 "action": "UPDATE_ROLE",
                 "details": {"old_role": old_role, "new_role": new_role},
                 "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -98,11 +109,18 @@ async def set_user_role(
 
     if not user:
         raise HTTPException(status_code=404, detail="Uživatel nebyl nalezen.")
+    if str(getattr(user, "account_status", "") or "").upper() == "DELETED_TOMBSTONE":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Účet byl anonymizován (DELETED_TOMBSTONE).")
 
     old_role = user.role
     if old_role == "ADMIN_OPERATOR" and new_role != "ADMIN_OPERATOR":
         cnt_res = await db.execute(
-            select(func.count(User.id)).where(User.role == "ADMIN_OPERATOR", User.is_active.is_(True))
+            select(func.count(User.id)).where(
+                User.role == "ADMIN_OPERATOR",
+                User.is_active.is_(True),
+                User.is_approved.is_(True),
+                User.account_status == "ACTIVE",
+            )
         )
         if int(cnt_res.scalar_one() or 0) <= 1:
             raise HTTPException(
@@ -111,12 +129,27 @@ async def set_user_role(
             )
 
     user.role = new_role
+    if old_role != new_role:
+        from backend.models_iam import UserSession
+
+        user.token_version = int(getattr(user, "token_version", 1) or 1) + 1
+        user.updated_at = datetime.now(timezone.utc)
+        active_sessions = (
+            await db.execute(
+                select(UserSession).where(UserSession.user_id == str(user.id), UserSession.revoked_at.is_(None))
+            )
+        ).scalars().all()
+        now_utc = datetime.now(timezone.utc)
+        for sess in active_sessions:
+            sess.revoked_at = now_utc
+            sess.revoked_by = str(current_admin.id)
+            sess.revoked_reason = f"LEGACY_SET_ROLE_{old_role}_TO_{new_role}"
 
     audit = AuditLog(
         actor_email=current_admin.email,
         target_email=user.email,
         action="UPDATE_ROLE",
-        details={"old_role": old_role, "new_role": new_role},
+        details={"old_role": old_role, "new_role": new_role, "token_version": int(getattr(user, "token_version", 1) or 1)},
     )
     db.add(audit)
 
@@ -125,7 +158,7 @@ async def set_user_role(
     except Exception:
         await db.rollback()
         raise
-    logger.info("Role uživatele %s změněna z %s na %s administrátorem %s", user.email, old_role, new_role, current_admin.email)
+    logger.info("Role uživatele %s změněna z %s na %s administrátorem %s", user.id, old_role, new_role, current_admin.id)
 
     return {"status": "success", "message": f"Role uživatele {user.email} byla změněna na {new_role}."}
 
@@ -184,8 +217,11 @@ async def approve_user(
         matched = next((u for u in users if str(u.get("email", "")).lower() == clean_email), None)
         if not matched:
             raise HTTPException(status_code=404, detail="Uživatel nebyl nalezen.")
+        if str(matched.get("account_status") or "").upper() == "DELETED_TOMBSTONE":
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Účet byl anonymizován (DELETED_TOMBSTONE).")
         matched["is_approved"] = True
         matched["is_active"] = True
+        matched["account_status"] = "ACTIVE"
         fs_set_doc("users", str(matched["id"]), matched, merge=True)
         fs_set_doc(
             "audit_logs",
@@ -194,7 +230,7 @@ async def approve_user(
                 "actor_email": current_admin.email,
                 "target_email": matched.get("email"),
                 "action": "APPROVE_USER",
-                "details": {"approved_by": current_admin.email},
+                "details": {"approved_by": str(current_admin.id)},
                 "timestamp": datetime.now(timezone.utc).isoformat(),
             },
         )
@@ -205,15 +241,21 @@ async def approve_user(
     user = result.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="Uživatel nebyl nalezen.")
+    if str(getattr(user, "account_status", "") or "").upper() == "DELETED_TOMBSTONE":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Účet byl anonymizován (DELETED_TOMBSTONE).")
 
     user.is_approved = True
     user.is_active = True
+    user.account_status = "ACTIVE"
+    user.failed_login_count = 0
+    user.locked_until = None
+    user.updated_at = datetime.now(timezone.utc)
 
     audit = AuditLog(
         actor_email=current_admin.email,
         target_email=user.email,
         action="APPROVE_USER",
-        details={"approved_by": current_admin.email},
+        details={"approved_by": str(current_admin.id)},
     )
     db.add(audit)
     try:
@@ -221,7 +263,7 @@ async def approve_user(
     except Exception:
         await db.rollback()
         raise
-    logger.info("Uživatel %s schválen administrátorem %s", user.email, current_admin.email)
+    logger.info("Uživatel %s schválen administrátorem %s", user.id, current_admin.id)
     return {"status": "success", "message": f"Uživatel {user.email} byl schválen a aktivován."}
 
 
@@ -245,6 +287,11 @@ async def reject_user(
         matched = next((u for u in users if str(u.get("email", "")).lower() == clean_email), None)
         if not matched:
             raise HTTPException(status_code=404, detail="Uživatel nebyl nalezen.")
+        if str(matched.get("role") or "").upper() == "ADMIN_OPERATOR":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Účet ADMIN_OPERATOR nelze zamítnout přes legacy /reject-user.",
+            )
         fs_set_doc(
             "audit_logs",
             str(uuid.uuid4()),
@@ -252,7 +299,7 @@ async def reject_user(
                 "actor_email": current_admin.email,
                 "target_email": matched.get("email"),
                 "action": "REJECT_USER",
-                "details": {"rejected_by": current_admin.email},
+                "details": {"rejected_by": str(current_admin.id)},
                 "timestamp": datetime.now(timezone.utc).isoformat(),
             },
         )
@@ -264,19 +311,42 @@ async def reject_user(
     user = result.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="Uživatel nebyl nalezen.")
+    if str(user.role or "").upper() == "ADMIN_OPERATOR":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Účet ADMIN_OPERATOR nelze odstranit přes legacy /reject-user.",
+        )
+    if str(getattr(user, "account_status", "") or "").upper() == "DELETED_TOMBSTONE":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Účet je již anonymizován (DELETED_TOMBSTONE).")
 
     audit = AuditLog(
         actor_email=current_admin.email,
         target_email=user.email,
         action="REJECT_USER",
-        details={"rejected_by": current_admin.email},
+        details={"rejected_by": str(current_admin.id)},
     )
     db.add(audit)
-    await db.delete(user)
+
+    from backend.models import ZkAuditLedgerEntry
+    has_ledger = (
+        await db.execute(
+            select(ZkAuditLedgerEntry.seq_id).where(ZkAuditLedgerEntry.user_id == str(user.id)).limit(1)
+        )
+    ).scalar_one_or_none()
+    if has_ledger is not None:
+        user.account_status = "DELETED_TOMBSTONE"
+        user.is_active = False
+        user.is_approved = False
+        user.token_version = int(getattr(user, "token_version", 1) or 1) + 1
+        user.anonymized_at = datetime.now(timezone.utc)
+        user.updated_at = datetime.now(timezone.utc)
+    else:
+        await db.delete(user)
+
     try:
         await db.commit()
     except Exception:
         await db.rollback()
         raise
-    logger.info("Uživatel %s zamítnut a smazán administrátorem %s", user.email, current_admin.email)
+    logger.info("Uživatel %s zamítnut administrátorem %s", user.id, current_admin.id)
     return {"status": "success", "message": f"Žádost uživatele {user.email} byla zamítnuta."}

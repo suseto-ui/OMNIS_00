@@ -44,11 +44,11 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
         expire = now + expires_delta
     else:
         expire = now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    to_encode.setdefault("jti", uuid.uuid4().hex)
     to_encode.update(
         {
             "exp": expire,
             "iat": now,
-            "jti": uuid.uuid4().hex,
             "iss": JWT_ISSUER,
             "token_type": "access",
         }

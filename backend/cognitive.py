@@ -59,11 +59,14 @@ _UNSAFE_CACHE_MARKERS: Tuple[str, ...] = (
     "ai službu se momentálně",
     "přístup k ai poskytovateli",
     "poskytovatel dočasně omezil",
+    "poskytovatelé ai jsou dočasně",
     "služba je momentálně",
     "služba je dočasně",
     "zpracování dotazu trvalo příliš dlouho",
     "odpověď trvala déle než obvykle",
     "tento požadavek nebylo možné",
+    "vygenerovanou odpověď nebylo možné",
+    "platnost vašeho přihlášení vypršela",
     "explicit grounded refusal",
     "vstup zablokován",
     "refused_g",
@@ -616,6 +619,7 @@ async def process_user_query_stream(
         await asyncio.sleep(0.01)
 
         await set_pg_rls_context(db, str(current_user.id), current_user.role)
+        exp_mode = str(getattr(request, "experience_mode", None) or "STANDARD").strip().upper()
         # 1. Epistemic retrieval & Cache check
         context_memories: List[str] = []
         try:
@@ -643,7 +647,8 @@ async def process_user_query_stream(
                 c_meta = cached_record.metadata_json
                 cached_im = c_meta.get("impact_matrix", {}) or {}
                 cached_score = float(cached_im.get("composite_score", 0.5) or 0.0)
-                if _is_cacheable_response(c_meta.get("answer"), cached_score):
+                cached_mode = str(c_meta.get("experience_mode") or "STANDARD").strip().upper()
+                if cached_mode == exp_mode and _is_cacheable_response(c_meta.get("answer"), cached_score):
                     yield f"event: cache_hit\ndata: {json.dumps({'status': 'cache_hit'})}\n\n"
 
                     answer_text = c_meta.get("answer", "")
@@ -680,31 +685,60 @@ async def process_user_query_stream(
                 user_id=scoped_user_id,
             )
         except Exception as exc:
+            # PROČ: Zabraňuje InFailedSqlTransaction před následným zápisem zpráv ve streamu.
+            if not _is_sqlite_session(db):
+                try:
+                    await db.rollback()
+                    await set_pg_rls_context(db, str(current_user.id), current_user.role)
+                except Exception as rb_exc:
+                    logger.warning("Streaming pgvector rollback failed: %s", rb_exc)
             logger.debug(f"Streaming hybrid cache lookup note: {exc}")
 
         import time as _time
-        exp_mode = str(getattr(request, "experience_mode", None) or "STANDARD").strip().upper()
         timeout_s = min(45.0, float(get_inference_timeout_seconds()))
         deadline = _time.monotonic() + timeout_s
 
         # Execute cognitive query with timeout
-        answer, thoughts, follow_ups, impact_matrix, consequence_forensics, token_stats, adv_score, flagged_issues = await run_with_timeout(
-            cognitive_service.process_query(
-                query=request.query,
-                ontology_domain=request.ontology_domain,
-                context_memories=context_memories,
-                enable_thinking=request.enable_thinking,
-                history=request.history,
-                image_data=clean_image_b64,
-                image_mime=clean_image_mime,
-                preferred_model=effective_model,
-                preferred_slot=effective_slot,
-                experience_mode=exp_mode,
-                deadline_monotonic=deadline,
-            ),
-            timeout_seconds=timeout_s,
-            operation_name="cognitive_query_stream",
-        )
+        try:
+            answer, thoughts, follow_ups, impact_matrix, consequence_forensics, token_stats, adv_score, flagged_issues = await run_with_timeout(
+                cognitive_service.process_query(
+                    query=request.query,
+                    ontology_domain=request.ontology_domain,
+                    context_memories=context_memories,
+                    enable_thinking=request.enable_thinking,
+                    history=request.history,
+                    image_data=clean_image_b64,
+                    image_mime=clean_image_mime,
+                    preferred_model=effective_model,
+                    preferred_slot=effective_slot,
+                    experience_mode=exp_mode,
+                    deadline_monotonic=deadline,
+                ),
+                timeout_seconds=timeout_s,
+                operation_name="cognitive_query_stream",
+            )
+        except HTTPException as http_exc:
+            detail_obj = http_exc.detail if isinstance(http_exc.detail, dict) else {}
+            err_payload = {
+                "error_code": str(detail_obj.get("error_code") or f"HTTP_{http_exc.status_code}"),
+                "user_message": str(
+                    detail_obj.get("user_message")
+                    or (http_exc.detail if isinstance(http_exc.detail, str) else None)
+                    or "Služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu."
+                ),
+                "retry_after_seconds": int(detail_obj.get("retry_after_seconds") or 0),
+            }
+            yield f"event: error\ndata: {json.dumps(err_payload, ensure_ascii=False)}\n\n"
+            return
+        except Exception as stream_exc:
+            logger.warning("Streaming inference error degraded cleanly: %s", stream_exc)
+            err_payload = {
+                "error_code": "STREAM_INFERENCE_UNAVAILABLE",
+                "user_message": "Služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu.",
+                "retry_after_seconds": 0,
+            }
+            yield f"event: error\ndata: {json.dumps(err_payload, ensure_ascii=False)}\n\n"
+            return
         await rate_limiter.record_usage_and_audit(
             user=current_user,
             db=db,
@@ -791,6 +825,7 @@ async def process_user_query_stream(
                 "answer": answer, "cognitive_process": thoughts, "follow_up_questions": follow_ups,
                 "impact_matrix": im_dump,
                 "consequence_forensics": cf_dump,
+                "experience_mode": exp_mode,
             }
             background_tasks.add_task(background_record_vector_memory, conversation_id=conv_id, content=request.query, memory_type="semantic_cache", metadata_json=cache_meta)
             background_tasks.add_task(background_record_vector_memory, conversation_id=conv_id, content=background_content, memory_type="semantic", metadata_json={"domain": request.ontology_domain, "composite_score": impact_matrix.composite_score})

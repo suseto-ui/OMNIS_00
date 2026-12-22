@@ -413,8 +413,11 @@ async def get_db() -> AsyncGenerator:
     try:
         yield session
     except Exception as e:
-        logger.error("Error during database session operation: %s", e)
+        from fastapi import HTTPException as _HTTPException
+
         await session.rollback()
+        if not isinstance(e, _HTTPException):
+            logger.error("Error during database session operation: %s", e)
         raise
     finally:
         await session.close()
