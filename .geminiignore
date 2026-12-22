@@ -1,0 +1,63 @@
+# Tajemství a klíče
+.env
+.env.*
+local.properties
+*.keystore
+*.jks
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+google-services.json
+credentials*.json
+*service-account*.json
+
+# Python cache a lokální DB
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+coverage.xml
+.coverage*
+*.db*
+*.sqlite*
+
+# Android / Gradle buildy a IDE
+.gradle/
+.kotlin/
+**/build/
+*.apk
+*.aab
+*.dex
+*.class
+*.jar
+*.hprof
+.idea/
+*.iml
+
+# Logy, média a modelové váhy
+logs/
+*.log
+tmp/
+*.png
+*.jpg
+*.webp
+*.pdf
+*.zip
+*.tar.gz
+*.gguf
+*.safetensors
+*.pt
+*.onnx
+*.bin
+
+# Lockfiles
+uv.lock
+poetry.lock
+package-lock.json
+pnpm-lock.yaml
