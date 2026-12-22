@@ -359,9 +359,9 @@ def _scan_python_text(
                     line,
                 )
 
-    # FAMILY-01: Literal cascade mode missing gemma4_local
+    # FAMILY-01: Obsolete gemma4_local in cascade mode Literal (cloud-only architecture)
     for idx, line in enumerate(lines, start=1):
-        if not is_test and re.search(r'Literal\["groq",\s*"gemini",\s*"openrouter",\s*"all"\]', line):
+        if not is_test and re.search(r'Literal\[[^\]]*"gemma4_local"[^\]]*\]', line):
             _add(
                 findings,
                 root,
@@ -369,8 +369,8 @@ def _scan_python_text(
                 idx,
                 "FAMILY-01",
                 "P1",
-                "F01_MODE_MISSING_GEMMA4_LOCAL",
-                "Cascade mode Literal omits 'gemma4_local' and is not separated into provider_mode/quality_tier.",
+                "F01_OBSOLETE_GEMMA4_LOCAL_MODE",
+                "Cascade mode Literal still includes removed local provider 'gemma4_local'.",
                 line,
             )
         if not is_test and re.search(r"payload\.messages\s+or\s+payload\.records", line):
@@ -583,7 +583,7 @@ def _scan_python_text(
                     "Legacy sampling parameter 'top_k' detected.",
                     line,
                 )
-            if "gemma4:e4b" in line and "num_ctx" not in text:
+            if "gemma4:e4b" in line and "DISALLOWED_LEGACY_MODEL_IDS" not in line:
                 _add(
                     findings,
                     root,
@@ -591,8 +591,8 @@ def _scan_python_text(
                     idx,
                     "FAMILY-05",
                     "P1",
-                    "F05_GEMMA4_MISSING_NUM_CTX",
-                    "gemma4:e4b referenced without options.num_ctx configuration.",
+                    "F05_REMOVED_LOCAL_MODEL",
+                    "Removed local model 'gemma4:e4b' referenced outside DISALLOWED_LEGACY_MODEL_IDS.",
                     line,
                 )
             if re.search(r"(?:0\.35|1\.05|0\.0005)\b", line) and (

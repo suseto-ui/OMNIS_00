@@ -25,19 +25,20 @@ object GeminiModelPricing {
     // Referenční převodní kurz CZK / USD pro lokální zobrazení
     const val CZK_PER_USD = 23.50
     const val FX_SOURCE_LABEL = "ČNB referenční kurz"
-    const val FX_UPDATED_AT = "2026-04-01"
-    const val ECO_BASELINE_MODEL = "gemini-3.1-pro-preview"
+    const val FX_UPDATED_AT = "2026-12-22"
+    const val GEMINI_38_FLASH_PRICE_DOUBLING_DATE = "2027-01-01"
+    const val ECO_BASELINE_MODEL = "gemini-3.8-flash"
 
+    // Ceny v USD za 1M tokenů (vstup / výstup).
+    // U `gemini-3.8-flash` platí do 31.12.2026 sazba $0.75/$3.75; od 1.1.2027 se zdvojnásobuje na $1.50/$7.50 (používáme konzervativní horní sazbu).
     private val PRICING_MAP = mapOf(
-        "gemini-3.5-flash" to ModelPricingSpec("gemini-3.5-flash", 0.15, 0.60),
-        "gemini-2.5-flash" to ModelPricingSpec("gemini-2.5-flash", 0.15, 0.60),
-        "gemini-flash-latest" to ModelPricingSpec("gemini-flash-latest", 0.10, 0.40),
-        "gemini-3.1-pro-preview" to ModelPricingSpec("gemini-3.1-pro-preview", 1.25, 5.00),
+        "gemini-3.5-flash-lite" to ModelPricingSpec("gemini-3.5-flash-lite", 0.10, 0.40),
+        "gemini-3.8-flash" to ModelPricingSpec("gemini-3.8-flash", 1.50, 7.50),
         "llama-3.3-70b-versatile" to ModelPricingSpec("llama-3.3-70b-versatile", 0.59, 0.79),
         "openrouter/free" to ModelPricingSpec("openrouter/free", 0.0, 0.0)
     )
 
-    private val DEFAULT_PRICING = ModelPricingSpec("gemini-flash-default", 0.10, 0.40)
+    private val DEFAULT_PRICING = ModelPricingSpec("gemini-3.5-flash-lite-default", 0.10, 0.40)
 
     fun getPricing(modelName: String): ModelPricingSpec {
         return PRICING_MAP[modelName] ?: PRICING_MAP.entries.firstOrNull { modelName.contains(it.key) }?.value ?: DEFAULT_PRICING
@@ -60,7 +61,10 @@ object GeminiModelPricing {
     }
 
     fun resolveBillingTier(modelName: String): BillingTier {
-        return if (modelName == "openrouter/free" || modelName.contains("flash", ignoreCase = true)) {
+        return if (
+            modelName == "openrouter/free" ||
+            modelName.contains("flash-lite", ignoreCase = true)
+        ) {
             BillingTier.FREE_TIER
         } else {
             BillingTier.PAID_TIER

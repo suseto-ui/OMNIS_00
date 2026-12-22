@@ -57,7 +57,7 @@ curl -sI "${BASE}/readyz"
 **Očekávaný výsledek:**
 - `/readyz` vrací `HTTP 200`, `"status": "ready"`, `"database": "connected"`, `"vault": "loaded"`, `"migrations": "applied"`.
 - Nešifrovaný HTTP požadavek přes Caddy přesměruje na HTTPS; přímý nešifrovaný požadavek mimo loopback (bez `"testclient"` v produkci) s cizím `Host` vrátí v FastAPI `HTTP 403` (`HTTPS is required in production.`). `GET /download/apk` bez platného JWT vrátí `HTTP 401` a v produkci nikdy nevrací `app-debug.apk`.
-- Hlavičky odpovědí obsahují `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Content-Security-Policy`, `Permissions-Policy`, `Cross-Origin-Resource-Policy: same-origin` a na `/api/auth/*`, `/api/admin/*`, `/api/v1/admin/*`, `/api/user/*` také `Cache-Control: no-store, max-age=0`.
+- Hlavičky odpovědí přes `Caddyfile` obsahují `Strict-Transport-Security` (**HSTS je nastaveno výhradně v `Caddyfile`, nikoli duplicitně ve FastAPI — `M-12`**) a ostatní OWASP hlavičky (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Content-Security-Policy`, `Permissions-Policy`, `Cross-Origin-Resource-Policy: same-origin` a na `/api/auth/*`, `/api/admin/*`, `/api/v1/admin/*`, `/api/user/*` také `Cache-Control: no-store, max-age=0`) jsou nastaveny i ve FastAPI pro přímý/lokální provoz.
 
 ### Krok C — RBAC, Auth Bootstrap & Ochrana proti hrubé síle
 1. Neautentizované volání chráněných tras musí vrátit **`401 Unauthorized`**:
@@ -68,13 +68,13 @@ curl -sI "${BASE}/readyz"
 2. Pokud ještě neexistuje žádný `ADMIN_OPERATOR`, proveďte jednorázový `POST /api/auth/bootstrap-admin` (následné opakování musí vrátit `409 Conflict`).
 3. Ověřte, že přihlášení se špatným heslem (> 15 pokusů/min z jedné IP) vrací `HTTP 429` s hlavičkou `Retry-After`.
 4. Přihlaste se jako `STANDARD_USER` a ověřte:
-   - `GET /api/v1/config/bootstrap` neobsahuje `admin_vault_summary` ani `gemini-3.1-pro-preview`.
+   - `GET /api/v1/config/bootstrap` neobsahuje `admin_vault_summary` ani `gemini-3.8-flash`.
    - Volání admin endpointů (`/api/v1/admin/*`) vrátí `403 Forbidden`.
 
-### Krok D — Server Vault, 3-klíčová sekvence a sjednocený katalog 6 modelů
+### Krok D — Server Vault, 3-klíčová sekvence a sjednocený katalog 4 cloudových modelů
 1. Jako `ADMIN_OPERATOR` otevřete v Android aplikaci **Admin Hub -> Server Vault**:
    - Ověřte viditelnost všech aktivních slotů (maskovaný náhled, nikdy plaintext klíč v odpovědi ani v APK).
-   - Otestujte rotaci/přepínání mezi režimem `AUTO` (sekvenční fallback napříč aktivními klíči) a `MANUAL` (`pinned_key_slot`) + volbu `execution_model` ze sjednoceného seznamu 6 cloudových modelů (`gemini-3.5-flash`, `gemini-2.5-flash`, `gemini-flash-latest`, `gemini-3.1-pro-preview`, `llama-3.3-70b-versatile`, `openrouter/free`).
+   - Otestujte rotaci/přepínání mezi režimem `AUTO` (sekvenční fallback napříč aktivními klíči) a `MANUAL` (`pinned_key_slot`) + volbu `execution_model` ze sjednoceného seznamu 4 cloudových modelů (`gemini-3.5-flash-lite`, `gemini-3.8-flash`, `llama-3.3-70b-versatile`, `openrouter/free`).
    - Ověřte `POST /api/v1/inference/cascade` a `POST /api/v3/omnis/process` s reálným dotazem i zápis do `public.zk_audit_ledger`.
 
 ### Krok E — Odolnost proti výpadku & Android Klient (`4.5.0`)

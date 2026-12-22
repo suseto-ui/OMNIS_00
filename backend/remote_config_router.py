@@ -10,7 +10,7 @@ import time
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.admin_router import get_current_admin
@@ -26,6 +26,7 @@ from backend.security.rate_limit_guard import (
     ALLOWED_VISION_MIMES,
     estimate_tokens,
     get_inference_timeout_seconds,
+    normalize_legacy_routing_aliases,
     rate_limiter,
     run_with_timeout,
     sanitize_filename,
@@ -137,13 +138,17 @@ class DialecticRequest(BaseModel):
 
     thesis: str = Field(..., min_length=2, max_length=12000)
     domain: str = Field(default="SYSTEMS_INTELLIGENCE", min_length=2, max_length=64)
-    provider_mode: Optional[Literal["gemma4_local", "groq", "gemini", "openrouter", "all"]] = Field(
+    provider_mode: Optional[Literal["groq", "gemini", "openrouter", "all"]] = Field(
         default=None,
-        validation_alias=AliasChoices("provider_mode", "mode"),
     )
     quality_tier: Optional[Literal["eco", "pro"]] = None
     model: Optional[str] = Field(default=None, min_length=2, max_length=128)
     key_slot: Optional[str] = Field(default=None, min_length=2, max_length=80)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_legacy_aliases(cls, raw: Any) -> Any:
+        return normalize_legacy_routing_aliases(raw)
 
     @property
     def mode(self) -> Optional[str]:
@@ -409,8 +414,8 @@ def _gemini_model_candidates(effective_model: Optional[str]) -> Optional[List[st
     if effective_model and effective_model.startswith("gemini"):
         raw_candidates = [
             effective_model,
-            "gemini-3.5-flash",
-            "gemini-2.5-flash",
+            "gemini-3.8-flash",
+            "gemini-3.5-flash-lite",
             "gemini-flash-latest",
             "gemini-3.1-pro-preview",
         ]

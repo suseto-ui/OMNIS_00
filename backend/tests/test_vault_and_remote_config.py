@@ -114,8 +114,10 @@ class TestVaultConfigServiceAndEndpoints(unittest.TestCase):
             self.assertNotIn("admin_vault_summary", std_boot)
             self.assertNotIn(fake_key, str(std_boot))
             std_model_ids = [m["model_id"] for m in std_boot["models"]]
-            self.assertIn("gemini-3.5-flash", std_model_ids)
-            self.assertNotIn("gemini-3.1-pro-preview", std_model_ids)
+            self.assertIn("gemini-3.5-flash-lite", std_model_ids)
+            self.assertNotIn("gemini-3.8-flash", std_model_ids)
+            self.assertNotIn("gemma4:e4b", std_model_ids)
+            self.assertNotIn("gemini-2.5-flash", std_model_ids)
 
             # 4. Bootstrap pro ADMIN_OPERATOR obsahuje maskovaný přehled trezoru, ale NIKDY surový klíč
             admin_boot = await build_bootstrap_payload(admin, db)
@@ -253,14 +255,14 @@ class TestVaultConfigServiceAndEndpoints(unittest.TestCase):
                 "action": "SET_SLOT",
                 "slot_name": "GEMINI_BACKUP_2",
                 "mode": "MANUAL",
-                "execution_model": "gemini-3.1-pro-preview",
+                "execution_model": "gemini-3.8-flash",
             },
         )
         self.assertEqual(r_pin.status_code, 200)
         cfg_pin = r_pin.json()["admin_execution_config"]
         self.assertEqual(cfg_pin["key_rotation_mode"], "MANUAL")
         self.assertEqual(cfg_pin["pinned_key_slot"], "GEMINI_BACKUP_2")
-        self.assertEqual(cfg_pin["execution_model"], "gemini-3.1-pro-preview")
+        self.assertEqual(cfg_pin["execution_model"], "gemini-3.8-flash")
 
         r_next = client.put(
             "/api/v1/admin/vault/sequence",
@@ -291,7 +293,7 @@ class TestThreeKeySequenceAndModelUnification(unittest.TestCase):
                 ("GEMINI_BACKUP_3", "AIzaSyTestKey3333333333"),
             ],
             "key_rotation_mode": "AUTO",
-            "execution_model": "gemini-3.5-flash",
+            "execution_model": "gemini-3.5-flash-lite",
             "reset_breakers": True,
         })
 
@@ -305,49 +307,47 @@ class TestThreeKeySequenceAndModelUnification(unittest.TestCase):
 
         router._call_gemini_rest = _fake_gemini  # type: ignore[method-assign]
 
-        # 1. AUTO failover ze slotu 1 (429) -> slot 2 + preferovaný model gemini-2.5-flash
+        # 1. AUTO failover ze slotu 1 (429) -> slot 2 + preferovaný model gemini-3.5-flash-lite
         res_auto = asyncio.run(
             router.generate_completion(
                 [{"role": "user", "content": "ahoj"}],
-                preferred_model="gemini-2.5-flash",
+                preferred_model="gemini-3.5-flash-lite",
             )
         )
         self.assertEqual(res_auto["status"], "success")
         self.assertEqual(res_auto["key_slot_used"], "GEMINI_BACKUP_2")
-        self.assertEqual(res_auto["model_used"], "gemini-2.5-flash")
-        self.assertEqual(calls[0], ("AIzaSyTestKey1111111111", "gemini-2.5-flash"))
-        self.assertEqual(calls[1], ("AIzaSyTestKey2222222222", "gemini-2.5-flash"))
+        self.assertEqual(res_auto["model_used"], "gemini-3.5-flash-lite")
+        self.assertEqual(calls[0], ("AIzaSyTestKey1111111111", "gemini-3.5-flash-lite"))
+        self.assertEqual(calls[1], ("AIzaSyTestKey2222222222", "gemini-3.5-flash-lite"))
 
         # 2. MANUAL pinning na GEMINI_BACKUP_3
         calls.clear()
         res_manual = asyncio.run(
             router.generate_completion(
                 [{"role": "user", "content": "ahoj"}],
-                preferred_model="gemini-3.1-pro-preview",
+                preferred_model="gemini-3.8-flash",
                 preferred_key_slot="GEMINI_BACKUP_3",
             )
         )
         self.assertEqual(res_manual["status"], "success")
         self.assertEqual(res_manual["key_slot_used"], "GEMINI_BACKUP_3")
-        self.assertEqual(res_manual["model_used"], "gemini-3.1-pro-preview")
-        self.assertEqual(calls, [("AIzaSyTestKey3333333333", "gemini-3.1-pro-preview")])
+        self.assertEqual(res_manual["model_used"], "gemini-3.8-flash")
+        self.assertEqual(calls, [("AIzaSyTestKey3333333333", "gemini-3.8-flash")])
 
     def test_rate_limit_guard_and_vault_canonical_models_are_unified(self):
         root = Path(__file__).resolve().parents[2]
         guard_src = (root / "backend" / "security" / "rate_limit_guard.py").read_text(encoding="utf-8")
         vault_src = (root / "backend" / "vault_config_service.py").read_text(encoding="utf-8")
         for canonical_model in (
-            "gemini-3.5-flash",
-            "gemini-2.5-flash",
-            "gemini-flash-latest",
-            "gemini-3.1-pro-preview",
+            "gemini-3.5-flash-lite",
+            "gemini-3.8-flash",
             "llama-3.3-70b-versatile",
             "openrouter/free",
         ):
             self.assertIn(canonical_model, guard_src)
             self.assertIn(canonical_model, vault_src)
-        for phantom in ("gemma-4-26b-a4b-it", "gemma-4-31b-it", "gemma4-local", "gemma4:e4b", "gemma4_local"):
-            self.assertNotIn(phantom, vault_src)
+        for phantom in ("gemma-4-26b-a4b-it", "gemma-4-31b-it", "gemma4-local", "gemma4:e4b", "gemma4_local", "gemini-2.5-flash"):
+            self.assertNotIn(phantom, guard_src)
 
 
 if __name__ == "__main__":

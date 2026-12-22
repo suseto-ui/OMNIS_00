@@ -123,10 +123,8 @@ def mask_key_tail_only(raw_key: str) -> str:
     return "***" if cleaned else "[NENÍ NASTAVEN]"
 
 CANONICAL_GEMINI_MODELS: Tuple[str, ...] = (
-    "gemini-3.5-flash",
-    "gemini-2.5-flash",
-    "gemini-flash-latest",
-    "gemini-3.1-pro-preview",
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
 )
 
 

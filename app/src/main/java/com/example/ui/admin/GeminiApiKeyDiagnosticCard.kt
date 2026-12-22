@@ -77,7 +77,7 @@ fun GeminiApiKeyDiagnosticCard(
     }
     val selectableModels = remember(modelSpecs) {
         modelSpecs.filter { it.isAvailable && it.isReachable }.map { it.modelId }
-            .ifEmpty { listOf("gemini-3.5-flash", "gemini-2.5-flash", "gemini-flash-latest") }
+            .ifEmpty { DynamicRuntimeConfigManager.UNIFIED_FALLBACK_MODELS.map { it.modelId } }
     }
     val activeAdminModelId = remember(adminExecConfig, bootstrapConfig, activeModel, isAdmin, effectiveRole) {
         DynamicRuntimeConfigManager.activeAdminModelId()

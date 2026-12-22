@@ -280,7 +280,7 @@ object KeystoreCipherManager {
                 legacyFile.copyTo(tmpTarget, overwrite = true)
             }
 
-            // Ověření otevření nové šifrované cílové DB před nahrazením / smazáním původní
+            // Ověření otevření a integrity nové šifrované cílové DB před nahrazením / smazáním původní
             val verifyTarget = net.zetetic.database.sqlcipher.SQLiteDatabase.openDatabase(
                 tmpTarget.absolutePath,
                 passphrase,
@@ -288,7 +288,18 @@ object KeystoreCipherManager {
                 net.zetetic.database.sqlcipher.SQLiteDatabase.OPEN_READONLY,
                 null
             )
-            verifyTarget.close()
+            try {
+                val integrityResult = verifyTarget.rawQuery("PRAGMA integrity_check;", null).use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0)?.trim().orEmpty() else ""
+                }
+                if (!integrityResult.equals("ok", ignoreCase = true)) {
+                    throw IllegalStateException(
+                        "PRAGMA integrity_check selhal pro migrovanou DB '$targetDbName': '$integrityResult'"
+                    )
+                }
+            } finally {
+                verifyTarget.close()
+            }
 
             if (!tmpTarget.renameTo(targetFile)) {
                 tmpTarget.copyTo(targetFile, overwrite = true)

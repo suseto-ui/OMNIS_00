@@ -425,11 +425,20 @@ fun ProductionAuditView(
                         }
                     }
 
-                    // Live High-Density Defense Matrix Telemetry Card
+                    // Live High-Density Defense Matrix Telemetry Card (odvozeno ze skutečného auditReport)
                     item {
+                        val liveConfidence = auditReport?.let {
+                            (it.overallReadinessScore / 100f).coerceIn(0f, 1f)
+                        } ?: 0f
+                        val liveReliability = when {
+                            auditReport == null -> "UNVERIFIED"
+                            liveConfidence >= 0.85f -> "HIGH"
+                            liveConfidence >= 0.60f -> "MEDIUM"
+                            else -> "LOW"
+                        }
                         CompactAuditMatrixGrid(
-                            confidenceScore = 0.94f,
-                            reliabilityStatus = "HIGH",
+                            confidenceScore = liveConfidence,
+                            reliabilityStatus = liveReliability,
                             suggestedClarifications = listOf(
                                 "Ověřit NIS2 audit log",
                                 "Zobrazit 8D AKGE vektor",

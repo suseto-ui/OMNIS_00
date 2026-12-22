@@ -12,8 +12,11 @@ addopts = "-q"
 [tool.ruff]
 target-version = "py311"
 line-length = 120
+fix = false
+unsafe-fixes = false
 exclude = [".git", "__pycache__", ".venv", "venv", "build", "app", "_OMNIS_VAULT"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W"]
-ignore = ["E501"]
+# B008 je vyňato pro idiomatické FastAPI závislosti (Depends/Query/Body).
+ignore = ["E501", "B008"]

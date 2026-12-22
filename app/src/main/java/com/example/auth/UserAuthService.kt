@@ -64,15 +64,9 @@ class UserAuthService {
         .build()
 
     private fun parseUserRole(role: String?): UserRole {
-        if (role == null) return UserRole.STANDARD_USER
-        return try {
-            UserRole.valueOf(role)
-        } catch (_: Exception) {
-            if (role.contains("ADMIN", ignoreCase = true) || role.contains("OPERATOR", ignoreCase = true)) {
-                UserRole.ADMIN_OPERATOR
-            } else {
-                UserRole.STANDARD_USER
-            }
+        return when (role?.trim()?.uppercase()) {
+            "ADMIN_OPERATOR" -> UserRole.ADMIN_OPERATOR
+            else -> UserRole.STANDARD_USER
         }
     }
 
@@ -92,8 +86,12 @@ class UserAuthService {
         if (username.length < 3) return@withContext RegistrationResult.Failure("Uživatelské jméno je příliš krátké.")
         if (password.length < 12) return@withContext RegistrationResult.Failure("Heslo musí mít alespoň 12 znaků.")
 
+        val cleanEmail = email.trim()
+        if (!cleanEmail.contains("@") || !cleanEmail.substringAfter("@").contains(".")) {
+            return@withContext RegistrationResult.Failure("Zadejte platnou e-mailovou adresu.")
+        }
+
         try {
-            val cleanEmail = if (email.contains("@") && email.contains(".")) email.trim() else "$username@omnis.ai"
             val json = JSONObject().apply {
                 put("username", username.trim())
                 put("email", cleanEmail)
@@ -109,7 +107,7 @@ class UserAuthService {
             val rawBody = response.body?.string() ?: ""
             if (response.isSuccessful) {
                 val resJson = try { JSONObject(rawBody) } catch (_: Exception) { JSONObject() }
-                val status = resJson.optString("status", "approved")
+                val status = resJson.optString("status", "pending")
                 val token = resJson.optString("access_token", "")
                 val role = resJson.optString("role", "STANDARD_USER")
                 val message = resJson.optString("message", "Registrace byla úspěšně odeslána a čeká na schválení administrátorem.")

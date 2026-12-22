@@ -45,7 +45,7 @@ data class ClientGateState(
             IntroHighlight(
                 id = "server_vault",
                 title = "Zero-Secret Cloud Orchestrace",
-                subtitle = "6 cloudových modelů, klíče a politiky šifrované v PostgreSQL 17 Server Vaultu bez klíčů v APK."
+                subtitle = "4 cloudové modely, klíče a politiky šifrované v PostgreSQL 17 Server Vaultu bez klíčů v APK."
             ),
             IntroHighlight(
                 id = "audit_forensics",
@@ -83,13 +83,13 @@ data class RoleQuotaSpec(
     val dailyRequests: Int = 120,
     val maxTokensPerRequest: Int = 4096,
     val maxConcurrentAgents: Int = 4,
-    val allowedTiers: List<String> = listOf("edge", "eco", "standard")
+    val allowedTiers: List<String> = listOf("eco", "standard")
 )
 
 data class UserPreferencesSpec(
     val language: String = "CS",
     val ecoMode: Boolean = false,
-    val preferredModel: String = "gemini-3.5-flash",
+    val preferredModel: String = "gemini-3.5-flash-lite",
     val experienceMode: String = "STANDARD",
     val priorityProfile: String = "Balanced Core",
     val ttsEnabled: Boolean = false
@@ -133,7 +133,7 @@ data class PoolRuntimeSlotState(
 )
 
 data class AdminExecutionConfig(
-    val executionModel: String = "gemini-3.5-flash",
+    val executionModel: String = "gemini-3.5-flash-lite",
     val cascadeMode: String = "all",
     val keyRotationMode: String = "AUTO",
     val pinnedKeySlot: String? = null,
@@ -210,9 +210,9 @@ object DynamicRuntimeConfigManager {
 
     val UNIFIED_FALLBACK_MODELS = listOf(
         RemoteModelSpec(
-            modelId = "gemini-3.5-flash",
+            modelId = "gemini-3.5-flash-lite",
             provider = "gemini",
-            displayName = "Gemini 3.5 Flash (ECO)",
+            displayName = "Gemini 3.5 Flash-Lite (ECO)",
             tier = "eco",
             capabilities = listOf("text", "vision", "ocr", "document", "dialectic"),
             priority = 10,
@@ -221,34 +221,12 @@ object DynamicRuntimeConfigManager {
             isDefaultPro = false
         ),
         RemoteModelSpec(
-            modelId = "gemini-2.5-flash",
+            modelId = "gemini-3.8-flash",
             provider = "gemini",
-            displayName = "Gemini 2.5 Flash",
-            tier = "eco",
-            capabilities = listOf("text", "vision", "ocr", "document", "dialectic"),
-            priority = 20,
-            maxTokens = 8192,
-            isDefaultEco = false,
-            isDefaultPro = false
-        ),
-        RemoteModelSpec(
-            modelId = "gemini-flash-latest",
-            provider = "gemini",
-            displayName = "Gemini Flash Latest",
-            tier = "eco",
-            capabilities = listOf("text", "vision", "ocr", "document"),
-            priority = 30,
-            maxTokens = 4096,
-            isDefaultEco = false,
-            isDefaultPro = false
-        ),
-        RemoteModelSpec(
-            modelId = "gemini-3.1-pro-preview",
-            provider = "gemini",
-            displayName = "Gemini 3.1 Pro (Syntéza)",
+            displayName = "Gemini 3.8 Flash (PRO — od 1.1.2027 $1.50/$7.50 za 1M)",
             tier = "pro",
-            capabilities = listOf("text", "vision", "document", "dialectic", "compare"),
-            priority = 40,
+            capabilities = listOf("text", "vision", "ocr", "document", "dialectic", "compare"),
+            priority = 20,
             maxTokens = 16384,
             isDefaultEco = false,
             isDefaultPro = true
@@ -304,7 +282,9 @@ object DynamicRuntimeConfigManager {
         "admin_vault_sequence" to "/api/v1/admin/vault/sequence",
         "admin_config_models" to "/api/v1/admin/config/models",
         "admin_config_prompts" to "/api/v1/admin/config/prompts",
-        "admin_config_flags" to "/api/v1/admin/config/flags"
+        "admin_config_flags" to "/api/v1/admin/config/flags",
+        "admin_iam_users" to "/api/admin/iam/users",
+        "admin_iam_approvals" to "/api/admin/iam/approvals"
     )
 
     fun requireSecureBackendUrl(rawUrl: String): String {
@@ -333,11 +313,27 @@ object DynamicRuntimeConfigManager {
         return _bootstrapConfig.value?.featureFlags?.get(flagKey) ?: default
     }
 
+    private val DISALLOWED_LEGACY_MODEL_IDS = setOf(
+        "gemma4:e4b",
+        "gemini-2.5-flash"
+    )
+
+    private fun isAllowedCloudModel(spec: RemoteModelSpec): Boolean {
+        val prov = spec.provider.trim().lowercase()
+        val id = spec.modelId.trim().lowercase()
+        val tier = spec.tier.trim().lowercase()
+        if (id in DISALLOWED_LEGACY_MODEL_IDS) return false
+        if (tier == "edge" || tier == "local") return false
+        if (prov.contains("local") || prov.contains("ollama") || prov.contains("gemma4")) return false
+        if (id.startsWith("gemma4")) return false
+        return true
+    }
+
     fun getUnifiedModels(
         isAdmin: Boolean = OmnisAuthService.effectiveRole() == UserRole.ADMIN_OPERATOR,
         userRole: String? = OmnisAuthService.effectiveRole().name
     ): List<RemoteModelSpec> {
-        val remote = _bootstrapConfig.value?.models
+        val remote = _bootstrapConfig.value?.models?.filter(::isAllowedCloudModel)
         if (!remote.isNullOrEmpty()) {
             return remote.sortedBy { it.priority }
         }
@@ -345,9 +341,9 @@ object DynamicRuntimeConfigManager {
             userRole?.equals("ADMIN_OPERATOR", ignoreCase = true) == true ||
             userRole?.equals("AUDITOR", ignoreCase = true) == true
         return if (effectiveProAllowed) {
-            UNIFIED_FALLBACK_MODELS
+            UNIFIED_FALLBACK_MODELS.filter(::isAllowedCloudModel)
         } else {
-            UNIFIED_FALLBACK_MODELS.filter { it.tier != "pro" }
+            UNIFIED_FALLBACK_MODELS.filter { isAllowedCloudModel(it) && it.tier != "pro" }
         }
     }
 
@@ -362,9 +358,9 @@ object DynamicRuntimeConfigManager {
             models.firstOrNull { it.isDefaultEco }?.let { return it.modelId }
         } else {
             models.firstOrNull { it.isDefaultPro }?.let { return it.modelId }
-            models.firstOrNull { it.modelId == "gemini-2.5-flash" }?.let { return it.modelId }
+            models.firstOrNull { it.modelId == "gemini-3.8-flash" }?.let { return it.modelId }
         }
-        return models.firstOrNull()?.modelId ?: "gemini-3.5-flash"
+        return models.firstOrNull()?.modelId ?: "gemini-3.5-flash-lite"
     }
 
     fun getEffectiveExecutionModel(ecoMode: Boolean = false): String {
@@ -861,7 +857,7 @@ object DynamicRuntimeConfigManager {
                 isReachable = isReach,
                 unavailableReason = unavailReason
             )
-        }
+        }.filter(::isAllowedCloudModel)
 
         val personasArr = root.optJSONArray("personas") ?: JSONArray()
         val personas = (0 until personasArr.length()).map { i ->
@@ -888,7 +884,7 @@ object DynamicRuntimeConfigManager {
         val prefs = UserPreferencesSpec(
             language = prefObj.optString("language", "CS"),
             ecoMode = prefObj.optBoolean("eco_mode", false),
-            preferredModel = prefObj.optString("preferred_model", "gemini-3.5-flash"),
+            preferredModel = prefObj.optString("preferred_model", "gemini-3.5-flash-lite"),
             experienceMode = prefObj.optString("experience_mode", "STANDARD"),
             priorityProfile = prefObj.optString("priority_profile", "Balanced Core"),
             ttsEnabled = prefObj.optBoolean("tts_enabled", false)
@@ -937,7 +933,7 @@ object DynamicRuntimeConfigManager {
             )
         }
         return AdminExecutionConfig(
-            executionModel = obj.optString("execution_model", "gemini-3.5-flash").ifBlank { "gemini-3.5-flash" },
+            executionModel = obj.optString("execution_model", "gemini-3.5-flash-lite").ifBlank { "gemini-3.5-flash-lite" },
             cascadeMode = obj.optString("cascade_mode", "all"),
             keyRotationMode = obj.optString("key_rotation_mode", "AUTO").uppercase(),
             pinnedKeySlot = if (obj.isNull("pinned_key_slot")) null else obj.optString("pinned_key_slot", "").takeIf { it.isNotBlank() },

@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 logger = logging.getLogger("omnis.inference")
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.config import is_production_env
@@ -43,6 +43,8 @@ inference_router = APIRouter(prefix="/api/v1/inference", tags=["AKGE-8D Inferenc
 
 
 class InferenceAnalyzeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     query: str = Field(..., min_length=1, max_length=16000)
     domain_scores: Dict[str, float] = Field(default_factory=dict)
     priority_profile: str = Field(default="Balanced Core")

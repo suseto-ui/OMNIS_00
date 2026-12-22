@@ -53,10 +53,8 @@ ALLOWED_DOCUMENT_MIMES: Tuple[str, ...] = (
 )
 
 DEFAULT_MODEL_WHITELIST: Set[str] = {
-    "gemini-3.5-flash",
-    "gemini-2.5-flash",
-    "gemini-flash-latest",
-    "gemini-3.1-pro-preview",
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
     "llama-3.3-70b-versatile",
     "openrouter/free",
 }
@@ -132,8 +130,8 @@ def estimate_messages_tokens(messages: List[Dict[str, str]]) -> int:
 
 
 def estimate_cost_usd(prompt_tokens: int, completion_tokens: int) -> float:
-    # Konzervativní horní odhad nákladů ($0.35 / 1M vstup, $1.05 / 1M výstup)
-    cost = (max(0, prompt_tokens) * 0.00000035) + (max(0, completion_tokens) * 0.00000105)
+    # Konzervativní horní odhad nákladů pro gemini-3.8-flash po zdvojnásobení od 1.1.2027 ($1.50 / 1M vstup, $7.50 / 1M výstup)
+    cost = (max(0, prompt_tokens) * 0.00000150) + (max(0, completion_tokens) * 0.00000750)
     return round(cost, 6)
 
 
@@ -152,6 +150,76 @@ class CascadeMessageSchema(BaseModel):
         return cleaned
 
 
+VALID_PROVIDER_MODES: Tuple[str, ...] = ("groq", "gemini", "openrouter", "all")
+VALID_QUALITY_TIERS: Tuple[str, ...] = ("eco", "pro")
+
+
+def normalize_legacy_routing_aliases(raw: Any) -> Any:
+    """
+    Dočasný striktně validovaný normalizátor pro sjednocení kontraktu provider_mode / quality_tier.
+    Přijímá legacy pole `override_mode` a `mode`:
+    - hodnoty z VALID_PROVIDER_MODES -> `provider_mode`
+    - hodnoty z VALID_QUALITY_TIERS ("eco", "pro") -> `quality_tier`
+    Neznámé nebo konfliktní hodnoty vyvolají ValueError (HTTP 422).
+    """
+    if not isinstance(raw, dict):
+        return raw
+    data = dict(raw)
+
+    explicit_provider = data.get("provider_mode")
+    if explicit_provider is not None:
+        if not isinstance(explicit_provider, str):
+            raise ValueError("Pole 'provider_mode' musí být řetězec.")
+        cleaned_provider = explicit_provider.strip().lower()
+        data["provider_mode"] = cleaned_provider or None
+    else:
+        data["provider_mode"] = None
+
+    explicit_tier = data.get("quality_tier")
+    if explicit_tier is not None:
+        if not isinstance(explicit_tier, str):
+            raise ValueError("Pole 'quality_tier' musí být řetězec.")
+        cleaned_tier = explicit_tier.strip().lower()
+        data["quality_tier"] = cleaned_tier or None
+    else:
+        data["quality_tier"] = None
+
+    for legacy_field in ("override_mode", "mode"):
+        if legacy_field not in data:
+            continue
+        legacy_raw = data.pop(legacy_field)
+        if legacy_raw is None:
+            continue
+        if not isinstance(legacy_raw, str):
+            raise ValueError(f"Pole '{legacy_field}' musí být řetězec.")
+        legacy_val = legacy_raw.strip().lower()
+        if not legacy_val:
+            continue
+        if legacy_val in VALID_PROVIDER_MODES:
+            if data["provider_mode"] is not None and data["provider_mode"] != legacy_val:
+                raise ValueError(
+                    f"Konflikt routing parametrů: '{legacy_field}={legacy_val}' vs 'provider_mode={data['provider_mode']}'."
+                )
+            data["provider_mode"] = legacy_val
+        elif legacy_val in VALID_QUALITY_TIERS:
+            if data["quality_tier"] is not None and data["quality_tier"] != legacy_val:
+                raise ValueError(
+                    f"Konflikt routing parametrů: '{legacy_field}={legacy_val}' vs 'quality_tier={data['quality_tier']}'."
+                )
+            data["quality_tier"] = legacy_val
+        else:
+            raise ValueError(
+                f"Neplatná hodnota '{legacy_field}={legacy_val}'. "
+                f"Povolené provider_mode: {VALID_PROVIDER_MODES}; quality_tier: {VALID_QUALITY_TIERS}."
+            )
+
+    if data["provider_mode"] is None and "provider_mode" not in raw:
+        data.pop("provider_mode", None)
+    if data["quality_tier"] is None and "quality_tier" not in raw:
+        data.pop("quality_tier", None)
+    return data
+
+
 class CascadeInferenceRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
@@ -161,9 +229,8 @@ class CascadeInferenceRequest(BaseModel):
         max_length=MAX_CASCADE_MESSAGES,
     )
     prompt: Optional[str] = Field(default=None, min_length=1, max_length=MAX_MESSAGE_CHARS)
-    provider_mode: Optional[Literal["gemma4_local", "groq", "gemini", "openrouter", "all"]] = Field(
+    provider_mode: Optional[Literal["groq", "gemini", "openrouter", "all"]] = Field(
         default=None,
-        validation_alias=AliasChoices("provider_mode", "mode"),
     )
     quality_tier: Optional[Literal["eco", "pro"]] = None
     model: Optional[str] = Field(default=None, min_length=2, max_length=128)
@@ -172,6 +239,11 @@ class CascadeInferenceRequest(BaseModel):
     temperature: Optional[float] = Field(default=None, ge=0.0, le=2.0)
     experience_mode: Optional[str] = Field(default=None, max_length=32)
     eco_mode: Optional[bool] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_legacy_aliases(cls, raw: Any) -> Any:
+        return normalize_legacy_routing_aliases(raw)
 
     @property
     def mode(self) -> Optional[str]:

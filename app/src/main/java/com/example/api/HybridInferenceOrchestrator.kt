@@ -121,31 +121,38 @@ object HybridInferenceOrchestrator {
         )
 
         return if (!intercept.isProceedAllowed) {
+            val answerText = if (intercept.executionMode == "CIRCUIT_OPEN") {
+                val retrySec = OmnisCircuitBreaker.telemetry.value.cooldownRemainingSeconds
+                if (retrySec > 0L) {
+                    "Služba je dočasně vytížená. Další pokus bude možný za $retrySec s."
+                } else {
+                    "Služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu."
+                }
+            } else {
+                "EXPLICIT GROUNDED REFUSAL: ${intercept.diagnosticNote}"
+            }
             HybridOrchestrationOutcome(
                 routeMode = HybridRouteMode.OFFLINE_FALLBACK,
-                answer = "EXPLICIT GROUNDED REFUSAL: ${intercept.diagnosticNote}",
-                latencyMs = System.currentTimeMillis() - startMs,
-                isFallbackTriggered = true,
-                diagnosticNote = intercept.diagnosticNote
-            )
-        } else if (intercept.executionMode == "OFFLINE_SIMULATION" && !intercept.cachedAnswer.isNullOrBlank()) {
-            HybridOrchestrationOutcome(
-                routeMode = HybridRouteMode.OFFLINE_FALLBACK,
-                answer = intercept.cachedAnswer,
+                answer = answerText,
                 latencyMs = System.currentTimeMillis() - startMs,
                 isFallbackTriggered = true,
                 diagnosticNote = intercept.diagnosticNote
             )
         } else {
-            val offline = OmnisCircuitBreaker.executeOfflineSimulation(context, prompt, domain)
+            val retrySec = OmnisCircuitBreaker.telemetry.value.cooldownRemainingSeconds
             val reason = if (!capability.meetsMinRamThreshold) {
-                "Hardware gate (< 4 GB RAM) delegated safely."
+                "Hardware gate (< 4 GB RAM): local fast-path skipped; online cloud gateway required."
             } else {
-                "Fast-path exceeded ${FAST_PATH_BUDGET_MS}ms budget (${elapsedBeforeFallback}ms); cloud/fallback delegation active."
+                "Fast-path exceeded ${FAST_PATH_BUDGET_MS}ms budget (${elapsedBeforeFallback}ms); online cloud gateway required."
+            }
+            val standbyNotice = if (retrySec > 0L) {
+                "Služba je dočasně vytížená. Další pokus bude možný za $retrySec s."
+            } else {
+                "Lokální rychlá cesta není k dispozici; pro zpracování je vyžadováno online spojení na cloudovou bránu."
             }
             HybridOrchestrationOutcome(
-                routeMode = HybridRouteMode.CLOUD_DELEGATED,
-                answer = offline.answer,
+                routeMode = HybridRouteMode.OFFLINE_FALLBACK,
+                answer = standbyNotice,
                 latencyMs = System.currentTimeMillis() - startMs,
                 isFallbackTriggered = true,
                 diagnosticNote = reason

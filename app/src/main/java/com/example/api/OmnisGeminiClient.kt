@@ -115,15 +115,13 @@ object OmnisGeminiClient {
     val circuitBreaker = OmnisCircuitBreaker(failureThreshold = 2, syncWithGlobalGateway = true)
 
     val PRIMARY_TEXT_MODELS = listOf(
-        "gemini-3.5-flash",
-        "gemini-2.5-flash",
-        "gemini-flash-latest"
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash"
     )
 
     val VISION_MODELS = listOf(
-        "gemini-3.5-flash",
-        "gemini-2.5-flash",
-        "gemini-flash-latest"
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash"
     )
 
     private val _activeModel = MutableStateFlow("omnis-backend-proxy")

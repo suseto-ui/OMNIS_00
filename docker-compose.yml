@@ -115,7 +115,7 @@ services:
       REQUIRE_APP_CHECK: ${REQUIRE_APP_CHECK:-false}
       AGE_GRAPH_NAME: ${AGE_GRAPH_NAME:-omnis_causal_graph}
       LLM_PROVIDER_MODE: ${LLM_PROVIDER_MODE:-all}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
       GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-gemini-embedding-001}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}

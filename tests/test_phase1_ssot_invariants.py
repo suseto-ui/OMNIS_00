@@ -237,7 +237,7 @@ class TestPhase1SsotContracts(unittest.TestCase):
         self.assertIn("0002_schema_variable_parity", mig_0003)
 
         snap = _ssot.VaultSnapshot(
-            active_admin_model_id="gemini-3.5-flash",
+            active_admin_model_id="gemini-3.5-flash-lite",
             selection_mode=_ssot.VaultSelectionMode.AUTO_ROTATION,
             total_key_count=8,
             active_key_count=7,
@@ -256,7 +256,7 @@ class TestPhase1SsotContracts(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             _ssot.VaultSnapshot(
-                active_admin_model_id="gemini-3.5-flash",
+                active_admin_model_id="gemini-3.5-flash-lite",
                 selection_mode=_ssot.VaultSelectionMode.AUTO_ROTATION,
                 total_key_count=8,
                 active_key_count=7,

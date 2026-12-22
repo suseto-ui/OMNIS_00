@@ -201,7 +201,7 @@ private fun SigmaMethodologySection(userRole: UserRole) {
         if (userRole == UserRole.ADMIN_OPERATOR) {
             SigmaCard(
                 title = "SYSTÉMOVÝ JISTIČ (BREAKER)",
-                description = "Ochrana před přetížením a kaskádovým selháním včetně automatického HTTP 429 Retry-After cooldownu (5–300 s) a stavu HALF-OPEN.",
+                description = "Ochrana před přetížením a kaskádovým selháním včetně automatického HTTP 429 Retry-After cooldownu (5–86 400 s) a stavu HALF-OPEN.",
                 icon = Icons.Default.ElectricBolt,
                 color = Color.Red
             )
@@ -256,7 +256,7 @@ private fun FullModulesManualSection(userRole: UserRole) {
                 "Sémantická Brána & Dual-Gate G1–G6: Kontroluje vstupní dotaz i vygenerovanou odpověď přes Zero-Secret proxy (/api/v1/inference/*), povyšuje nejasné prompty na standard [Doména] + [Akce] + [Kritérium] a při výpadku aktivuje pohotovostní režim jističe.",
                 "Gatekeeper G1–G6 před Maticí Dopadů: Postupně validuje a sanitizuje data přes všech 6 bran (G1–G6), každou operaci zaznamenává do auditního systému a při NaN, Inf nebo nulovém vektoru řetězec přeruší výjimkou GatekeeperChainException.",
                 "Multimodální Photo Picker, Server OCR & STT: Bezpečný výběr médií přes Android Photo Picker (bez širokých oprávnění úložiště), serverové OCR (/api/v1/inference/vision-ocr) a hlasové diktování.",
-                "Konverzační vlákna & Stavový Banner: Správa skutečných vláken z Room v19 (+ Nové, přepínání, přejmenování, mazání s potvrzením) a přesný HTTP 429 cooldown (5–300 s) v ChatStatusBanner."
+                "Konverzační vlákna & Stavový Banner: Správa skutečných vláken z Room v19 (+ Nové, přepínání, přejmenování, mazání s potvrzením) a přesný HTTP 429 cooldown (5–86 400 s) v ChatStatusBanner."
             ) else listOf(
                 "Kokpit & Rychlé akce: KPI H_w composite, 8D radar, karta 28-párová provázanost, Synchronizace Outbox z reálné fronty a 3 rychlé čipy pro analýzu matice, priorit cílů a prověrku NIS2.",
                 "Kognitivní Chat & Dual-Gate: Zadávejte strukturované dotazy podle vzoru [Doména] + [Akce] + [Kritérium]; vstup i výstup hlídá štít Gatekeeper G1–G6 a skutečná vlákna se spravují v bočním panelu s potvrzením mazání.",
@@ -309,7 +309,7 @@ private fun FullModulesManualSection(userRole: UserRole) {
                 summary = "Fail-safe mechanismus chránící klientskou i serverovou LLM kaskádu před kaskádovým selháním a rate-limity.",
                 details = listOf(
                     "Stavový Automat: CLOSED (normální provoz) -> OPEN (odpojení při opakovaném selhání nebo HTTP 429) -> HALF-OPEN (ověřovací sonda).",
-                    "HTTP 429 Retry-After Cooldown: Jistič respektuje hlavičku Retry-After v bezpečném rozmezí 5–300 s a informuje uživatele přes ChatStatusBanner.",
+                    "HTTP 429 Retry-After Cooldown: Jistič respektuje hlavičku Retry-After v bezpečném rozmezí 5–86 400 s (včetně denních kvót do UTC půlnoci) a informuje uživatele přes ChatStatusBanner.",
                     "Manuální vypnutí a reset: Operátor může jistič okamžitě vypnout nebo autorizovaně resetovat po stabilizaci backendu."
                 )
             )
@@ -334,7 +334,7 @@ private fun FullModulesManualSection(userRole: UserRole) {
                 details = listOf(
                     "Auditní Logy & ZK Ledger: Neodstranitelný SHA-256 řetězec všech operací Gatekeeper G1–G6, výjimek GatekeeperChainException a zásahů operátora.",
                     "Metriky Latence: Trasování délky odezvy sítě, inferenčního času modelu a databázových operací.",
-                    "Spotřeba Tokenů: Monitorování přidělených kvót rolí a automatické přepínání serverové cloudové kaskády (Groq, Gemini, OpenRouter — 6 kanonických modelů bez lokální AI) ze šifrovaného Server Vaultu."
+                    "Spotřeba Tokenů: Monitorování přidělených kvót rolí a automatické přepínání serverové cloudové kaskády (Groq, Gemini, OpenRouter — 4 kanonické cloudové modely bez lokální AI) ze šifrovaného Server Vaultu."
                 )
             )
         }
@@ -418,7 +418,7 @@ private fun FaqAndTooltipsSection(userRole: UserRole) {
             )
             FaqItem(
                 question = "Jak bezpečně resetovat jistič systému (Circuit Breaker) a co znamená HTTP 429 cooldown?",
-                answer = "Při přetížení LLM providera (HTTP 429) jistič automaticky respektuje hlavičku Retry-After v rozsahu 5–300 s, zobrazí v chatu ChatStatusBanner a přepne do pohotovostního režimu (Standby). Po uplynutí cooldownu přejde do stavu HALF-OPEN, nebo jej operátor může po kontrole Telemetrie či Server Vaultu ručně resetovat v horní liště či Admin Hubu."
+                answer = "Při přetížení LLM providera (HTTP 429) jistič automaticky respektuje hlavičku Retry-After v rozsahu 5–86 400 s (včetně denních kvót do UTC půlnoci), zobrazí v chatu ChatStatusBanner a přepne do pohotovostního režimu (Standby). Po uplynutí cooldownu přejde do stavu HALF-OPEN, nebo jej operátor může po kontrole Telemetrie či Server Vaultu ručně resetovat v horní liště či Admin Hubu."
             )
             FaqItem(
                 question = "Kdy použít Prompt & Forenzní Lab?",

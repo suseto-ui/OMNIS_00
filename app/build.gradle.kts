@@ -84,6 +84,44 @@ android {
             assets.srcDirs(files("$projectDir/schemas"))
         }
     }
+    bundle {
+        abi {
+            enableSplit = true
+        }
+        density {
+            enableSplit = true
+        }
+        language {
+            enableSplit = true
+        }
+    }
+    val enableAbiSplits = project.findProperty("OMNIS_ENABLE_ABI_SPLITS")
+        ?.toString()
+        ?.equals("true", ignoreCase = true) == true
+    if (enableAbiSplits) {
+        splits {
+            abi {
+                isEnable = true
+                reset()
+                include("arm64-v8a", "armeabi-v7a")
+                isUniversalApk = true
+            }
+        }
+    }
+    packaging {
+        resources {
+            excludes += listOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "/META-INF/LICENSE*",
+                "/META-INF/NOTICE*",
+                "/META-INF/DEPENDENCIES",
+                "/META-INF/INDEX.LIST",
+                "/META-INF/COPYING*",
+                "/META-INF/io.netty.versions.properties",
+                "/META-INF/proguard/*"
+            )
+        }
+    }
 }
 
 ksp {
@@ -134,8 +172,9 @@ dependencies {
     // Coil
     implementation(libs.coil.compose)
 
-    // SQLCipher
-    implementation("net.zetetic:sqlcipher-android:4.5.4@aar")
+    // SQLCipher (4.9.0 — podpora 16 KB page size pro Android 15+)
+    implementation("net.zetetic:sqlcipher-android:4.9.0@aar")
+    implementation("androidx.sqlite:sqlite:2.4.0")
 
     // Background Batch Sync (WorkManager)
     implementation(libs.androidx.work.runtime.ktx)

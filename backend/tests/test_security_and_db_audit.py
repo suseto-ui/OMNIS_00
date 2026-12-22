@@ -19,6 +19,7 @@ import unittest
 import uuid
 from contextlib import contextmanager
 from datetime import timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 from backend.app.llm_cascade import ProviderCircuitBreaker, parse_retry_after_seconds
@@ -264,12 +265,15 @@ class TestOwaspMiddlewareRateLimitSchemasAndWs(unittest.TestCase):
             "X-Frame-Options",
             "X-XSS-Protection",
             "Referrer-Policy",
-            "Strict-Transport-Security",
             "Permissions-Policy",
             "Cross-Origin-Resource-Policy",
             "Cross-Origin-Opener-Policy",
         ):
             self.assertIn(header_name, livez.headers, f"Missing OWASP header: {header_name}")
+        # M-12: HSTS is set exclusively at the Caddy TLS terminator to avoid duplicate headers.
+        self.assertNotIn("Strict-Transport-Security", livez.headers)
+        caddyfile = (Path(__file__).resolve().parents[2] / "Caddyfile").read_text(encoding="utf-8")
+        self.assertIn("Strict-Transport-Security", caddyfile)
         self.assertEqual(livez.headers["X-Content-Type-Options"], "nosniff")
         self.assertEqual(livez.headers["X-Frame-Options"], "DENY")
 

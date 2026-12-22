@@ -1,7 +1,8 @@
 # O.M.N.I.S. v4.5.0-GA Master Index & Driven Dependency Map
 
 - **Verze aplikace / Topologie:** `v4.5.0-GA` (`versionCode = 450`, `applicationId = com.aistudio.omnis.app.bnndfx`, **Zero-Secret Thin Client + PostgreSQL Server Vault**)
-- **Edge & Server Databáze:** Room **v19** (`omnis_local_db` + `omnis_sync_outbox` + `omnis_local_vectors_64d`, SQLCipher AES-256-CBC) ↔ **PostgreSQL 17** (`secret_vault`, `runtime_config`, `model_registry`, `prompt_policies`, `pgvector`, `Apache AGE`, `zk_audit_ledger`)
+- **Edge & Server Databáze:** Room **v19** (`omnis_encrypted_db` + `omnis_sync_outbox` + `omnis_local_vectors_64d`, SQLCipher `4.9.0` 16 KB page size AES-256-CBC) ↔ **PostgreSQL 17** (`secret_vault`, `runtime_config`, `model_registry`, `prompt_policies`, `pgvector`, `Apache AGE`, `zk_audit_ledger`)
+- **Kanonické cloudové modely (4, prosinec 2026):** `eco` = `gemini-3.5-flash-lite`, `pro` = `gemini-3.8-flash` (od `1.1.2027` `$1.50/$7.50` za 1M tokenů), `llama-3.3-70b-versatile`, `openrouter/free` (lokální `gemma4:e4b`/`gemma4_local`/Ollama, tier `edge` i deprecovaný `gemini-2.5-flash` odstraněny)
 - **Navigační Mapa (`OmnisTab`):** 26 obrazovek (18 uživatelských v `UserTabRouter` + 8 exkluzivních pro `ADMIN_OPERATOR` v `AdminTabRouter`)
 - **Konsolidované CI/CD & OCI:** `.github/workflows/production-ci-cd.yml`, `.github/workflows/deploy.yml`, `scripts/deploy_oci_ps.ps1`, `scripts/deploy_oracle_cloud.sh`
 

@@ -490,7 +490,7 @@ fun SettingsView(
                 mutableStateOf(
                     bootstrapConfig?.preferences?.preferredModel?.takeIf { it.isNotBlank() }
                         ?: modelOptions.firstOrNull()?.first
-                        ?: "gemini-3.5-flash"
+                        ?: "gemini-3.5-flash-lite"
                 )
             }
             var modelSyncStatus by remember { mutableStateOf<String?>(null) }
@@ -603,7 +603,7 @@ fun SettingsView(
                 mutableStateOf(
                     currentExecCfg?.executionModel?.takeIf { it.isNotBlank() }
                         ?: unifiedModels.firstOrNull()?.modelId
-                        ?: "gemini-3.5-flash"
+                        ?: "gemini-3.5-flash-lite"
                 )
             }
             var selectedKeyMode by remember(currentExecCfg?.keyRotationMode) {

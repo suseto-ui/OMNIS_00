@@ -2,7 +2,7 @@
 """
 O.M.N.I.S. APEX v4.5.0-GA — Bezklíčový / Read-Only Proxy Smoke Check
 Ověřuje živý běžící backend přes /livez, /readyz, /api/v1/admin/config/models
-a testuje kaskádu pro všech 6 kanonických modelů přes POST /api/v1/inference/cascade.
+a testuje kaskádu pro všechny 4 kanonické cloudové modely přes POST /api/v1/inference/cascade.
 Nikdy nevypisuje API klíče ani Bearer tokeny.
 """
 
@@ -17,10 +17,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 CANONICAL_MODELS: Tuple[str, ...] = (
-    "gemini-3.5-flash",
-    "gemini-2.5-flash",
-    "gemini-flash-latest",
-    "gemini-3.1-pro-preview",
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
     "llama-3.3-70b-versatile",
     "openrouter/free",
 )
@@ -198,7 +196,7 @@ def run_smoke_check(
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Read-only / bezklíčový smoke check OMNIS proxy a 6 kanonických modelů."
+        description="Read-only / bezklíčový smoke check OMNIS proxy a 4 kanonických cloudových modelů."
     )
     parser.add_argument(
         "--base-url",

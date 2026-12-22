@@ -12,7 +12,7 @@ import time
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, status
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.llm_cascade import get_llm_cascade
@@ -27,6 +27,7 @@ from backend.security.rate_limit_guard import (
     estimate_messages_tokens,
     estimate_tokens,
     get_inference_timeout_seconds,
+    normalize_legacy_routing_aliases,
     rate_limiter,
     run_with_timeout,
 )
@@ -53,15 +54,19 @@ class HybridOmnisProcessRequest(BaseModel):
 
     user_input: Optional[str] = Field(default=None, min_length=1, max_length=16000)
     domain: Optional[str] = Field(default=None, min_length=2, max_length=64)
-    provider_mode: Optional[Literal["gemma4_local", "groq", "gemini", "openrouter", "all"]] = Field(
+    provider_mode: Optional[Literal["groq", "gemini", "openrouter", "all"]] = Field(
         default=None,
-        validation_alias=AliasChoices("provider_mode", "mode"),
     )
     quality_tier: Optional[Literal["eco", "pro"]] = None
     model: Optional[str] = Field(default=None, min_length=2, max_length=128)
     key_slot: Optional[str] = Field(default=None, min_length=2, max_length=80)
     experience_mode: Optional[str] = Field(default="STANDARD", max_length=32)
     eco_mode: Optional[bool] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_legacy_aliases(cls, raw: Any) -> Any:
+        return normalize_legacy_routing_aliases(raw)
 
     @property
     def mode(self) -> Optional[str]:

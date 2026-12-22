@@ -79,7 +79,7 @@ DEFAULT_RUNTIME_CONFIGS: List[Dict[str, Any]] = [
                 {
                     "id": "server_vault",
                     "title": "Zero-Secret Cloud Orchestrace",
-                    "subtitle": "6 cloudových modelů, klíče a politiky šifrované v PostgreSQL 17 Server Vaultu bez klíčů v APK.",
+                    "subtitle": "4 cloudové modely, klíče a politiky šifrované v PostgreSQL 17 Server Vaultu bez klíčů v APK.",
                 },
                 {
                     "id": "audit_forensics",
@@ -114,19 +114,19 @@ DEFAULT_RUNTIME_CONFIGS: List[Dict[str, Any]] = [
                 "daily_requests": 120,
                 "max_tokens_per_request": 4096,
                 "max_concurrent_agents": 4,
-                "allowed_tiers": ["edge", "eco", "standard"],
+                "allowed_tiers": ["eco", "standard"],
             },
             "AUDITOR": {
                 "daily_requests": 500,
                 "max_tokens_per_request": 8192,
                 "max_concurrent_agents": 4,
-                "allowed_tiers": ["edge", "eco", "standard", "pro"],
+                "allowed_tiers": ["eco", "standard", "pro"],
             },
             "ADMIN_OPERATOR": {
                 "daily_requests": 5000,
                 "max_tokens_per_request": 16384,
                 "max_concurrent_agents": 8,
-                "allowed_tiers": ["edge", "eco", "standard", "pro"],
+                "allowed_tiers": ["eco", "standard", "pro"],
             },
         },
     },
@@ -136,8 +136,8 @@ DEFAULT_RUNTIME_CONFIGS: List[Dict[str, Any]] = [
         "description": "Parametry směrování kaskády LLM poskytovatelů, 3-klíčové sekvence a ECO optimalizace.",
         "value_json": {
             "mode": "all",
-            "gemini_model": "gemini-3.5-flash",
-            "execution_model": "gemini-3.5-flash",
+            "gemini_model": "gemini-3.5-flash-lite",
+            "execution_model": "gemini-3.5-flash-lite",
             "key_rotation_mode": "AUTO",
             "pinned_key_slot": None,
             "allow_failover_on_manual": True,
@@ -166,15 +166,17 @@ DEFAULT_RUNTIME_CONFIGS: List[Dict[str, Any]] = [
             "admin_config_models": "/api/v1/admin/config/models",
             "admin_config_prompts": "/api/v1/admin/config/prompts",
             "admin_config_flags": "/api/v1/admin/config/flags",
+            "admin_iam_users": "/api/admin/iam/users",
+            "admin_iam_approvals": "/api/admin/iam/approvals",
         },
     },
 ]
 
 DEFAULT_MODELS: List[Dict[str, Any]] = [
     {
-        "model_id": "gemini-3.5-flash",
+        "model_id": "gemini-3.5-flash-lite",
         "provider": "gemini",
-        "display_name": "Gemini 3.5 Flash (ECO)",
+        "display_name": "Gemini 3.5 Flash-Lite (ECO)",
         "tier": "eco",
         "capabilities_json": ["text", "vision", "ocr", "document", "dialectic"],
         "allowed_roles_json": ["STANDARD_USER", "AUDITOR", "ADMIN_OPERATOR"],
@@ -185,39 +187,13 @@ DEFAULT_MODELS: List[Dict[str, Any]] = [
         "is_default_pro": False,
     },
     {
-        "model_id": "gemini-2.5-flash",
+        "model_id": "gemini-3.8-flash",
         "provider": "gemini",
-        "display_name": "Gemini 2.5 Flash",
-        "tier": "eco",
-        "capabilities_json": ["text", "vision", "ocr", "document", "dialectic"],
-        "allowed_roles_json": ["STANDARD_USER", "AUDITOR", "ADMIN_OPERATOR"],
-        "priority": 20,
-        "max_tokens": 8192,
-        "is_enabled": True,
-        "is_default_eco": False,
-        "is_default_pro": False,
-    },
-    {
-        "model_id": "gemini-flash-latest",
-        "provider": "gemini",
-        "display_name": "Gemini Flash Latest",
-        "tier": "eco",
-        "capabilities_json": ["text", "vision", "ocr", "document"],
-        "allowed_roles_json": ["STANDARD_USER", "AUDITOR", "ADMIN_OPERATOR"],
-        "priority": 30,
-        "max_tokens": 4096,
-        "is_enabled": True,
-        "is_default_eco": False,
-        "is_default_pro": False,
-    },
-    {
-        "model_id": "gemini-3.1-pro-preview",
-        "provider": "gemini",
-        "display_name": "Gemini 3.1 Pro (Syntéza)",
+        "display_name": "Gemini 3.8 Flash (PRO — od 1.1.2027 $1.50/$7.50 za 1M)",
         "tier": "pro",
-        "capabilities_json": ["text", "vision", "document", "dialectic", "compare"],
+        "capabilities_json": ["text", "vision", "ocr", "document", "dialectic", "compare"],
         "allowed_roles_json": ["AUDITOR", "ADMIN_OPERATOR"],
-        "priority": 40,
+        "priority": 20,
         "max_tokens": 16384,
         "is_enabled": True,
         "is_default_eco": False,
@@ -252,6 +228,22 @@ DEFAULT_MODELS: List[Dict[str, Any]] = [
         "is_default_pro": False,
     },
 ]
+
+
+DISALLOWED_LEGACY_MODEL_IDS = frozenset({"gemma4:e4b", "gemini-2.5-flash"})
+
+
+def _is_disallowed_model(model_id: str, provider: str, tier: str) -> bool:
+    mid = str(model_id or "").strip().lower()
+    prov = str(provider or "").strip().lower()
+    t = str(tier or "").strip().lower()
+    if mid in DISALLOWED_LEGACY_MODEL_IDS or mid.startswith("gemma4"):
+        return True
+    if t in ("edge", "local"):
+        return True
+    if "local" in prov or "ollama" in prov or "gemma4" in prov:
+        return True
+    return False
 
 
 def get_canonical_models() -> List[Dict[str, Any]]:
@@ -517,6 +509,15 @@ async def seed_defaults_and_reload_vault(db: AsyncSession) -> None:
         for cfg in DEFAULT_RUNTIME_CONFIGS:
             if not fs_get_doc("runtime_config", cfg["key"]):
                 fs_set_doc("runtime_config", cfg["key"], {**cfg, "version": 1, "updated_at": _now_iso()}, merge=False)
+        for existing_m in list(fs_list_collection("model_registry")):
+            em_id = str(existing_m.get("model_id", ""))
+            if _is_disallowed_model(em_id, str(existing_m.get("provider", "")), str(existing_m.get("tier", ""))):
+                existing_m["is_enabled"] = False
+                existing_m["is_available"] = False
+                existing_m["is_default_eco"] = False
+                existing_m["is_default_pro"] = False
+                existing_m["availability_reason"] = "removed_local_or_deprecated"
+                fs_set_doc("model_registry", em_id, existing_m, merge=False)
         for m in DEFAULT_MODELS:
             if not fs_get_doc("model_registry", m["model_id"]):
                 fs_set_doc("model_registry", m["model_id"], {**m, "updated_at": _now_iso()}, merge=False)
@@ -564,6 +565,15 @@ async def seed_defaults_and_reload_vault(db: AsyncSession) -> None:
                     version=1,
                 )
             )
+
+    existing_models_res = await db.execute(select(ModelRegistryEntry))
+    for existing_row in existing_models_res.scalars().all():
+        if _is_disallowed_model(existing_row.model_id, existing_row.provider, existing_row.tier):
+            existing_row.is_enabled = False
+            existing_row.is_available = False
+            existing_row.is_default_eco = False
+            existing_row.is_default_pro = False
+            existing_row.availability_reason = "removed_local_or_deprecated"
 
     for m in DEFAULT_MODELS:
         existing = await db.get(ModelRegistryEntry, m["model_id"])
@@ -909,6 +919,8 @@ async def build_bootstrap_payload(user: User, db: AsyncSession) -> Dict[str, Any
         roles = m.get("allowed_roles") if "allowed_roles" in m else m.get("allowed_roles_json", [])
         if not m.get("is_enabled", True):
             continue
+        if _is_disallowed_model(str(m.get("model_id", "")), str(m.get("provider", "")), str(m.get("tier", ""))):
+            continue
         if user_role == "ADMIN_OPERATOR" or not roles or user_role in roles:
             allowed_models.append(
                 {
@@ -1101,7 +1113,7 @@ async def get_admin_execution_config(db: AsyncSession) -> Dict[str, Any]:
         cascade_cfg.get("execution_model")
         or cascade_cfg.get("gemini_model")
         or get_llm_cascade().execution_model
-        or "gemini-3.5-flash"
+        or "gemini-3.5-flash-lite"
     )
     return {
         "execution_model": execution_model,
@@ -1754,6 +1766,10 @@ async def verify_model_registry_live(db: AsyncSession) -> Dict[str, Any]:
 
 async def upsert_model_entry(model_data: Dict[str, Any], admin_user: User, db: AsyncSession) -> Dict[str, Any]:
     model_id = str(model_data["model_id"]).strip()
+    provider_val = str(model_data.get("provider", "gemini")).strip().lower()
+    tier_val = str(model_data.get("tier", "eco")).strip().lower()
+    if _is_disallowed_model(model_id, provider_val, tier_val):
+        raise ValueError(f"Lokální nebo vyřazený model '{model_id}' ({provider_val}) není podporován.")
     is_available_val = bool(model_data.get("is_available", True))
     if not is_available_val and (model_data.get("is_default_eco") or model_data.get("is_default_pro")):
         raise ValueError(f"Nedostupný model '{model_id}' nelze nastavit jako výchozí.")

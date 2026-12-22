@@ -1,7 +1,7 @@
 from dataclasses import asdict
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,6 +9,11 @@ from backend.auth_router import get_current_user
 from backend.database import get_db, is_mock_session, set_pg_rls_context
 from backend.models import User
 from backend.gateway import GatekeeperChainException, GatekeeperG1G6
+from backend.security.rate_limit_guard import (
+    check_and_consume_persistent_quota,
+    estimate_tokens,
+    rate_limiter,
+)
 from backend.token_service import token_telemetry_service
 from .dev import track_token_usage
 from .omnis_pipeline import assemble_omnis_cognitive_cycle
@@ -25,13 +30,15 @@ class ProcessQueryRequest(BaseModel):
 
 @router.post("/process")
 async def process_query(
+    request: Request,
+    response: Response,
     payload: ProcessQueryRequest,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """
     Endpoint pro deterministickou 5-fázovou syntézu dotazu se striktním Pydantic schématem,
-    Gatekeeper G1-G6 ochranou a asynchronní DB relací.
+    autentizací, rate_limit_guard kvótou, Gatekeeper G1-G6 ochranou a asynchronní DB relací.
     """
     clean_query = payload.query.strip()
     if not clean_query:
@@ -45,6 +52,30 @@ async def process_query(
             status_code=exc.status_code,
             detail={"gate_id": exc.gate_id, "reason": exc.reason, "audit_hash": exc.audit_hash},
         ) from exc
+
+    est = token_telemetry_service.estimate_query_tokens(clean_query)
+    prompt_tokens = int(est["estimated_prompt_tokens"])
+
+    ticket = await rate_limiter.check_and_reserve(
+        request=request,
+        user=current_user,
+        estimated_input_tokens=prompt_tokens,
+        scope="inference",
+    )
+    persistent_headers: dict[str, str] = {}
+    if not is_mock_session(db):
+        persistent_res = await check_and_consume_persistent_quota(
+            db,
+            user_id=str(current_user.id),
+            role=current_user.role,
+            estimated_tokens=prompt_tokens,
+        )
+        persistent_headers = dict(persistent_res.get("headers") or {})
+
+    response.headers["X-RateLimit-Limit"] = persistent_headers.get("X-RateLimit-Limit", str(ticket.limit))
+    response.headers["X-RateLimit-Remaining"] = persistent_headers.get("X-RateLimit-Remaining", str(ticket.remaining))
+    if "Retry-After" in persistent_headers:
+        response.headers["Retry-After"] = persistent_headers["Retry-After"]
 
     await set_pg_rls_context(db, str(current_user.id), current_user.role)
 
@@ -85,9 +116,7 @@ async def process_query(
             await db.rollback()
             raise
 
-    est = token_telemetry_service.estimate_query_tokens(clean_query)
-    prompt_tokens = int(est["estimated_prompt_tokens"])
-    completion_tokens = max(1, len(result.formatted_answer) // 4)
+    completion_tokens = max(1, estimate_tokens(result.formatted_answer))
     total_tokens = prompt_tokens + completion_tokens
     est_cost_usd = round((total_tokens / 1000.0) * 0.0005, 6)
     usage = {
@@ -97,6 +126,14 @@ async def process_query(
         "cost_usd": est_cost_usd,
     }
     track_token_usage(usage)
+    await rate_limiter.record_usage_and_audit(
+        user=current_user,
+        db=db,
+        endpoint="/api/process",
+        model_used="omnis_deterministic_5phase",
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+    )
 
     return {
         "answer": result.formatted_answer,

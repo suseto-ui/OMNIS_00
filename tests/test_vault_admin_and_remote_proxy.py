@@ -199,10 +199,10 @@ def test_vault_crud_models_prompts_flags_on_sqlite_and_mock(
             pref_sq = sq_client.put(
                 "/api/v1/user/preferences",
                 headers=sq_std_h,
-                json={"preferred_model": "gemini-2.5-flash", "eco_mode": True},
+                json={"preferred_model": "gemini-3.5-flash-lite", "eco_mode": True},
             )
             assert pref_sq.status_code == 200
-            assert pref_sq.json()["preferences"]["preferred_model"] == "gemini-2.5-flash"
+            assert pref_sq.json()["preferences"]["preferred_model"] == "gemini-3.5-flash-lite"
             # Update existing UserProfile row
             pref_sq2 = sq_client.put(
                 "/api/v1/user/preferences",
@@ -345,7 +345,7 @@ def test_remote_inference_proxies_success_cascade_and_fallbacks(
 
     # 1. Vision OCR general + legal_audit + 503 když model nic nevrátí
     async def _raw_ok(**_kwargs):
-        return "Extrahovaný text faktury", "gemini-2.5-flash", None
+        return "Extrahovaný text faktury", "gemini-3.5-flash-lite", None
 
     monkeypatch.setattr(remote_router_module.cognitive_service, "generate_raw_text", _raw_ok)
     r_ocr = client.post(
@@ -390,7 +390,7 @@ def test_remote_inference_proxies_success_cascade_and_fallbacks(
     async def _raw_json(**_kwargs):
         return (
             '```json\n{"perspectives":[{"agent":"Architekt","stance":"SUPPORT","argument":"OK","confidence":0.9}],"synthesis":"S","resilience_score":0.91,"leverage_point":"LP"}\n```',
-            "gemini-2.5-flash",
+            "gemini-3.5-flash-lite",
             None,
         )
 
@@ -400,7 +400,7 @@ def test_remote_inference_proxies_success_cascade_and_fallbacks(
     assert r_d_json.json()["leverage_point"] == "LP"
 
     async def _raw_plain(**_kwargs):
-        return "Čistý text bez JSON bloku", "gemini-2.5-flash", None
+        return "Čistý text bez JSON bloku", "gemini-3.5-flash-lite", None
 
     monkeypatch.setattr(remote_router_module.cognitive_service, "generate_raw_text", _raw_plain)
     r_d_plain = client.post("/api/v1/inference/dialectic", headers=headers, json={"thesis": "Další validní teze"})
@@ -493,7 +493,7 @@ def test_admin_vault_sequence_manual_key_and_execution_model_rbac(
             json={"thesis": "Test key slot RBAC", "key_slot": "GEMINI_BACKUP_2"},
         ).status_code == 403
 
-        # Admin nastaví manuální slot GEMINI_BACKUP_2 + model gemini-3.1-pro-preview
+        # Admin nastaví manuální slot GEMINI_BACKUP_2 + model gemini-3.8-flash
         r_set = client.put(
             "/api/v1/admin/vault/sequence",
             headers=adm_headers,
@@ -501,20 +501,20 @@ def test_admin_vault_sequence_manual_key_and_execution_model_rbac(
                 "action": "SET_SLOT",
                 "slot_name": "GEMINI_BACKUP_2",
                 "mode": "MANUAL",
-                "execution_model": "gemini-3.1-pro-preview",
+                "execution_model": "gemini-3.8-flash",
             },
         )
         assert r_set.status_code == 200
         exec_cfg = r_set.json()["admin_execution_config"]
         assert exec_cfg["key_rotation_mode"] == "MANUAL"
         assert exec_cfg["pinned_key_slot"] == "GEMINI_BACKUP_2"
-        assert exec_cfg["execution_model"] == "gemini-3.1-pro-preview"
+        assert exec_cfg["execution_model"] == "gemini-3.8-flash"
 
         captured: dict = {}
 
         async def _capture_raw(**kwargs):
             captured.update(kwargs)
-            return '{"perspectives":[],"synthesis":"OK","resilience_score":0.9,"leverage_point":"LP"}', "gemini-3.1-pro-preview", None
+            return '{"perspectives":[],"synthesis":"OK","resilience_score":0.9,"leverage_point":"LP"}', "gemini-3.8-flash", None
 
         monkeypatch.setattr(remote_router_module.cognitive_service, "generate_raw_text", _capture_raw)
         r_dial = client.post(
@@ -524,18 +524,21 @@ def test_admin_vault_sequence_manual_key_and_execution_model_rbac(
         )
         assert r_dial.status_code == 200
         assert captured.get("preferred_slot") == "GEMINI_BACKUP_2"
-        assert captured.get("models", [None])[0] == "gemini-3.1-pro-preview"
+        assert captured.get("models", [None])[0] == "gemini-3.8-flash"
 
         # NEXT rotuje na GEMINI_BACKUP_3
         r_next = client.put("/api/v1/admin/vault/sequence", headers=adm_headers, json={"action": "NEXT"})
         assert r_next.status_code == 200
         assert r_next.json()["admin_execution_config"]["pinned_key_slot"] == "GEMINI_BACKUP_3"
 
-        # Bootstrap obsahuje sjednocený katalog 6 cloudových modelů pro admina a admin_execution_config
+        # Bootstrap obsahuje sjednocený katalog 4 cloudových modelů (bez lokálních/edge modelů)
         r_boot = client.get("/api/v1/config/bootstrap", headers=adm_headers)
         assert r_boot.status_code == 200
         boot_json = r_boot.json()
-        assert len({m["model_id"] for m in boot_json["models"]}) == 6
+        model_ids = {m["model_id"] for m in boot_json["models"]}
+        assert "gemma4:e4b" not in model_ids
+        assert "gemini-2.5-flash" not in model_ids
+        assert len(model_ids) == 4
         assert boot_json["admin_execution_config"]["pinned_key_slot"] == "GEMINI_BACKUP_3"
     finally:
         gemini_module.key_pool.entries = saved_entries
