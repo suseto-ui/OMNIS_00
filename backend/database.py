@@ -3,7 +3,6 @@ from __future__ import annotations
 import logging
 import math
 import os
-import ssl
 from pathlib import Path
 from typing import Any, AsyncGenerator, Dict, Iterable, List, Optional
 

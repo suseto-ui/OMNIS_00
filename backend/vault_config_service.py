@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.llm_cascade import get_llm_cascade
 from backend.config import _is_missing_or_placeholder, is_production_env
 from backend.database import DatabaseUnavailableError, is_mock_session, set_pg_rls_context
-from backend.gemini_service import CANONICAL_GEMINI_SLOTS, is_valid_gemini_key_format, key_pool
+from backend.gemini_service import CANONICAL_GEMINI_SLOTS, key_pool
 from backend.models import (
     AuditLog,
     ModelRegistryEntry,
@@ -32,7 +32,6 @@ from backend.models import (
 from backend.schemas.ssot import (
     BillingTier,
     ROTATION_NOTICE_SLOTS,
-    VaultProvider,
     VaultSelectionMode,
     mask_tail_only,
     normalize_slot_alias,

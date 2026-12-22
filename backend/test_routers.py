@@ -13,12 +13,12 @@ def _xor_key_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_aggregated_routers_are_mounted():
     """
-    Verify that all aggregated architectural blueprint routers 
+    Verify that all aggregated architectural blueprint routers
     are correctly initialized and registered onto the FastAPI application instance.
     """
     # Collect all registered route path endpoints from the live application instance
     routes = [route.path for route in app.routes]
-    
+
     # Expected endpoints checking prefixes and path parameters matching the decoupled routers
     expected_paths = [
         "/healthz",
@@ -48,7 +48,7 @@ def test_aggregated_routers_are_mounted():
         "/api/v1/inference/analyze",
         "/api/v3/omnis/process",
     ]
-    
+
     for path in expected_paths:
         assert path in routes, f"Critical Architecture Blueprint Failure: Path '{path}' is not mounted."
 
@@ -132,10 +132,10 @@ def test_secret_masking_integrity():
     Verify that SecretMasker correctly redacts sensitive keys from log records.
     """
     from backend.gemini_service import SecretMasker
-    
+
     sensitive_key = "x-gemini-key-12345-super-secret"
     masker = SecretMasker([sensitive_key])
-    
+
     # Vytvoření falešného log záznamu obsahujícího klíč
     record = logging.LogRecord(
         name="omnis.test",
@@ -146,10 +146,10 @@ def test_secret_masking_integrity():
         args=(),
         exc_info=None
     )
-    
+
     # Aplikace filtru
     masker.filter(record)
-    
+
     assert sensitive_key not in record.msg, "Sensitive key was leaked into the log message!"
     assert "[REDACTED_SECRET]" in record.msg, "SecretMasker failed to apply the redaction placeholder."
 

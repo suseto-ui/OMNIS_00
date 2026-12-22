@@ -55,11 +55,13 @@ class LatentCausalEngine:
     @classmethod
     def compute_betti_number_beta1(cls, adjacency_matrix: List[List[float]], threshold: float = 0.60) -> int:
         num_vertices = len(adjacency_matrix)
-        if num_vertices == 0: return 0
+        if num_vertices == 0:
+            return 0
         num_edges = 0
         for i in range(num_vertices):
             for j in range(i + 1, num_vertices):
-                if adjacency_matrix[i][j] >= threshold: num_edges += 1
+                if adjacency_matrix[i][j] >= threshold:
+                    num_edges += 1
         return max(0, num_edges - num_vertices + 1)
 
     @classmethod
@@ -70,7 +72,8 @@ class LatentCausalEngine:
         for i in range(n):
             for j in range(i + 1, n):
                 total_pairs += 1
-                if adjacency_matrix[i][j] >= 0.85: active_stressed_pairs += 1
+                if adjacency_matrix[i][j] >= 0.85:
+                    active_stressed_pairs += 1
         p_c = round(active_stressed_pairs / max(1, total_pairs), 3)
         return p_c, p_c >= 0.38
 

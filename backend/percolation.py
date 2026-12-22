@@ -13,7 +13,7 @@ def eval_cascade_risk(domains_status: dict[str, str], critical_threshold: float 
             return "SYSTEM_STABLE"
         failed_domains = sum(1 for status in domains_status.values() if status in ["FAILED", "STRESSED"])
         failing_ratio = failed_domains / total_domains
-        
+
         if failing_ratio >= critical_threshold:
             activate_emergency_stabilization_protocols(failing_ratio)
             return "CRITICAL_CASCADE_RISK_ACTIVATED"

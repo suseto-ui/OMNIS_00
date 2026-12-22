@@ -122,7 +122,7 @@ class DomainDictionaryEngine:
             selected_key = max(matched_scores, key=matched_scores.get)
 
         selected_profile = DOMAIN_PROFILES[selected_key].copy()
-        
+
         # Motýlí efekt - rozšíření o navazující multidisiplinární vektory
         selected_profile["butterfly_expansion"] = cls.compute_butterfly_expansion(text_lower, selected_key)
         return selected_profile

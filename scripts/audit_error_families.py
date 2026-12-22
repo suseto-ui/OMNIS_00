@@ -24,10 +24,11 @@ import json
 import os
 import re
 import sys
-import xml.etree.ElementTree as ET
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Iterable, List, Optional, Sequence, Set, Tuple
+from typing import List, Optional, Sequence, Set, Tuple
+
+from defusedxml import ElementTree as ET
 
 SELF_NAME = "audit_error_families.py"
 SKIP_DIRS: Set[str] = {

@@ -15,6 +15,7 @@ import math
 import re
 import time
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from backend.csr_graph import (
@@ -186,6 +187,62 @@ class SanitizedImpactPayload:
     audit_trail: List[GateAuditRecord]
     chain_commitment_hash: str
     redacted: bool = False
+
+
+class GateDecision(str, Enum):
+    APPROVED = "APPROVED"
+    BLOCKED = "BLOCKED"
+
+
+@dataclass(frozen=True)
+class GatekeeperDecision:
+    decision: GateDecision
+    clean_query: str
+    redacted: bool
+    failed_gate: Optional[str] = None
+    reason: Optional[str] = None
+
+
+class OmnisGatekeeper:
+    """Kompatibilní rozhodovací rozhraní nad interním Gatekeeper G1-G6 řetězcem."""
+
+    @classmethod
+    def validate_and_sanitize(
+        cls,
+        query: str,
+        domain_scores: Optional[Dict[str, Any]] = None,
+        embedding_vector: Optional[List[Any]] = None,
+        system_stress_sigma: float = 0.18,
+        context_edges_count: int = 12,
+        audit_sink: Optional[Callable[[Dict[str, Any]], None]] = None,
+        strict_tensor_gates: bool = True,
+        domain_weights: Optional[Dict[str, Any]] = None,
+    ) -> GatekeeperDecision:
+        try:
+            payload = GatekeeperG1G6.validate_and_sanitize(
+                query=query,
+                domain_scores=domain_scores,
+                embedding_vector=embedding_vector,
+                system_stress_sigma=system_stress_sigma,
+                context_edges_count=context_edges_count,
+                audit_sink=audit_sink,
+                strict_tensor_gates=strict_tensor_gates,
+                domain_weights=domain_weights,
+            )
+        except GatekeeperChainException as exc:
+            return GatekeeperDecision(
+                decision=GateDecision.BLOCKED,
+                clean_query=str(query or ""),
+                redacted=False,
+                failed_gate=exc.gate_id,
+                reason=exc.reason,
+            )
+
+        return GatekeeperDecision(
+            decision=GateDecision.APPROVED,
+            clean_query=payload.sanitized_query,
+            redacted=payload.redacted,
+        )
 
 
 class GatekeeperChainException(Exception):

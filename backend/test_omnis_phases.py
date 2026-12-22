@@ -181,11 +181,11 @@ class TestOmnisFivePhases(unittest.TestCase):
         """Ověření výpočtu a sledování tokenů v TokenService."""
         from backend.token_service import token_telemetry_service
         token_telemetry_service.reset_telemetry()
-        
+
         # Test odhadu textu
         tokens = token_telemetry_service.estimate_text_tokens("Testovací dotaz pro O.M.N.I.S.")
         self.assertGreater(tokens, 3)
-        
+
         # Test odhadu celého dotazu s kontextem
         est = token_telemetry_service.estimate_query_tokens(self.sample_query)
         self.assertIn("estimated_prompt_tokens", est)

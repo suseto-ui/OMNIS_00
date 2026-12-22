@@ -9,8 +9,6 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Optional
 
-logger = logging.getLogger("omnis.inference")
-
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,6 +36,8 @@ from backend.schemas.akge import (
 from backend.gateway import GatekeeperChainException, GatekeeperG1G6
 from backend.security import AuthenticatedCaller, sanitize_prompt, verify_omnis_auth
 from backend.security.zk_ledger_service import ZkAuditLedgerService
+
+logger = logging.getLogger("omnis.inference")
 
 inference_router = APIRouter(prefix="/api/v1/inference", tags=["AKGE-8D Inference"])
 
