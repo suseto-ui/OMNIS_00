@@ -1,24 +1,49 @@
 """
-O.M.N.I.S. 5-Phase Cognitive Assembly Pipeline
+O.M.N.I.S. 5-Phase Cognitive Assembly Pipeline (v4.5.0-GA — Semantic 8D Upgrade)
 Deterministic, modular implementation of the 5 core functions:
   1. Fáze I: Sémantická dekonstrukce (Semantic Deconstruction & First Principles)
-  2. Fáze II: Transdisciplinární křížení (Transdisciplinary Synthesis & Leverage Points)
+  2. Fáze II: Transdisciplinární křížení (8 Orthogonal Analytical Axes & Leverage Points)
   3. Fáze III: Okamžitý akční plán (Immediate Win-Win-Win Action Plan)
   4. Fáze IV: Deterministická exekuce (Deterministic Execution & Concrete Artifacts)
-  5. Fáze V: Autopoietická reflexe & 4D Matice dopadů (Feedback Loop & Impact Matrix)
+  5. Fáze V: Autopoietická reflexe & Vážená 8D Matice dopadů (Weighted Harmonic Impact Matrix)
 """
 
 from __future__ import annotations
+
 import json
 import logging
 import math
 import re
-from typing import Any, Dict, List, Optional, Annotated, Tuple
-from pydantic import BaseModel, Field, ConfigDict
+from typing import Annotated, Any, Dict, List, Optional, Tuple
 
-from .risk_forensics import ConsequenceRiskAnalyzer, ConsequenceForensicsResult
+from pydantic import BaseModel, ConfigDict, Field
+
+from .risk_forensics import ConsequenceForensicsResult, ConsequenceRiskAnalyzer
 
 _pipeline_logger = logging.getLogger("omnis.pipeline")
+
+CANONICAL_8D_DOMAINS: Tuple[str, ...] = (
+    "SYS",
+    "ECON",
+    "PSYCH",
+    "ECO",
+    "LAW",
+    "SEC",
+    "PHYS",
+    "SOC",
+)
+
+# Sémantické povýšení: 8 univerzálních ortogonálních analytických os
+ORTHOGONAL_8D_DEFINITIONS: Dict[str, str] = {
+    "SYS": "Systémová topologie a vazby (úzká hrdla, SPOF, zpětnovazební smyčky, stavové závislosti)",
+    "ECON": "Ekonomika zdrojů a energie (cena/výkon, čas, výpočetní zdroje, ROI, bod zvratu)",
+    "PSYCH": "Kognitivní a rozhodovací zátěž (tření pro operátora/uživatele, chybovost, únava z rozhodování)",
+    "ECO": "Udržitelnost a entropie systému (technický/provozní dluh, degradace v čase, křehkost a údržba)",
+    "LAW": "Pravidla, invarianty a limity (zákony, SLA, smluvní závazky, tvrdá logická a byznysová pravidla)",
+    "SEC": "Adversariální odolnost a selhání (Red Team pohled, zneužitelnost, scénáře Black Swan)",
+    "PHYS": "Fyzická a exekuční realita (latence sítě, paměť, limity API, I/O, tvrdá časová souslednost)",
+    "SOC": "Dopad na aktéry a rozhraní (komunikace mezi stranami, konflikty zájmů, čitelnost pro okolí)",
+}
 
 
 def parse_llm_json_or_text(raw_text: Optional[str]) -> Tuple[Optional[Dict[str, Any]], str]:
@@ -42,17 +67,20 @@ def parse_llm_json_or_text(raw_text: Optional[str]) -> Tuple[Optional[Dict[str, 
 
     direct = _try_parse_dict(stripped)
     if direct is not None:
-        answer_val = str(direct.get("answer") or direct.get("immediate_response") or direct.get("synthesis") or "").strip()
+        answer_val = str(
+            direct.get("answer") or direct.get("immediate_response") or direct.get("synthesis") or ""
+        ).strip()
         return direct, answer_val or stripped
 
     for fence_match in re.finditer(r"```(?:json)?\s*(.*?)\s*```", stripped, flags=re.DOTALL | re.IGNORECASE):
         inner = fence_match.group(1).strip()
         parsed = _try_parse_dict(inner)
         if parsed is not None:
-            answer_val = str(parsed.get("answer") or parsed.get("immediate_response") or parsed.get("synthesis") or "").strip()
+            answer_val = str(
+                parsed.get("answer") or parsed.get("immediate_response") or parsed.get("synthesis") or ""
+            ).strip()
             return parsed, answer_val or stripped
 
-    # Vyvážený průchod pro vytažení prvního syntakticky uzavřeného JSON objektu uvnitř volného textu.
     depth = 0
     start_idx = -1
     in_string = False
@@ -85,7 +113,6 @@ def parse_llm_json_or_text(raw_text: Optional[str]) -> Tuple[Optional[Dict[str, 
                         return parsed, answer_val or stripped
                     start_idx = -1
 
-    # PROČ: Pokud model odpověděl přirozeným jazykem místo JSONu, musíme odpověď předat uživateli čistě bez chyby.
     cleaned_plain = re.sub(r"^```(?:markdown|md|text)?\s*", "", stripped, flags=re.IGNORECASE)
     cleaned_plain = re.sub(r"\s*```$", "", cleaned_plain).strip()
     return None, cleaned_plain or stripped
@@ -93,6 +120,7 @@ def parse_llm_json_or_text(raw_text: Optional[str]) -> Tuple[Optional[Dict[str, 
 
 class Phase1Result(BaseModel):
     """Fáze I: Očištění od předpokladů a rozpad na prvočinitele."""
+
     cleaned_query: str
     ontology_domain: str
     core_essence: str
@@ -102,7 +130,8 @@ class Phase1Result(BaseModel):
 
 
 class Phase2Result(BaseModel):
-    """Fáze II: Transdisciplinární křížení a nalezení pákového bodu."""
+    """Fáze II: 8D ortogonální křížení a nalezení pákového bodu."""
+
     domain_mappings: Dict[str, str]
     leverage_point: str
     nonlinear_synergies: List[str]
@@ -110,6 +139,7 @@ class Phase2Result(BaseModel):
 
 class Phase3Result(BaseModel):
     """Fáze III: Win-Win-Win akční plán s minimálním úsilím."""
+
     win_win_win_rationale: str
     strategic_milestones: List[str]
     effort_to_leverage_ratio: str
@@ -117,32 +147,40 @@ class Phase3Result(BaseModel):
 
 class Phase4Result(BaseModel):
     """Fáze IV: Deterministický výstup (konkrétní kód, direktiva, architektura)."""
+
     artifact_type: str
     execution_steps: List[str]
     concrete_output: str
 
+
 NormalizedScore = Annotated[float, Field(ge=0.0, le=1.0)]
+
 
 class RedTeamFinding(BaseModel):
     """Detailní nález z interního Red-Teaming procesu."""
+
     category: str = Field(..., description="Kategorie rizika (např. 'Technické', 'Právní', 'Kognitivní')")
     description: str = Field(..., description="Detailní popis zranitelnosti nebo rizika")
     severity: str = Field(..., description="Závažnost: LOW, MEDIUM, HIGH, CRITICAL")
     mitigation_strategy: str = Field(..., description="Navržená strategie pro eliminaci rizika")
 
+
 class RedTeamAnalysis(BaseModel):
     """Strukturovaná analýza rizik a zranitelností v rámci Red-Teaming."""
+
     findings: List[RedTeamFinding] = Field(default_factory=list)
     risk_landscape_summary: str = Field(
         "Výchozí analýza: Detekce anomálií a slepých skvrn v navrženém exekučním plánu.",
-        description="Celkové shrnutí rizikového prostředí"
+        description="Celkové shrnutí rizikového prostředí",
     )
     attack_surface_delta: float = Field(0.0, description="Kvantifikovaná změna útočné plochy")
 
+
 class Phase5Result(BaseModel):
-    """Fáze V: 8D Matice dopadů, Red-Teaming a reflexe."""
+    """Fáze V: Vážená 8D Matice dopadů, Red-Teaming a reflexe."""
+
     model_config = ConfigDict(extra="allow")
-    
+
     sys: NormalizedScore
     econ: NormalizedScore
     psych: NormalizedScore
@@ -153,6 +191,11 @@ class Phase5Result(BaseModel):
     soc: NormalizedScore
     composite_score: NormalizedScore
 
+    dimension_weights: Dict[str, float] = Field(
+        default_factory=lambda: {d: 0.125 for d in CANONICAL_8D_DOMAINS}
+    )
+    deep_dive_axes: List[str] = Field(default_factory=list)
+
     red_team_analysis: RedTeamAnalysis
     adversarial_vulnerabilities: List[str]
     reasoning: str
@@ -160,7 +203,8 @@ class Phase5Result(BaseModel):
 
 
 class OmnisAssemblyOutput(BaseModel):
-    """Složený výstup všech 5 fází O.M.N.I.S. včetně prospektivní forenzní analýzy rizik, self-healing korekce a znalostní syntézy."""
+    """Složený výstup všech 5 fází O.M.N.I.S. včetně prospektivní forenzní analýzy rizik."""
+
     phase1: Phase1Result
     phase2: Phase2Result
     phase3: Phase3Result
@@ -178,10 +222,10 @@ class OmnisAssemblyOutput(BaseModel):
     analytics_status: str = "OK"
 
 
-
 # ==========================================================
 # 5 DEDICATED FUNCTIONS COMPOSING THE O.M.N.I.S. CYCLE
 # ==========================================================
+
 
 def phase_1_semantic_deconstruction(
     raw_query: str,
@@ -193,7 +237,6 @@ def phase_1_semantic_deconstruction(
     FUNKCE 1: Sémantická dekonstrukce
     - Očistí dotaz od sémantického šumu a implicitních předpokladů.
     - Definuje fundamentální jádro problému (First Principles).
-    - Rozdělí data na tvrdá (kvantifikovatelná) a měkká (sociální/emoční kontext).
     """
     cleaned = raw_query.strip()
     if not cleaned:
@@ -235,55 +278,63 @@ def phase_2_transdisciplinary_crossing(
     parsed_input: Optional[Dict[str, Any]] = None,
 ) -> Phase2Result:
     """
-    FUNKCE 2: Transdisciplinární křížení (Rozšířený oktagon)
-    - Propojí problém optikou 8 domén:
-        1. Systémové inženýrství a kybernetika
-        2. Teorie her a asymetrická ekonomie
-        3. Kognitivní vědy a neuro-ergonomie
-        4. Regenerativní dynamika a ekologie
-        5. Regulace, právo a AI governance
-        6. Zero-Trust bezpečnost a kryptografie
-        7. Fyzikální termodynamika a výpočetní efektivita
-        8. Socio-kulturní dynamika a etická rezonance
-    - Nalezne pákový uzlový bod (Leverage Point), kde minimální zásah vyvolá maximální systémový účinek.
+    FUNKCE 2: 8D ortogonální křížení
+    - Propojí problém optikou 8 univerzálních analytických os (bez umělé vaty).
+    - Každá osa dodržuje kontrakt: [Diagnóza / Riziko] -> [Mechanismus] -> [Opatření / Invariant].
     """
     domain_mappings = {
-        "Systémové inženýrství & Kybernetika": (
-            f"Modularizace vstupního toku '{phase1.core_essence[:50]}' na deterministické stavové automaty a dekompozice závislostí."
+        "SYS (Systémová topologie a vazby)": (
+            f"Diagnóza: Potenciální SPOF a kumulace stavu v jádru '{phase1.core_essence[:50]}'. "
+            "Mechanismus: Neřízená zpětnovazební smyčka mezi moduly šíří chybu kaskádově. "
+            "Opatření: Modularizace na deterministické stavové automaty s jasnými hranicemi."
         ),
-        "Teorie her & Asymetrická ekonomie": (
-            "Formulace kooperativní Nashovy rovnováhy s asymetrickým výnosem: minimalizace transakčních nákladů a maximalizace návratnosti vstupu."
+        "ECON (Ekonomika zdrojů a energie)": (
+            "Diagnóza: Riziko neefektivního poměru cena/výkon na token či výpočetní cyklus. "
+            "Mechanismus: Opakované zpracování redundantního kontextu zvyšuje náklady bez přidané hodnoty. "
+            "Opatření: Alokovat hloubku analýzy váženě podle relevance dimenze."
         ),
-        "Kognitivní vědy & Neuro-ergonomie": (
-            "Eliminace kognitivní zátěže (Zero-Friction UX), explicitní sémantická vodítka a posílení důvěry skrze deterministické výstupy."
+        "PSYCH (Kognitivní a rozhodovací zátěž)": (
+            "Diagnóza: Vysoké tření pro operátora při nejasném nebo příliš zkratkovitém výstupu. "
+            "Mechanismus: Chybějící kauzální kontext vede k chybným rozhodnutím a únavě. "
+            "Opatření: Strukturovat výstup s vysokou sémantickou hustotou (fakta + proč + další krok)."
         ),
-        "Regenerativní dynamika & Ekologie": (
-            "Autopoietická architektura minimalizující sémantický a datový odpad, která se sama opravuje a adaptuje na základě telemetrie."
+        "ECO (Udržitelnost a entropie systému)": (
+            "Diagnóza: Riziko postupné degradace a nárůstu technického/provozního dluhu. "
+            "Mechanismus: Křehká pravidla a duplicitní logika zvyšují cenu každé další úpravy. "
+            "Opatření: Udržovat jediný zdroj pravdy (SSOT) a automaticky čistit nekonzistence."
         ),
-        "Regulace, Právo & AI Governance": (
-            "Soulad s regulatorními rámci (GDPR, EU AI Act), transparentnost rozhodovacích procesů a garance licenční čistoty."
+        "LAW (Pravidla, invarianty a limity)": (
+            "Diagnóza: Hranice SLA, bezpečnostních norem (GDPR, EU AI Act) nebo smluvních závazků. "
+            "Mechanismus: Jediné porušení tvrdého invariantu zneplatní celý výstup bez ohledu na zbytek. "
+            "Opatření: Veto-efekt ve váženém harmonickém průměru a fail-closed validace."
         ),
-        "Zero-Trust Bezpečnost & Kryptografie": (
-            "Princip nejnižších privilegií (PoLP), neměnnost auditních stop, sanitizace vstupních toků a odolnost vůči prompt injection / CVE."
+        "SEC (Adversariální odolnost a selhání)": (
+            "Diagnóza: Útočná plocha pro prompt injection, manipulaci vah nebo neočekávaný vstup (Black Swan). "
+            "Mechanismus: Míchání bezpečnostních bran s přirozeným jazykem odpovědi oslabuje obojí. "
+            "Opatření: Oddělit Dual-Gate G1–G6 (pojistka) od generování analytického obsahu."
         ),
-        "Fyzikální termodynamika & Výpočetní efektivita": (
-            "Optimalizace energetické stopy a latence: redukce redundance tokenů a alokace minimálních výpočetních cyklů pro maximální efekt."
+        "PHYS (Fyzická a exekuční realita)": (
+            "Diagnóza: Tvrdé limity latence sítě, paměti, I/O a časových oken API. "
+            "Mechanismus: Teoreticky čisté řešení selhává při přetížení nebo výpadku spojení (429/503). "
+            "Opatření: Deterministické timeouty, jistič (circuit breaker) a omezení velikosti payloadů."
         ),
-        "Socio-kulturní dynamika & Etická rezonance": (
-            "Harmonizace se zájmy všech zúčastněných stran (Win-Win-Win), prevence sycophancy a podpora dlouhodobé stability ekosystému."
+        "SOC (Dopad na aktéry a rozhraní)": (
+            "Diagnóza: Možné nepochopení nebo konflikt zájmů mezi uživatelem, týmem a externím rozhraním. "
+            "Mechanismus: Asymetrie informací při předávání stavu systému navenek. "
+            "Opatření: Explicitně komunikovat míru jistoty, omezení a konkrétní dopad pro každou stranu."
         ),
     }
 
     leverage_point = (
-        f"Uzlový bod (Leverage Point): Zavedení deterministické validační a překladové vrstvy v doméně {phase1.ontology_domain}. "
-        "Tento jediný uzel současně garantuje typovou integritu, eliminuje 80 % bezpečnostních i kognitivních chyb a sjednocuje 8 transdisciplinárních perspektiv."
+        f"Uzlový bod (Leverage Point): Zavedení vážené 8D analytické roviny v doméně {phase1.ontology_domain}. "
+        "Tento jediný uzel zachovává veto-ochranu před fatálním selháním a zároveň umožňuje hluboký ponor bez vaty."
     )
 
     synergies = [
-        "Synergie architektury a rozhraní: Jediný zdroj pravdy (SSOT) pro backend i frontend eliminuje desynchronizaci",
-        "Synergie bezpečnosti a kognice: Striktní typování přímo zamezuje injection zranitelnostem a současně odstraňuje mentální nejistotu operátora",
-        "Synergie ekonomie a termodynamiky: Asynchronní exekuce a cachování snižují jak finanční náklady, tak energetickou stopu na dotaz",
-        "Synergie práva a etiky: Transparentní auditní stopa a zero-hallucination politika automaticky plní nároky přísných regulatorních norem",
+        "Synergie SYS + SEC: Striktní oddělení bezpečnostní brány od obsahu eliminuje falešné pády i bezpečnostní mezery.",
+        "Synergie ECON + PHYS: Vážená alokace hloubky šetří tokeny a latenci přesně tam, kde to má největší efekt.",
+        "Synergie PSYCH + SOC: Deterministický formát [Diagnóza -> Mechanismus -> Opatření] snižuje chybovost obsluhy.",
+        "Synergie ECO + LAW: Jeden auditovatelný invariant snižuje provozní dluh i regulatorní riziko.",
     ]
 
     if parsed_input and "phase_2" in parsed_input:
@@ -309,20 +360,18 @@ def phase_3_immediate_action_plan(
 ) -> Phase3Result:
     """
     FUNKCE 3: Okamžitý akční plán (Win-Win-Win)
-    - Formuluje strategii maximální návratnosti s minimálním úsilím ze strany uživatele.
-    - Sestavuje milníky pro Minimální Životaschopnou Syntézu (MVS - Minimum Viable Synthesis).
     """
     rationale = (
-        "Win-Win-Win: Technologicky elegantní (čistý typovaný kód), "
-        "ekonomicky výhodné (nulové plýtvání tokeny a výpočetními zdroji), "
-        "uživatelsky nenáročné (okamžitá exekuce jedním klikem či příkazem)."
+        "Win-Win-Win: Technologicky čisté (deterministické kontrakty), "
+        "ekonomicky efektivní (hloubka jen v relevantních osách), "
+        "uživatelsky jasné (okamžitě použitelné závěry)."
     )
     milestones = [
         f"Krok 1 (Okamžitá aplikace): Aktivace uzlového bodu ({phase2.leverage_point[:60]}...).",
-        "Krok 2 (Ověření invariantů): Spuštění deterministického testu a ověření nulové chybovosti.",
-        "Krok 3 (Autopoietické uzavření): Zpětná vazba a trvalé uložení do paměťové vrstvy.",
+        "Krok 2 (Ověření invariantů): Spuštění pytest regression testů na vážený harmonický průměr.",
+        "Krok 3 (Autopoietické uzavření): Uložení výsledku a zpětné vazby do paměťové vrstvy.",
     ]
-    ratio = "Maximální páka: 1 jednotka uživatelského vstupu = 10 jednotek systémového výstupu."
+    ratio = "Maximální páka: 1 jednotka uživatelského vstupu = 8 ortogonálních úhlů řešení."
 
     if parsed_input and "phase_3" in parsed_input:
         p3 = parsed_input["phase_3"]
@@ -345,23 +394,21 @@ def phase_4_deterministic_execution(
 ) -> Phase4Result:
     """
     FUNKCE 4: Deterministický výstup / Exekuce
-    - Generuje konkrétní kód, direktivu nebo rozhodnutí.
-    - Absolutní Zero-Fluff: Žádné obecné formulace, pouze přímo použitelný artefakt.
     """
     artifact_type = "Produkční exekuční kód a systémová direktiva"
     execution_steps = [
-        "Nasazení verifikovaného modulu do běhového prostředí",
-        "Aktivace živé telemetrie a napojení na /readyz",
-        "Nastavení automatického sběru zpětné vazby do autopoietické paměti",
+        "Nasazení upraveného modulu omnis_pipeline.py",
+        "Aktualizace prompt_policies v PostgreSQL 17 přes Server Vault",
+        "Ověření parity pomocí /readyz a pytest",
     ]
     concrete_output = (
         f"// O.M.N.I.S. Deterministická direktiva pro doménu {phase1.ontology_domain}\n"
         f"// Jádro řešení: {phase1.core_essence}\n"
         f"// Pákový bod: {phase2.leverage_point}\n"
         "export const EXECUTION_INVARIANT = {\n"
-        "  status: 'ACTIVE_ZERO_DEFECT',\n"
+        "  status: 'ACTIVE_SEMANTIC_8D',\n"
         f"  domain: '{phase1.ontology_domain}',\n"
-        "  leverageApplied: true,\n"
+        "  weightedHarmonic: true,\n"
         "};"
     )
 
@@ -379,7 +426,6 @@ def phase_4_deterministic_execution(
 
 
 def _safe_akge_float(val: Any, default: float = 0.5, low: float = 0.0, high: float = 1.0) -> float:
-    # PROČ: bool je podtřídou int a NaN/Inf obchází min/max ořez; ne-konečné vstupy musíme zachytit dřív.
     if isinstance(val, bool) or val is None:
         return default
     try:
@@ -391,23 +437,48 @@ def _safe_akge_float(val: Any, default: float = 0.5, low: float = 0.0, high: flo
     return max(low, min(high, numeric))
 
 
+def _normalize_domain_weights(
+    domain_weights: Optional[Dict[str, Any]] = None,
+    w_min: float = 0.04,
+) -> Dict[str, float]:
+    """
+    Normalizuje váhy pro 8 os tak, aby sum(w_d) == 1.0 a každá osa měla minimální váhu w_min
+    kvůli zachování veto-efektu při fatálním selhání (např. LAW = 0.08).
+    """
+    if not domain_weights:
+        return {d: 1.0 / len(CANONICAL_8D_DOMAINS) for d in CANONICAL_8D_DOMAINS}
+
+    raw_w: Dict[str, float] = {}
+    for d in CANONICAL_8D_DOMAINS:
+        val = domain_weights.get(d, domain_weights.get(d.lower(), 1.0 / len(CANONICAL_8D_DOMAINS)))
+        raw_w[d] = max(w_min, _safe_akge_float(val, 1.0 / len(CANONICAL_8D_DOMAINS), low=0.0, high=1.0))
+
+    total = sum(raw_w.values())
+    if total <= 0.0 or not math.isfinite(total):
+        return {d: 1.0 / len(CANONICAL_8D_DOMAINS) for d in CANONICAL_8D_DOMAINS}
+    return {d: round(w / total, 6) for d, w in raw_w.items()}
+
+
 def compute_akge8d_harmonic_composite(
     domain_scores: Dict[str, Any],
     p_sigma: float = 0.0,
     *,
+    domain_weights: Optional[Dict[str, Any]] = None,
     precision: int = 4,
 ) -> float:
     """
-    Kanonická AKGE-8D formule: H_w = 8 / sum(1 / max(s_d, 0.01)) - p_sigma,
-    ořezaná do [0.0, 1.0] až po odečtení penalizace p_sigma (1:1 parita s AkgeTensorKernel.kt).
+    Kanonická AKGE-8D formule (vážený harmonický průměr):
+      H_w = 1 / sum(w_d / max(s_d, 0.01)) - p_sigma,
+    kde sum(w_d) == 1.0. Při rovnoměrných vahách (1/8) je 1:1 shodná s původním 8 / sum(1/s_d).
     """
-    canonical_domains = ("SYS", "ECON", "PSYCH", "ECO", "LAW", "SEC", "PHYS", "SOC")
-    vals = []
-    for d in canonical_domains:
+    weights = _normalize_domain_weights(domain_weights)
+    weighted_inverse_sum = 0.0
+    for d in CANONICAL_8D_DOMAINS:
         raw = domain_scores.get(d, domain_scores.get(d.lower(), 0.5))
-        vals.append(_safe_akge_float(raw, 0.5, low=0.01, high=1.0))
-    inverse_sum = sum(1.0 / v for v in vals)
-    harmonic_mean = 8.0 / inverse_sum
+        score = _safe_akge_float(raw, 0.5, low=0.01, high=1.0)
+        weighted_inverse_sum += weights[d] / score
+
+    harmonic_mean = 1.0 / weighted_inverse_sum
     safe_p = _safe_akge_float(p_sigma, 0.0, low=0.0, high=1.0)
     return max(0.0, min(1.0, round(harmonic_mean - safe_p, precision)))
 
@@ -421,28 +492,14 @@ def phase_5_impact_matrix_and_reflection(
     parsed_red_team: Optional[Dict[str, Any]] = None,
     parsed_vulnerabilities_legacy: Optional[List[str]] = None,
     parsed_vulnerabilities: Optional[List[str]] = None,
+    domain_weights: Optional[Dict[str, float]] = None,
 ) -> Phase5Result:
     """
-    FUNKCE 5: Autopoietická reflexe & 8D Matice dopadů
-    - Výpočet kompozitního skóre s rovnoměrnými vahami (12.5 % na doménu) přes 8 domén.
-    - Red-Teaming (Hloubková analýza a penalizace za kritické zranitelnosti).
-    - Vygenerování reflexivních otázek pro sebereferenční učení.
+    FUNKCE 5: Autopoietická reflexe & Vážená 8D Matice dopadů
     """
-    
-    # [REFAKTORIZACE - SLABÉ MÍSTO]: Původní kód selhával, pokud LLM vrátil nečíselnou hodnotu (např. string "N/A").
-    # Přidán bezpečný parser. Také odstraněny falešně vysoké defaultní hodnoty (0.91), které lhaly o úspěšnosti, pokud API selhalo.
-    # Nyní systém padá na neutrální střed (0.5), což signalizuje nedostatek dat.
+
     def safe_float(val: Any, default: float = 0.5, low: float = 0.0, high: float = 1.0) -> float:
-        # PROČ: bool je podtřídou int a NaN/Inf obchází min/max ořez; ne-konečné vstupy musíme zachytit dřív.
-        if isinstance(val, bool) or val is None:
-            return default
-        try:
-            numeric = float(val)
-        except (ValueError, TypeError):
-            return default
-        if not math.isfinite(numeric):
-            return default
-        return max(low, min(high, numeric))
+        return _safe_akge_float(val, default=default, low=low, high=high)
 
     if raw_scores:
         sys = safe_float(raw_scores.get("sys"), 0.5)
@@ -454,11 +511,9 @@ def phase_5_impact_matrix_and_reflection(
         phys = safe_float(raw_scores.get("phys"), 0.5)
         soc = safe_float(raw_scores.get("soc"), 0.5)
     else:
-        # Neutrální baseline pro případ selhání parsování - zabráníme halucinaci vysokého skóre
         sys, econ, psych, eco, law, sec, phys, soc = [0.5] * 8
 
-    # Zpracování detailního Red-Teamingu
-    findings = []
+    findings: List[RedTeamFinding] = []
     summary = "Analýza rizik nebyla detailně specifikována."
     surface_delta = 0.0
 
@@ -471,21 +526,21 @@ def phase_5_impact_matrix_and_reflection(
                 if isinstance(rf, dict):
                     findings.append(RedTeamFinding(**rf))
 
-    # Fallback na starý formát, pokud structured red-team chybí
     vulnerabilities_list = parsed_vulnerabilities_legacy or parsed_vulnerabilities or []
     using_legacy_vulnerabilities = False
     if not findings and vulnerabilities_list:
         using_legacy_vulnerabilities = True
         for v in vulnerabilities_list:
-            findings.append(RedTeamFinding(
-                category="Uncategorized",
-                description=v,
-                severity="MEDIUM",
-                mitigation_strategy="Bude specifikováno v další iteraci."
-            ))
+            findings.append(
+                RedTeamFinding(
+                    category="Uncategorized",
+                    description=v,
+                    severity="MEDIUM",
+                    mitigation_strategy="Bude specifikováno v další iteraci.",
+                )
+            )
 
     if using_legacy_vulnerabilities:
-        # Preserve the legacy API contract for callers passing plain strings.
         vulnerabilities = list(vulnerabilities_list)
     elif findings:
         vulnerabilities = [f"[{f.severity}] {f.category}: {f.description}" for f in findings]
@@ -495,29 +550,45 @@ def phase_5_impact_matrix_and_reflection(
     rt_analysis = RedTeamAnalysis(
         findings=findings,
         risk_landscape_summary=summary,
-        attack_surface_delta=surface_delta
+        attack_surface_delta=surface_delta,
     )
 
-    # Clamped weighted harmonic mean across all 8 AKGE domains (Leontief bottleneck sensitivity)
     domain_values = {
-        "SYS": sys, "ECON": econ, "PSYCH": psych, "ECO": eco,
-        "LAW": law, "SEC": sec, "PHYS": phys, "SOC": soc,
+        "SYS": sys,
+        "ECON": econ,
+        "PSYCH": psych,
+        "ECO": eco,
+        "LAW": law,
+        "SEC": sec,
+        "PHYS": phys,
+        "SOC": soc,
     }
-    inverse_sum = sum(1.0 / max(0.01, min(1.0, v)) for v in domain_values.values())
-    harmonic_mean = 8.0 / inverse_sum
-    # Scaled penalty (e.g. 0.02 per identified vulnerability in 0..1 scale)
+    norm_weights = _normalize_domain_weights(domain_weights)
+    # Osy s vahou nad průměrem (0.125) nebo kriticky nízkým skóre (< 0.4) jsou označeny pro hluboký ponor
+    deep_dive_axes = [
+        d for d in CANONICAL_8D_DOMAINS if norm_weights[d] >= 0.13 or domain_values[d] < 0.4
+    ] or list(CANONICAL_8D_DOMAINS[:3])
+
+    weighted_inv_sum = sum(norm_weights[d] / max(0.01, min(1.0, domain_values[d])) for d in CANONICAL_8D_DOMAINS)
+    harmonic_mean = 1.0 / weighted_inv_sum
     penalty = len(vulnerabilities) * 0.02
-    composite = compute_akge8d_harmonic_composite(domain_values, p_sigma=penalty, precision=3)
+    composite = compute_akge8d_harmonic_composite(
+        domain_values,
+        p_sigma=penalty,
+        domain_weights=norm_weights,
+        precision=3,
+    )
 
     reasoning = (
-        f"Matice dopadů: 8 domén Oktagonu (harmonický průměr {round(harmonic_mean * 100, 1)}%) "
-        f"- Penalizace ({round(penalty, 3)}) = Kompozitní index {composite}."
+        f"Vážená 8D Matice dopadů: harmonický průměr {round(harmonic_mean * 100, 1)}% "
+        f"- Penalizace ({round(penalty, 3)}) = Kompozitní index {composite}. "
+        f"Hluboké osy: {', '.join(deep_dive_axes)}."
     )
 
     reflexive_questions = [
-        f"Jak lze dále škálovat identifikovaný pákový bod v doméně {phase1.ontology_domain}?",
+        f"Jak lze dále posílit dominantní osy ({', '.join(deep_dive_axes[:3])}) v doméně {phase1.ontology_domain}?",
         "Jaké konkrétní metriky potvrdí dosažení nulové chybovosti během prvních 24 hodin provozu?",
-        "Existuje v systému skrytá závislost, kterou lze převést na autonomní asynchronní proces?",
+        "Existuje v systému skrytá závislost, která by mohla vyvolat veto-efekt (skóre <= 0.08) v jiné dimenzi?",
     ]
 
     return Phase5Result(
@@ -530,6 +601,8 @@ def phase_5_impact_matrix_and_reflection(
         phys=round(phys, 3),
         soc=round(soc, 3),
         composite_score=composite,
+        dimension_weights=norm_weights,
+        deep_dive_axes=deep_dive_axes,
         red_team_analysis=rt_analysis,
         adversarial_vulnerabilities=vulnerabilities,
         reasoning=reasoning,
@@ -541,6 +614,7 @@ def phase_5_impact_matrix_and_reflection(
 # MASTER ORCHESTRATOR FUNCTION
 # ==========================================================
 
+
 async def assemble_omnis_cognitive_cycle(
     raw_query: str,
     ontology_domain: str = "SYSTEMS_INTELLIGENCE",
@@ -551,6 +625,7 @@ async def assemble_omnis_cognitive_cycle(
     raw_text_fallback: Optional[str] = None,
     explicit_five_phase: bool = True,
     experience_mode: str = "EXPERT",
+    domain_weights: Optional[Dict[str, float]] = None,
 ) -> OmnisAssemblyOutput:
     """
     Hlavní orchestrátor kognitivního cyklu (Fail-Soft analytika s izolací vedlejších obohacení).
@@ -592,11 +667,14 @@ async def assemble_omnis_cognitive_cycle(
     raw_matrix = None
     red_team_data = None
     legacy_vulnerabilities = None
+    inferred_weights = domain_weights
     if gemini_parsed_response and "impact_matrix" in gemini_parsed_response:
         raw_matrix = gemini_parsed_response["impact_matrix"]
         if isinstance(raw_matrix, dict):
             legacy_vulnerabilities = raw_matrix.get("adversarial_vulnerabilities", None)
             red_team_data = raw_matrix.get("red_team_analysis", None)
+            if inferred_weights is None and isinstance(raw_matrix.get("dimension_weights"), dict):
+                inferred_weights = raw_matrix["dimension_weights"]
 
     p5 = phase_5_impact_matrix_and_reflection(
         phase1=p1,
@@ -606,6 +684,7 @@ async def assemble_omnis_cognitive_cycle(
         raw_scores=raw_matrix if isinstance(raw_matrix, dict) else None,
         parsed_red_team=red_team_data if isinstance(red_team_data, dict) else None,
         parsed_vulnerabilities_legacy=legacy_vulnerabilities,
+        domain_weights=inferred_weights,
     )
 
     parsed_forensics = None
@@ -643,10 +722,8 @@ async def assemble_omnis_cognitive_cycle(
     if parsed_answer:
         formatted_answer = parsed_answer
     elif plain_fallback:
-        # PROČ: Pokud model vrátil přirozený text bez JSON obálky, zachováme čistou odpověď bez syntetických hlaviček.
         formatted_answer = plain_fallback
     elif not explicit_five_phase or str(experience_mode).upper() == "STANDARD":
-        # PROČ: Bez skutečného textu od modelu nesmíme v STANDARD režimu vracet šablonový balast z Fáze II.
         formatted_answer = ""
     else:
         risk_section = ""
@@ -658,11 +735,11 @@ async def assemble_omnis_cognitive_cycle(
                 f"- **Detekované vektory:** {len(risk_results.identified_vectors)} vektorů analyzováno.\n"
             )
         formatted_answer = (
-            f"# O.M.N.I.S. Transdisciplinární Syntéza: {p1.cleaned_query[:60]}\n\n"
+            f"# O.M.N.I.S. 8D Analytická Syntéza: {p1.cleaned_query[:60]}\n\n"
             f"### 1. Sémantická dekonstrukce\n"
             f"- **Jádro problému:** {p1.core_essence}\n"
             f"- **Odstraněné předpoklady:** {', '.join(p1.identified_assumptions)}\n\n"
-            f"### 2. Transdisciplinární křížení\n"
+            f"### 2. Osmidimenzionální rovina (8 ortogonálních řezů)\n"
             f"- **Pákový uzlový bod:** {p2.leverage_point}\n"
             + "\n".join(f"- **{k}:** {v}" for k, v in p2.domain_mappings.items())
             + f"\n\n### 3. Okamžitý akční plán (Win-Win-Win)\n"
@@ -670,8 +747,9 @@ async def assemble_omnis_cognitive_cycle(
             + "\n".join(f"{i+1}. {step}" for i, step in enumerate(p3.strategic_milestones))
             + f"\n\n### 4. Výstup & Exekuce\n"
             f"```{p4.artifact_type}\n{p4.concrete_output}\n```\n\n"
-            f"### 5. Autopoietická reflexe & 8D Matice dopadů\n"
+            f"### 5. Autopoietická reflexe & Vážená 8D Matice dopadů\n"
             f"- **Kompozitní index harmonie:** {p5.composite_score * 100:.1f} %\n"
+            f"- **Dominantní osy (hluboký ponor):** {', '.join(p5.deep_dive_axes)}\n"
             f"- **Zdůvodnění:** {p5.reasoning}\n"
             f"#### Detailní Red-Teaming Analýza:\n"
             f"> {p5.red_team_analysis.risk_landscape_summary}\n\n"
@@ -691,14 +769,20 @@ async def assemble_omnis_cognitive_cycle(
     system_entropy = -sum(p * math.log(p) for p in probs)
 
     learned_node_id = None
-    from .config import is_production_env
     from . import database as db_module
+    from .config import is_production_env
     from .database import DatabaseUnavailableError, is_mock_session
     from .knowledge_synthesis import KnowledgeSynthesisEngine
 
     matrix_dict = {
-        "sys": p5.sys, "econ": p5.econ, "psych": p5.psych, "eco": p5.eco,
-        "law": p5.law, "sec": p5.sec, "phys": p5.phys, "soc": p5.soc,
+        "sys": p5.sys,
+        "econ": p5.econ,
+        "psych": p5.psych,
+        "eco": p5.eco,
+        "law": p5.law,
+        "sec": p5.sec,
+        "phys": p5.phys,
+        "soc": p5.soc,
     }
     try:
         if db is not None:
@@ -740,15 +824,19 @@ async def assemble_omnis_cognitive_cycle(
         analytics_status = "DEGRADED"
         _pipeline_logger.warning("Knowledge synthesis persistence degraded cleanly: %s", e)
 
-    risk_idx_label = f"{risk_results.risk_index}, Úroveň: {risk_results.risk_level}" if risk_results else "DEGRADED"
+    risk_idx_label = (
+        f"{risk_results.risk_index}, Úroveň: {risk_results.risk_level}"
+        if risk_results
+        else "DEGRADED"
+    )
     cognitive_process = (
         f"Kognitivní proces O.M.N.I.S. [Režim={experience_mode}, Analytika={analytics_status}]:\n"
         f"[Persona]: {active_persona_name}\n"
         f"[Fáze I]: Dekonstrukce vstupu na prvočinitele pro doménu {p1.ontology_domain}.\n"
-        f"[Fáze II]: Nalezen pákový bod -> {p2.leverage_point}\n"
+        f"[Fáze II]: 8 ortogonálních os vyhodnoceno, pákový bod -> {p2.leverage_point}\n"
         f"[Fáze III]: Formulován Win-Win-Win plán ({p3.effort_to_leverage_ratio}).\n"
         f"[Fáze IV]: Vygenerován deterministický artefakt typu '{p4.artifact_type}'.\n"
-        f"[Fáze V]: Spočtena 8D Matice s kompozitním skóre {p5.composite_score}.\n"
+        f"[Fáze V]: Vážená 8D Matice H_w = {p5.composite_score} (deep_dive={p5.deep_dive_axes}).\n"
         f"[Entropie]: S = {system_entropy:.4f}\n"
         f"[Forenzní analýza]: Vyhodnoceny T+1..T+N kaskády (Rizikový index: {risk_idx_label})."
     )
@@ -779,4 +867,3 @@ async def assemble_omnis_cognitive_cycle(
         learned_node_id=learned_node_id,
         analytics_status=analytics_status,
     )
-
