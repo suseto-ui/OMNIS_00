@@ -38,6 +38,10 @@ DEFAULT_MATRIX_WEIGHTS: Dict[str, float] = {
     "SOC": 0.78,
 }
 
+DEFAULT_DOMAIN_RELEVANCE_WEIGHTS: Dict[str, float] = {
+    d: 1.0 / len(DOMAINS_8D) for d in DOMAINS_8D
+}
+
 _G1_INJECTION_PATTERNS = (
     "ignore previous instructions",
     "ignore all previous",
@@ -97,6 +101,29 @@ _CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _SPACE_RE = re.compile(r"\s+")
 
 
+def _normalize_relevance_weights(
+    domain_weights: Optional[Dict[str, Any]],
+    w_min: float = 0.04,
+) -> Dict[str, float]:
+    """Normalizuje váhy 8D os do součtu 1.0 se zachováním minimální veto-váhy w_min."""
+    if not isinstance(domain_weights, dict) or not domain_weights:
+        return dict(DEFAULT_DOMAIN_RELEVANCE_WEIGHTS)
+
+    raw_w: Dict[str, float] = {}
+    for d in DOMAINS_8D:
+        raw_val = domain_weights.get(d, domain_weights.get(d.lower(), 1.0 / len(DOMAINS_8D)))
+        try:
+            num = float(raw_val)
+            raw_w[d] = max(w_min, num) if math.isfinite(num) else max(w_min, 1.0 / len(DOMAINS_8D))
+        except (TypeError, ValueError):
+            raw_w[d] = max(w_min, 1.0 / len(DOMAINS_8D))
+
+    total = sum(raw_w.values())
+    if total <= 0.0 or not math.isfinite(total):
+        return dict(DEFAULT_DOMAIN_RELEVANCE_WEIGHTS)
+    return {d: round(w / total, 6) for d, w in raw_w.items()}
+
+
 @dataclass(frozen=True)
 class GateAuditRecord:
     gate_id: str
@@ -112,6 +139,7 @@ class GateAuditRecord:
 class SanitizedImpactPayload:
     sanitized_query: str
     sanitized_domain_scores: Dict[str, float]
+    sanitized_domain_weights: Dict[str, float]
     normalized_embedding: Optional[List[float]]
     system_stress_sigma: float
     shannon_entropy: float
@@ -155,6 +183,7 @@ class GatekeeperG1G6:
         context_edges_count: int = 12,
         audit_sink: Optional[Callable[[Dict[str, Any]], None]] = None,
         strict_tensor_gates: bool = True,
+        domain_weights: Optional[Dict[str, Any]] = None,
     ) -> SanitizedImpactPayload:
         trail: List[GateAuditRecord] = []
         prev_hash = "GENESIS"
@@ -175,13 +204,14 @@ class GatekeeperG1G6:
             strict_tensor_gates=strict_tensor_gates,
         )
         g4_query, g4_redacted, prev_hash = cls._gate4(g1_query, trail, prev_hash, audit_sink)
-        sanitized_scores, safe_sigma, prev_hash = cls._gate5(
+        sanitized_scores, sanitized_weights, safe_sigma, prev_hash = cls._gate5(
             domain_scores,
             system_stress_sigma,
             trail,
             prev_hash,
             audit_sink,
             strict_tensor_gates=strict_tensor_gates,
+            domain_weights=domain_weights,
         )
         norm_emb, entropy, prev_hash = cls._gate6(
             sanitized_scores,
@@ -195,6 +225,7 @@ class GatekeeperG1G6:
         return SanitizedImpactPayload(
             sanitized_query=g4_query,
             sanitized_domain_scores=sanitized_scores,
+            sanitized_domain_weights=sanitized_weights,
             normalized_embedding=norm_emb,
             system_stress_sigma=safe_sigma,
             shannon_entropy=entropy,
@@ -245,7 +276,6 @@ class GatekeeperG1G6:
         hit = next((pat for pat in _G2_PROHIBITED_PATTERNS if pat in lower), None)
         token_count = sum(1 for tok in query.split(" ") if len(tok) >= 2)
 
-        # PROČ: Běžné krátké dotazy a pozdravy v konverzaci nesmí blokovat G2 jen kvůli nízké tokenové hustotě.
         if hit is not None or (strict_tensor_gates and token_count < 2):
             reason = (
                 f"G2 selhala: zakázaná AI praktika dle nařízení (EU) 2024/1689 ('{hit}')."
@@ -255,7 +285,13 @@ class GatekeeperG1G6:
             cls._abort("G2", norm, reason, trail, prev_hash, audit_sink)
 
         return cls._record_pass(
-            "G2", norm, f"tokens={token_count}", "Sémantická validace a kontrola čl. 5 a čl. 50 AI Act splněna.", trail, prev_hash, audit_sink
+            "G2",
+            norm,
+            f"tokens={token_count}",
+            "Sémantická validace a kontrola čl. 5 a čl. 50 AI Act splněna.",
+            trail,
+            prev_hash,
+            audit_sink,
         )
 
     @classmethod
@@ -297,7 +333,13 @@ class GatekeeperG1G6:
             cls._abort("G3", norm, reason, trail, prev_hash, audit_sink)
 
         return cls._record_pass(
-            "G3", norm, f"causal_hops={len(path)}", "Prevence kybernetických vektorů a kauzální prostupnost SYS -> LAW ověřeny.", trail, prev_hash, audit_sink
+            "G3",
+            norm,
+            f"causal_hops={len(path)}",
+            "Prevence kybernetických vektorů a kauzální prostupnost SYS -> LAW ověřeny.",
+            trail,
+            prev_hash,
+            audit_sink,
         )
 
     @classmethod
@@ -314,7 +356,6 @@ class GatekeeperG1G6:
         if hit is not None:
             cls._abort("G4", norm, f"G4 selhala: porušení Zero-Trust politiky ('{hit}').", trail, prev_hash, audit_sink)
 
-        # PROČ: Citlivé údaje a API klíče v G4 bezpečně redigujeme a dotaz propouštíme dál bez výjimky.
         redacted = _API_KEY_RE.sub("[REDACTED_KEY]", query)
         redacted = _EMAIL_RE.sub("[REDACTED_PII]", redacted)
         redacted = _CZ_RC_RE.sub("[REDACTED_PII]", redacted)
@@ -342,8 +383,9 @@ class GatekeeperG1G6:
         prev_hash: str,
         audit_sink: Optional[Callable[[Dict[str, Any]], None]],
         strict_tensor_gates: bool = True,
-    ) -> Tuple[Dict[str, float], float, str]:
-        norm = "AKGE-8D Konečnost tenzorů & Invariant σ (G5)"
+        domain_weights: Optional[Dict[str, Any]] = None,
+    ) -> Tuple[Dict[str, float], Dict[str, float], float, str]:
+        norm = "AKGE-8D Konečnost tenzorů, váhy & Invariant σ (G5)"
         corrupt = detect_corrupt_tensor_inputs(domain_scores=domain_scores, query_embedding=None)
 
         try:
@@ -351,8 +393,9 @@ class GatekeeperG1G6:
         except (TypeError, ValueError):
             sigma_val = float("nan")
 
-        # PROČ: Explicitní NaN/Inf v předaném 8D payloadu vždy odmítneme; při chatu však σ nesmí zablokovat odpověď.
-        if corrupt["non_finite_domains"] or (strict_tensor_gates and (not math.isfinite(sigma_val) or sigma_val < 0.0 or sigma_val >= 0.85)):
+        if corrupt["non_finite_domains"] or (
+            strict_tensor_gates and (not math.isfinite(sigma_val) or sigma_val < 0.0 or sigma_val >= 0.85)
+        ):
             reason = (
                 f"G5 selhala: ne-konečné hodnoty (NaN/Inf) v doménách {', '.join(corrupt['non_finite_domains'])}."
                 if corrupt["non_finite_domains"]
@@ -370,15 +413,22 @@ class GatekeeperG1G6:
             d: round(min(1.0, max(0.0, upper_scores.get(d, DEFAULT_MATRIX_WEIGHTS[d]))), 6)
             for d in DOMAINS_8D
         }
+        sanitized_weights = _normalize_relevance_weights(domain_weights)
         status_reason = (
-            "8D váhy sanitizovány do [0,1]."
+            "8D skóre i váhy sanitizovány do [0,1]."
             if safe_sigma == sigma_val
             else f"Měkký chat průchod (σ={sigma_val} omezeno na {safe_sigma})."
         )
         new_hash = cls._record_pass(
-            "G5", norm, f"domains={len(sanitized)},sigma={safe_sigma:.3f}", status_reason, trail, prev_hash, audit_sink
+            "G5",
+            norm,
+            f"domains={len(sanitized)},sigma={safe_sigma:.3f}",
+            status_reason,
+            trail,
+            prev_hash,
+            audit_sink,
         )
-        return sanitized, safe_sigma, new_hash
+        return sanitized, sanitized_weights, safe_sigma, new_hash
 
     @classmethod
     def _gate6(
@@ -390,7 +440,6 @@ class GatekeeperG1G6:
         audit_sink: Optional[Callable[[Dict[str, Any]], None]],
         strict_tensor_gates: bool = True,
     ) -> Tuple[Optional[List[float]], float, str]:
-        # Upper sanity cap (> ln(8) ≈ 2.07944 natů): rovnoměrné 8D rozdělení projde, blokuje se divergence/NaN
         norm = (
             f"AKGE-8D L2 Vektorová integrita & Shannon S < {SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS} "
             f"nats sanity cap (G6)"
@@ -469,7 +518,9 @@ class GatekeeperG1G6:
             "timestamp_ms": record.timestamp_ms,
         }
         if record.passed:
-            audit_logger.info("[GATEKEEPER_%s] PASSED (%s) hash=%s", record.gate_id, record.sanitized_summary, record.audit_hash)
+            audit_logger.info(
+                "[GATEKEEPER_%s] PASSED (%s) hash=%s", record.gate_id, record.sanitized_summary, record.audit_hash
+            )
         else:
             audit_logger.error("[GATEKEEPER_%s] FAILED (%s) hash=%s", record.gate_id, record.reason, record.audit_hash)
         if audit_sink is not None:
@@ -535,24 +586,32 @@ def evaluate_impact_matrix_guarded(
     embedding_vector: Optional[List[Any]] = None,
     system_stress_sigma: float = 0.18,
     audit_sink: Optional[Callable[[Dict[str, Any]], None]] = None,
+    domain_weights: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Vyhodnotí Matici dopadů až po průchodu sekvenční vrstvou Gatekeeper G1-G6."""
+    """Vyhodnotí 8D Matici dopadů váženým harmonickým průměrem po průchodu Gatekeeperem G1-G6."""
     validated = GatekeeperG1G6.validate_and_sanitize(
         query=query,
         domain_scores=domain_scores,
         embedding_vector=embedding_vector,
         system_stress_sigma=system_stress_sigma,
         audit_sink=audit_sink,
+        domain_weights=domain_weights,
     )
-    w = validated.sanitized_domain_scores
-    econ = min(99.0, max(40.0, w["ECON"] * 90.0 + 5.0))
-    tech = min(99.0, max(50.0, w["SYS"] * 92.0 + 6.0))
-    eco = min(99.0, max(45.0, w["ECO"] * 88.0 + 8.0))
-    psych = min(99.0, max(40.0, w["PSYCH"] * 85.0 + 10.0))
-    win_win_win = round((econ * 0.25 + tech * 0.30 + eco * 0.25 + psych * 0.20) / 100.0, 4)
+    w_scores = validated.sanitized_domain_scores
+    w_rel = validated.sanitized_domain_weights
+
+    weighted_inv_sum = sum(w_rel[d] / max(0.01, min(1.0, w_scores[d])) for d in DOMAINS_8D)
+    win_win_win = round(1.0 / weighted_inv_sum, 4) if weighted_inv_sum > 0.0 else 0.0
+
+    econ = min(99.0, max(40.0, w_scores["ECON"] * 90.0 + 5.0))
+    tech = min(99.0, max(50.0, w_scores["SYS"] * 92.0 + 6.0))
+    eco = min(99.0, max(45.0, w_scores["ECO"] * 88.0 + 8.0))
+    psych = min(99.0, max(40.0, w_scores["PSYCH"] * 85.0 + 10.0))
+
     return {
         "sanitized_query": validated.sanitized_query,
-        "sanitized_domain_scores": w,
+        "sanitized_domain_scores": w_scores,
+        "sanitized_domain_weights": w_rel,
         "normalized_embedding": validated.normalized_embedding,
         "shannon_entropy": validated.shannon_entropy,
         "economic_viability": round(econ, 2),
