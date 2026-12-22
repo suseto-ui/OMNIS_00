@@ -1,5 +1,6 @@
 from dataclasses import asdict
 from datetime import datetime, timezone
+from typing import Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -7,16 +8,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.auth_router import get_current_user
 from backend.database import get_db, is_mock_session, set_pg_rls_context
-from backend.models import User
 from backend.gateway import GatekeeperChainException, GatekeeperG1G6
+from backend.models import User
 from backend.security.rate_limit_guard import (
     check_and_consume_persistent_quota,
     estimate_tokens,
     rate_limiter,
 )
 from backend.token_service import token_telemetry_service
+
 from .dev import track_token_usage
-from .omnis_pipeline import assemble_omnis_cognitive_cycle
+from .omnis_pipeline import ORTHOGONAL_8D_DEFINITIONS, assemble_omnis_cognitive_cycle
 
 router = APIRouter(prefix="/api", tags=["Engine"])
 
@@ -26,6 +28,7 @@ class ProcessQueryRequest(BaseModel):
 
     query: str = Field(..., min_length=1, max_length=24_000)
     domain: str = Field("SYSTEMS_INTELLIGENCE", min_length=2, max_length=64)
+    domain_weights: Optional[Dict[str, float]] = None
 
 
 @router.post("/process")
@@ -38,14 +41,19 @@ async def process_query(
 ):
     """
     Endpoint pro deterministickou 5-fázovou syntézu dotazu se striktním Pydantic schématem,
-    autentizací, rate_limit_guard kvótou, Gatekeeper G1-G6 ochranou a asynchronní DB relací.
+    autentizací, rate_limit_guard kvótou, Gatekeeper G1-G6 ochranou, váženou 8D rovinou
+    a asynchronní DB relací.
     """
     clean_query = payload.query.strip()
     if not clean_query:
         raise HTTPException(status_code=400, detail="Query cannot be empty")
 
     try:
-        gk_in = GatekeeperG1G6.validate_and_sanitize(query=clean_query, strict_tensor_gates=False)
+        gk_in = GatekeeperG1G6.validate_and_sanitize(
+            query=clean_query,
+            strict_tensor_gates=False,
+            domain_weights=payload.domain_weights,
+        )
         clean_query = gk_in.sanitized_query or clean_query
     except GatekeeperChainException as exc:
         raise HTTPException(
@@ -84,10 +92,11 @@ async def process_query(
         ontology_domain=payload.domain.strip(),
         gemini_parsed_response=None,
         db=db,
+        domain_weights=gk_in.sanitized_domain_weights if payload.domain_weights else None,
     )
 
     try:
-        GatekeeperG1G6.validate_and_sanitize(
+        gk_out = GatekeeperG1G6.validate_and_sanitize(
             query=clean_query,
             domain_scores={
                 "SYS": result.phase5.sys,
@@ -99,6 +108,7 @@ async def process_query(
                 "PHYS": result.phase5.phys,
                 "SOC": result.phase5.soc,
             },
+            domain_weights=result.phase5.dimension_weights,
             strict_tensor_gates=True,
         )
     except GatekeeperChainException as exc:
@@ -135,10 +145,15 @@ async def process_query(
         completion_tokens=completion_tokens,
     )
 
+    impact_matrix = result.phase5.model_dump()
+
     return {
         "answer": result.formatted_answer,
         "cognitive_process": result.cognitive_process,
-        "impact_matrix": result.phase5.model_dump(),
+        "impact_matrix": impact_matrix,
+        "deep_dive_axes": impact_matrix.get("deep_dive_axes", []),
+        "dimension_weights": gk_out.sanitized_domain_weights,
+        "orthogonal_definitions": ORTHOGONAL_8D_DEFINITIONS,
         "consequence_forensics": asdict(result.risk_forensics) if result.risk_forensics else None,
         "follow_up_questions": result.follow_up_questions,
         "token_usage": usage,
