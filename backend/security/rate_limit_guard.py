@@ -21,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Deque, Dict, List, Literal, Optional, Set, Tuple, TypeVar
 
 from fastapi import HTTPException, Request, status
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -153,7 +153,7 @@ class CascadeMessageSchema(BaseModel):
 
 
 class CascadeInferenceRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
     messages: Optional[List[CascadeMessageSchema]] = Field(
         default=None,
@@ -161,13 +161,21 @@ class CascadeInferenceRequest(BaseModel):
         max_length=MAX_CASCADE_MESSAGES,
     )
     prompt: Optional[str] = Field(default=None, min_length=1, max_length=MAX_MESSAGE_CHARS)
-    mode: Optional[Literal["groq", "gemini", "openrouter", "all"]] = None
+    provider_mode: Optional[Literal["gemma4_local", "groq", "gemini", "openrouter", "all"]] = Field(
+        default=None,
+        validation_alias=AliasChoices("provider_mode", "mode"),
+    )
+    quality_tier: Optional[Literal["eco", "pro"]] = None
     model: Optional[str] = Field(default=None, min_length=2, max_length=128)
     key_slot: Optional[str] = Field(default=None, min_length=2, max_length=80)
     max_tokens: Optional[int] = Field(default=None, ge=64, le=16384)
     temperature: Optional[float] = Field(default=None, ge=0.0, le=2.0)
     experience_mode: Optional[str] = Field(default=None, max_length=32)
     eco_mode: Optional[bool] = None
+
+    @property
+    def mode(self) -> Optional[str]:
+        return self.provider_mode
 
     @field_validator("model", "key_slot", "experience_mode", mode="before")
     @classmethod
@@ -176,6 +184,14 @@ class CascadeInferenceRequest(BaseModel):
         if v is None:
             return None
         cleaned = str(v).strip()
+        return cleaned or None
+
+    @field_validator("provider_mode", "quality_tier", mode="before")
+    @classmethod
+    def _normalize_routing_literals(cls, v: Any) -> Any:
+        if v is None:
+            return None
+        cleaned = str(v).strip().lower()
         return cleaned or None
 
     @field_validator("prompt")
@@ -202,6 +218,8 @@ class CascadeInferenceRequest(BaseModel):
             raise ValueError(
                 f"Odhadovaný počet vstupních tokenů překračuje limit {MAX_PROMPT_TOKENS_ESTIMATE}."
             )
+        if self.quality_tier is None and self.eco_mode is not None:
+            self.quality_tier = "eco" if self.eco_mode else "pro"
         return self
 
     def to_messages(self) -> List[Dict[str, str]]:

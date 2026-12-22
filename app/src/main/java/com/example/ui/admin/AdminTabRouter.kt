@@ -82,6 +82,7 @@ fun AdminTabRouter(
                 val pendingOutboxCount by viewModel.pendingOutboxCount.collectAsStateWithLifecycle()
                 val lastOutboxSyncTimestamp by viewModel.lastOutboxSyncTimestamp.collectAsStateWithLifecycle()
                 val pendingOpenServerVault by viewModel.pendingOpenServerVault.collectAsStateWithLifecycle()
+                val pendingAdminHubSection by viewModel.pendingAdminHubSection.collectAsStateWithLifecycle()
 
                 AdminHubView(
                     records = records,
@@ -111,7 +112,9 @@ fun AdminTabRouter(
                         viewModel.testProtectedApiAccess(withoutToken, adminPath)
                     },
                     openServerVault = pendingOpenServerVault,
-                    onServerVaultOpened = { viewModel.consumePendingOpenServerVault() }
+                    onServerVaultOpened = { viewModel.consumePendingOpenServerVault() },
+                    requestedSection = pendingAdminHubSection,
+                    onRequestedSectionHandled = { viewModel.consumePendingAdminHubSection() }
                 )
             }
             OmnisTab.NODES -> {

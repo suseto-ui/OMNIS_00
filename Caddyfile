@@ -34,6 +34,16 @@
     reverse_proxy /download/* backend:8000 {
         import omnis_backend_proxy
     }
+    reverse_proxy /v1/shape* electric:3000 {
+        flush_interval -1
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        transport http {
+            dial_timeout 10s
+            read_timeout 120s
+            write_timeout 120s
+        }
+    }
 
     header {
         X-Content-Type-Options "nosniff"

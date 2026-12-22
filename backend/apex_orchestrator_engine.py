@@ -154,6 +154,13 @@ class ApexOrchestratorEngineBackend:
         if raw_response and raw_response.strip():
             candidate = raw_response.strip()
         else:
+            from backend.config import is_production_env
+
+            if is_production_env():
+                raise HTTPException(
+                    status_code=503,
+                    detail="APEX orchestrace v produkci vyžaduje živý výstup LLM (mock fallback zakázán).",
+                )
             scratchpad_body = cls.build_internal_scratchpad(query)
             candidate = (
                 f"<scratchpad>\n{scratchpad_body}\n</scratchpad>\n"

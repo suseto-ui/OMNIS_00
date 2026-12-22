@@ -11,9 +11,11 @@ from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger("omnis.inference")
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.config import is_production_env
 
 from backend.database import get_audit_db
 from backend.graph.csr_engine import (
@@ -229,13 +231,19 @@ async def analyze_inference(
                 "gatekeeper_audit_trail": gatekeeper_trail,
             },
         )
-    except Exception:
-        # PROČ: Zámkový timeout ZK ledgeru nesmí zablokovat odpověď; hash se nikdy nefinguje, jen zaznamenáme stav DEGRADED.
-        audit_status = "DEGRADED"
+    except Exception as exc:
         try:
             await audit_db.rollback()
         except Exception as rb_exc:
             logger.warning("Audit DB rollback failed in inference router: %s", rb_exc)
+        if is_production_env():
+            logger.error("zk_audit_ledger append failed in production (fail-closed): %s", exc)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Auditní zápis selhal; požadavek byl v produkčním režimu bezpečně odmítnut.",
+            ) from exc
+        # Mimo produkci (lokální vývoj/testy bez PG triggerů) hash nefingujeme a označíme stav DEGRADED.
+        audit_status = "DEGRADED"
 
     response_dict = {
         "status": "APPROVED" if gates.all_passed else "REFUSED",

@@ -197,6 +197,10 @@ fun AdminNavigationLayout(
                 onLogoutClick = {
                     viewModel.logout()
                     scope.launch { drawerState.close() }
+                },
+                onOpenAdminSection = { section ->
+                    viewModel.openAdminHubSection(section)
+                    scope.launch { drawerState.close() }
                 }
             )
         }
@@ -241,7 +245,8 @@ fun AdminNavigationLayout(
                     onHelpClick = { showSmartHelp = true },
                     isCloudOnline = isCloudOnline,
                     onLogoutClick = { viewModel.logout() },
-                    onTabSelected = { viewModel.setTab(it) }
+                    onTabSelected = { viewModel.setTab(it) },
+                    onOpenAdminSection = { section -> viewModel.openAdminHubSection(section) }
                 )
             },
             bottomBar = {

@@ -179,13 +179,8 @@ class AIDomainDensityEngine:
         AI-driven detekce pomocí Gemini.
         Vrátí profil, personu a ad-hoc technické termíny.
         """
-        # Pro účely této fáze provádíme hybridní detekci (heuristika + simulované rozšíření)
         base_profile = DomainDictionaryEngine.detect_domain_profile(query)
-        
-        # Simulace "AI rozšíření" o ad-hoc slovník
-        base_profile["ad_hoc_dictionary"] = [
-            f"Term-{i}: Specifický kognitivní parametr pro {base_profile['name']}" for i in range(1, 4)
-        ]
-        
+        base_profile["ad_hoc_dictionary"] = []
+        base_profile["enrichment_source"] = "heuristic_only"
         return base_profile
 

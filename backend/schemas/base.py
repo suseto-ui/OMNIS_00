@@ -67,13 +67,13 @@ class SyncMessageItem(BaseModel):
     composite_score: float = 0.5
     domain: str = "SYSTEMS_INTELLIGENCE"
     attached_image_path: Optional[str] = None
-    timestamp: int
-    defense_tier: str = "APPROVED"
+    timestamp: int = Field(default_factory=lambda: int(datetime.now(timezone.utc).timestamp() * 1000))
+    defense_tier: str = "UNVERIFIED"
     defense_notes: Optional[str] = ""
     q_omnis_index: float = 0.5
-    quality_tier: str = "VERIFIED"
+    quality_tier: str = "UNVERIFIED"
     confidence_score: float = 0.5
-    reliability_status: str = "HIGH"
+    reliability_status: str = "UNKNOWN"
     is_glitch_triggered: bool = False
     topological_diagnostic: Optional[str] = ""
     audit_commitment_hash: Optional[str] = None
@@ -112,7 +112,7 @@ class SyncMemoryItem(BaseModel):
     val_phys: float = 0.5
     val_soc: float = 0.5
     importance_score: float = 1.0
-    timestamp: int
+    timestamp: int = Field(default_factory=lambda: int(datetime.now(timezone.utc).timestamp() * 1000))
     user_name: str = "operator"
 
 class SyncMemoryRequest(BaseModel):
@@ -129,7 +129,7 @@ class SyncTelemetryItem(BaseModel):
     tag: str
     message: str
     metadata_json: Optional[str] = "{}"
-    timestamp: int
+    timestamp: int = Field(default_factory=lambda: int(datetime.now(timezone.utc).timestamp() * 1000))
 
 class SyncTelemetryRequest(BaseModel):
     logs: List[SyncTelemetryItem] = Field(default_factory=list)

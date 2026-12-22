@@ -48,13 +48,29 @@ fun AdminHubView(
     onTestCloudSqlConnection: () -> Unit = {},
     onTestProtectedApi: (withoutToken: Boolean, adminPath: Boolean) -> Unit = { _, _ -> },
     openServerVault: Boolean = false,
-    onServerVaultOpened: () -> Unit = {}
+    onServerVaultOpened: () -> Unit = {},
+    requestedSection: String? = null,
+    onRequestedSectionHandled: () -> Unit = {}
 ) {
-    var selectedSection by remember { mutableStateOf(if (openServerVault) "VAULT" else "DB_HEALTH") }
-    LaunchedEffect(openServerVault) {
-        if (openServerVault) {
-            selectedSection = "VAULT"
-            onServerVaultOpened()
+    var selectedSection by remember {
+        mutableStateOf(
+            when {
+                !requestedSection.isNullOrBlank() -> requestedSection
+                openServerVault -> "VAULT"
+                else -> "DB_HEALTH"
+            }
+        )
+    }
+    LaunchedEffect(openServerVault, requestedSection) {
+        when {
+            !requestedSection.isNullOrBlank() -> {
+                selectedSection = requestedSection
+                onRequestedSectionHandled()
+            }
+            openServerVault -> {
+                selectedSection = "VAULT"
+                onServerVaultOpened()
+            }
         }
     }
 
@@ -71,9 +87,11 @@ fun AdminHubView(
     val postgresSyncedCount = remember(records) { records.count { it.isSyncedToPostgres } }
     val unSyncedCount = remember(records) { records.count { !it.isSyncedToPostgres } }
 
-    val role by com.example.auth.OmnisAuthService.currentUserRole.collectAsStateWithLifecycle()
+    val rawRole by com.example.auth.OmnisAuthService.currentUserRole.collectAsStateWithLifecycle()
+    val isPreviewingAsUser by com.example.auth.OmnisAuthService.isPreviewingAsUser.collectAsStateWithLifecycle()
+    val effectiveRole = if (isPreviewingAsUser) com.example.auth.UserRole.STANDARD_USER else rawRole
 
-    if (role != com.example.auth.UserRole.ADMIN_OPERATOR) {
+    if (effectiveRole != com.example.auth.UserRole.ADMIN_OPERATOR) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
                 text = if (isEnglish) "Access denied: ADMIN_OPERATOR role required" else "Přístup odepřen: Vyžadována role ADMIN_OPERATOR",
@@ -111,6 +129,15 @@ fun AdminHubView(
                     isSelected = selectedSection == "VAULT",
                     onClick = { selectedSection = "VAULT" },
                     modifier = Modifier.testTag("admin_hub_chip_vault")
+                )
+            }
+            item {
+                AdminNavChip(
+                    title = if (isEnglish) "Accounts & IAM" else "Správa účtů",
+                    icon = Icons.Default.ManageAccounts,
+                    isSelected = selectedSection == "IAM_ACCOUNTS",
+                    onClick = { selectedSection = "IAM_ACCOUNTS" },
+                    modifier = Modifier.testTag("admin_hub_chip_iam_accounts")
                 )
             }
             item {
@@ -238,6 +265,13 @@ fun AdminHubView(
                 "VAULT" -> {
                     item {
                         GeminiApiKeyDiagnosticCard()
+                    }
+                }
+                "IAM_ACCOUNTS" -> {
+                    item {
+                        AdminIamAccountsSection(
+                            onOpenLegacyRequests = { selectedSection = "PENDING_USERS" }
+                        )
                     }
                 }
                 "PENDING_USERS" -> {

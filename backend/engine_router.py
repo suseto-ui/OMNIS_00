@@ -10,7 +10,7 @@ from backend.database import get_db, is_mock_session, set_pg_rls_context
 from backend.models import User
 from backend.gateway import GatekeeperChainException, GatekeeperG1G6
 from backend.token_service import token_telemetry_service
-from .dev_router import track_token_usage
+from .dev import track_token_usage
 from .omnis_pipeline import assemble_omnis_cognitive_cycle
 
 router = APIRouter(prefix="/api", tags=["Engine"])
@@ -71,13 +71,12 @@ async def process_query(
             strict_tensor_gates=True,
         )
     except GatekeeperChainException as exc:
-        if exc.gate_id in ("G1", "G2", "G3", "G4"):
-            if not is_mock_session(db):
-                await db.rollback()
-            raise HTTPException(
-                status_code=exc.status_code,
-                detail={"gate_id": exc.gate_id, "reason": exc.reason, "audit_hash": exc.audit_hash},
-            ) from exc
+        if not is_mock_session(db):
+            await db.rollback()
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"gate_id": exc.gate_id, "reason": exc.reason, "audit_hash": exc.audit_hash},
+        ) from exc
 
     if not is_mock_session(db):
         try:

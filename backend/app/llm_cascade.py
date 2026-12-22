@@ -25,6 +25,9 @@ except ImportError:  # pragma: no cover - stdlib fallback without pydantic
     class _OmnisSettings:  # type: ignore[no-redef]
         GEMINI_MODEL: str = "gemini-3.5-flash"
         LLM_PROVIDER_MODE: str = "all"
+        OLLAMA_BASE_URL: str = ""
+        GEMMA_LOCAL_MODEL: str = "gemma4:e4b"
+        OLLAMA_NUM_CTX: int = 8192
 
 OmnisSettings = _OmnisSettings
 
@@ -44,6 +47,8 @@ DEFAULT_GEMINI_FALLBACK_MODELS: Tuple[str, ...] = (
     "gemini-2.5-flash",
     "gemini-flash-latest",
 )
+DEFAULT_GEMMA_LOCAL_MODEL = "gemma4:e4b"
+DEFAULT_OLLAMA_NUM_CTX = 8192
 DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"
 DEFAULT_OPENROUTER_MODEL = "openrouter/free"
 
@@ -221,6 +226,8 @@ def _resolve_provider_for_model(model_id: Optional[str]) -> Optional[str]:
     cleaned = (model_id or "").strip().lower()
     if not cleaned:
         return None
+    if cleaned.startswith("gemma4") or cleaned.startswith("gemma"):
+        return "gemma4_local"
     if cleaned.startswith("llama"):
         return "groq"
     if cleaned.startswith("openrouter/"):
@@ -335,12 +342,23 @@ class LLMCascadeRouter:
         self.active_key_slot: Optional[str] = self.gemini_entries[0]["slot_name"] if self.gemini_entries else None
         self.allow_failover_on_manual: bool = True
         self.openrouter_key = os.getenv("OPENROUTER_API_KEY", "")
+        self.ollama_base_url = os.getenv("OLLAMA_BASE_URL", getattr(settings, "OLLAMA_BASE_URL", "")).strip()
+        self.gemma_local_model = (
+            os.getenv("GEMMA_LOCAL_MODEL", getattr(settings, "GEMMA_LOCAL_MODEL", DEFAULT_GEMMA_LOCAL_MODEL)).strip()
+            or DEFAULT_GEMMA_LOCAL_MODEL
+        )
+        raw_num_ctx = os.getenv("OLLAMA_NUM_CTX", str(getattr(settings, "OLLAMA_NUM_CTX", DEFAULT_OLLAMA_NUM_CTX)))
+        try:
+            self.ollama_num_ctx = max(1024, min(131072, int(raw_num_ctx)))
+        except (TypeError, ValueError):
+            self.ollama_num_ctx = DEFAULT_OLLAMA_NUM_CTX
         raw_mode = os.getenv("LLM_PROVIDER_MODE", settings.LLM_PROVIDER_MODE).lower()
         self.mode = raw_mode or "all"
         self.clock: Callable[[], float] = time.monotonic
 
         # Zpětně kompatibilní globální mapy jističů (např. pro ruční/testové přepnutí)
         self.breakers: Dict[str, ProviderCircuitBreaker] = {
+            "gemma4_local": ProviderCircuitBreaker(name="gemma4_local"),
             "groq": ProviderCircuitBreaker(name="groq"),
             "gemini": ProviderCircuitBreaker(name="gemini"),
             "openrouter": ProviderCircuitBreaker(name="openrouter"),
@@ -521,8 +539,17 @@ class LLMCascadeRouter:
             self.gemini_model = str(vault_config["gemini_model"]).strip()
         if vault_config.get("execution_model"):
             self.execution_model = str(vault_config["execution_model"]).strip()
-        if vault_config.get("mode"):
-            mode_val = str(vault_config["mode"]).strip().lower()
+        if "ollama_base_url" in vault_config:
+            self.ollama_base_url = str(vault_config["ollama_base_url"] or "").strip()
+        if vault_config.get("gemma_local_model"):
+            self.gemma_local_model = str(vault_config["gemma_local_model"]).strip()
+        if "ollama_num_ctx" in vault_config and vault_config["ollama_num_ctx"] is not None:
+            try:
+                self.ollama_num_ctx = max(1024, min(131072, int(vault_config["ollama_num_ctx"])))
+            except (TypeError, ValueError):
+                logger.warning("Invalid ollama_num_ctx value ignored: %r", vault_config["ollama_num_ctx"])
+        if vault_config.get("provider_mode") or vault_config.get("mode"):
+            mode_val = str(vault_config.get("provider_mode") or vault_config.get("mode")).strip().lower()
             self.mode = mode_val or "all"
         if "key_rotation_mode" in vault_config and vault_config["key_rotation_mode"]:
             mode_up = str(vault_config["key_rotation_mode"]).strip().upper()
@@ -763,6 +790,53 @@ class LLMCascadeRouter:
             logger.warning("Provider at %s (%s) returned status %s", base_url, model, resp.status_code)
         return None
 
+    async def _call_ollama_local(
+        self,
+        base_url: str,
+        model: str,
+        messages: List[Dict[str, str]],
+        timeout: float = 20.0,
+        temperature: float = 0.2,
+        num_ctx: Optional[int] = None,
+    ) -> Optional[str]:
+        if httpx is None or not base_url.strip():
+            return None
+        resolved_ctx = max(1024, min(131072, int(num_ctx if num_ctx is not None else self.ollama_num_ctx)))
+        payload: Dict[str, Any] = {
+            "model": model,
+            "messages": messages,
+            "stream": False,
+            "options": {
+                "num_ctx": resolved_ctx,
+                "temperature": temperature,
+            },
+        }
+        async with httpx.AsyncClient(timeout=max(1.0, float(timeout))) as client:
+            resp = await client.post(f"{base_url.rstrip('/')}/api/chat", json=payload)
+            if resp.status_code == 200:
+                self._pop_http_failure_meta("gemma4_local", model)
+                data = resp.json()
+                message = data.get("message") or {}
+                content = message.get("content")
+                if not isinstance(content, str) or not content.strip():
+                    self._record_http_failure_meta("gemma4_local", 502, None, "Blank Ollama content", model_id=model)
+                    return None
+                return content
+            body_text = ""
+            try:
+                body_text = str(getattr(resp, "text", "") or "")
+            except Exception:
+                body_text = ""
+            self._record_http_failure_meta(
+                "gemma4_local",
+                resp.status_code,
+                resp.headers.get("Retry-After"),
+                detail=body_text,
+                model_id=model,
+            )
+            logger.warning("Local Ollama (%s) returned status %s", model, resp.status_code)
+        return None
+
     async def _call_gemini_rest(
         self,
         api_key: str,
@@ -851,13 +925,14 @@ class LLMCascadeRouter:
         Sestaví plán průchodu tak, aby při selhání primárního modelu/poskytovatele
         následoval nejdříve jiný nezávislý poskytovatel a teprve poté sekundární modely.
         """
-        default_order = ["groq", "gemini", "openrouter"]
+        cloud_order = ["groq", "gemini", "openrouter"]
+        default_order = (["gemma4_local"] + cloud_order) if self.ollama_base_url else cloud_order
         if active_mode == "all" or not active_mode:
             tier_order = list(default_order)
             if preferred_provider in tier_order:
                 tier_order.remove(preferred_provider)
                 tier_order.insert(0, preferred_provider)
-        elif active_mode in default_order:
+        elif active_mode in ("gemma4_local", "groq", "gemini", "openrouter"):
             tier_order = [active_mode]
         else:
             tier_order = list(default_order)
@@ -873,6 +948,7 @@ class LLMCascadeRouter:
                 gemini_models.append(m)
 
         provider_models: Dict[str, List[str]] = {
+            "gemma4_local": [target_model] if preferred_provider == "gemma4_local" and target_model else [self.gemma_local_model],
             "groq": [target_model] if preferred_provider == "groq" and target_model else [DEFAULT_GROQ_MODEL],
             "gemini": gemini_models,
             "openrouter": [target_model] if preferred_provider == "openrouter" and target_model else [DEFAULT_OPENROUTER_MODEL],
@@ -924,7 +1000,15 @@ class LLMCascadeRouter:
             raw_res: Optional[str] = None
 
             try:
-                if provider == "groq":
+                if provider == "gemma4_local":
+                    raw_res = await self._call_ollama_local(
+                        self.ollama_base_url,
+                        model_id,
+                        current_messages,
+                        timeout=per_call_timeout,
+                        num_ctx=self.ollama_num_ctx,
+                    )
+                elif provider == "groq":
                     raw_res = await self._call_openai_compatible(
                         "https://api.groq.com/openai/v1",
                         self.groq_key,
@@ -1028,16 +1112,19 @@ class LLMCascadeRouter:
         provider_errors: List[str] = []
 
         tier_labels = {
+            "gemma4_local": "Tier 0 (Local Gemma 4 / Ollama)",
             "groq": "Tier 1 (GroqCloud)",
             "gemini": "Tier 2 (Google Gemini Free Tier)",
             "openrouter": "Tier 3 (OpenRouter Free)",
         }
         tier_indices = {
+            "gemma4_local": 0,
             "groq": 1,
             "gemini": 2,
             "openrouter": 3,
         }
         provider_ssot = {
+            "gemma4_local": "GEMMA4_LOCAL",
             "groq": "GROQ",
             "gemini": "GEMINI",
             "openrouter": "OPENROUTER",
@@ -1048,7 +1135,9 @@ class LLMCascadeRouter:
                 had_timeout = True
                 break
 
-            # Přeskoč poskytovatele bez klíče v trezoru
+            # Přeskoč poskytovatele bez klíče/URL v trezoru
+            if provider == "gemma4_local" and not self.ollama_base_url:
+                continue
             if provider == "groq" and not self.groq_key:
                 continue
             if provider == "openrouter" and not self.openrouter_key:
@@ -1066,6 +1155,15 @@ class LLMCascadeRouter:
 
             # Respektuj explicitní/ruční globální přerušení poskytovatele
             provider_breaker = self.breakers[provider]
+            slot_default = (
+                "OLLAMA_LOCAL"
+                if provider == "gemma4_local"
+                else (
+                    "GROQ_PRIMARY"
+                    if provider == "groq"
+                    else ("OPENROUTER_PRIMARY" if provider == "openrouter" else (self.active_key_slot or "GEMINI_PRIMARY"))
+                )
+            )
             if not provider_breaker.allow_request():
                 if provider not in skipped_open_breakers:
                     skipped_open_breakers.append(provider)
@@ -1079,7 +1177,7 @@ class LLMCascadeRouter:
                         "tier_index": tier_indices[provider],
                         "provider": provider_ssot[provider],
                         "model_id": model_id,
-                        "slot_alias": "GROQ_PRIMARY" if provider == "groq" else ("OPENROUTER_PRIMARY" if provider == "openrouter" else (self.active_key_slot or "GEMINI_PRIMARY")),
+                        "slot_alias": slot_default,
                         "http_status": provider_breaker.last_status_code,
                         "latency_ms": 0,
                         "error_code": "CIRCUIT_OPEN",
@@ -1097,7 +1195,7 @@ class LLMCascadeRouter:
                         "tier_index": tier_indices[provider],
                         "provider": provider_ssot[provider],
                         "model_id": model_id,
-                        "slot_alias": "GROQ_PRIMARY" if provider == "groq" else ("OPENROUTER_PRIMARY" if provider == "openrouter" else (self.active_key_slot or "GEMINI_PRIMARY")),
+                        "slot_alias": slot_default,
                         "http_status": skip_info.get("status_code"),
                         "latency_ms": 0,
                         "error_code": "MODEL_SKIPPED",
@@ -1120,7 +1218,7 @@ class LLMCascadeRouter:
                         "tier_index": tier_indices[provider],
                         "provider": provider_ssot[provider],
                         "model_id": model_id,
-                        "slot_alias": "GROQ_PRIMARY" if provider == "groq" else ("OPENROUTER_PRIMARY" if provider == "openrouter" else (self.active_key_slot or "GEMINI_PRIMARY")),
+                        "slot_alias": slot_default,
                         "http_status": model_breaker.last_status_code,
                         "latency_ms": 0,
                         "error_code": "MODEL_CIRCUIT_OPEN",
@@ -1133,8 +1231,8 @@ class LLMCascadeRouter:
             if label not in tiers_tried:
                 tiers_tried.append(label)
 
-            if provider in ("groq", "openrouter"):
-                slot_alias = "GROQ_PRIMARY" if provider == "groq" else "OPENROUTER_PRIMARY"
+            if provider in ("gemma4_local", "groq", "openrouter"):
+                slot_alias = slot_default
                 attempt_start = self.clock()
                 res_text, meta = await self._invoke_slot_with_recovery(
                     provider=provider,
@@ -1159,9 +1257,14 @@ class LLMCascadeRouter:
                             "error_detail": None,
                         }
                     )
+                    provider_display = (
+                        "Tier 0: Local Gemma 4 (Ollama)"
+                        if provider == "gemma4_local"
+                        else ("Tier 1: GroqCloud" if provider == "groq" else "Tier 3: OpenRouter Free")
+                    )
                     return {
                         "status": "success",
-                        "provider": "Tier 1: GroqCloud" if provider == "groq" else "Tier 3: OpenRouter Free",
+                        "provider": provider_display,
                         "model_used": model_id,
                         "key_slot_used": slot_alias,
                         "cascade_state": CircuitState.CLOSED.value,

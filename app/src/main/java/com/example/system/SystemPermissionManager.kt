@@ -62,6 +62,18 @@ object SystemPermissionManager {
             )
         )
 
+        // 2b. Microphone / Voice Input (Runtime)
+        list.add(
+            PermissionItemStatus(
+                permissionKey = Manifest.permission.RECORD_AUDIO,
+                title = "Mikrofon & Hlasové Diktování",
+                description = "Převod řeči na text (Speech-to-Text) přímo při aktivním diktování dotazu.",
+                isGranted = isPermissionGranted(context, Manifest.permission.RECORD_AUDIO),
+                isRequired = false,
+                category = "KOGNITIVNÍ VSTUP"
+            )
+        )
+
         // 3. Post Notifications (Runtime - Android 13+)
         val notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             isPermissionGranted(context, Manifest.permission.POST_NOTIFICATIONS)

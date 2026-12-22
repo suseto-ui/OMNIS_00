@@ -554,10 +554,8 @@ def generate_proof_of_necessity(
     """
     r_safe = _sanitize_unit_float(r_systemic, default=0.5)
     query_hash = hashlib.sha256(query.encode("utf-8")).hexdigest()
-    if prev_commitment_hash != "GENESIS":
-        raw_commitment = f"OMNIS-AUDIT-CHAIN||{prev_commitment_hash}||{query_hash}||{r_safe:.4f}||{tier}||{nonce}"
-    else:
-        raw_commitment = f"OMNIS-ZK-PROOF||{query_hash}||{r_safe:.4f}||{tier}||{nonce}"
+    prev_hash = (prev_commitment_hash or "GENESIS").strip() or "GENESIS"
+    raw_commitment = f"OMNIS-ZK-PROOF||{prev_hash}||{query_hash}||{r_safe:.4f}||{tier}||{nonce}"
     if override_active:
         raw_commitment += "||OVERRIDE_ACTIVE"
     commitment_hash = hashlib.sha256(raw_commitment.encode("utf-8")).hexdigest()

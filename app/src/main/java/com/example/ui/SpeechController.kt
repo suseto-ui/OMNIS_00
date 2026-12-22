@@ -70,6 +70,17 @@ class SpeechController(private val context: Context) : TextToSpeech.OnInitListen
         onFinalResult: (String) -> Unit,
         onError: ((String) -> Unit)? = null
     ) {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.RECORD_AUDIO
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            val errMsg = "Pro hlasové diktování je nutné nejprve povolit oprávnění k mikrofonu."
+            _sttState.value = SttState.Error(errMsg)
+            onError?.invoke(errMsg)
+            Toast.makeText(context, errMsg, Toast.LENGTH_SHORT).show()
+            return
+        }
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             val errMsg = "Hlasové diktování není na tomto zařízení podporováno."
             _sttState.value = SttState.Error(errMsg)

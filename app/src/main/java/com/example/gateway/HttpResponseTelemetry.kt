@@ -22,7 +22,7 @@ data class BackendProxyResponse<T>(
 object HttpResponseTelemetryParser {
 
     const val MIN_RETRY_AFTER_SEC = 5L
-    const val MAX_RETRY_AFTER_SEC = 300L
+    const val MAX_RETRY_AFTER_SEC = 86_400L
     const val DEFAULT_429_RETRY_AFTER_SEC = 15L
     const val MAX_SERVER_DETAIL_LENGTH = 240
 

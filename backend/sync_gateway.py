@@ -255,10 +255,18 @@ async def sync_outbox_batch(
 
             try:
                 body = json.loads(item.payload_json or "{}")
-                if not isinstance(body, dict):
-                    body = {}
-            except Exception:
-                body = {}
+            except (TypeError, ValueError) as exc:
+                await db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Neplatný JSON payload u outbox položky '{item.idempotency_key}'.",
+                ) from exc
+            if not isinstance(body, dict):
+                await db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Outbox položka '{item.idempotency_key}' musí obsahovat JSON objekt.",
+                )
 
             if item.entity_type.strip().lower() == "omnis_message":
                 is_user_caller = caller.auth_method == "jwt"

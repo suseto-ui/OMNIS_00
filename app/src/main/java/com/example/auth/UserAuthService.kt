@@ -81,7 +81,7 @@ class UserAuthService {
         email: String,
         password: String
     ): RegistrationResult = withContext(Dispatchers.IO) {
-        if (com.example.defense.DatabaseConfig.isTesting) {
+        if (com.example.data.DatabaseConfig.isTesting) {
             if (username.length < 3) return@withContext RegistrationResult.Failure("Uživatelské jméno je příliš krátké.")
             if (password.length < 12) return@withContext RegistrationResult.Failure("Heslo musí mít alespoň 12 znaků.")
             return@withContext RegistrationResult.Success(
@@ -140,7 +140,7 @@ class UserAuthService {
         username: String,
         password: String
     ): AuthResult = withContext(Dispatchers.IO) {
-        if (com.example.defense.DatabaseConfig.isTesting) {
+        if (com.example.data.DatabaseConfig.isTesting) {
             return@withContext AuthResult.Success(
                 AuthSession(token = "mock_token_$username", username = username, role = UserRole.STANDARD_USER)
             )

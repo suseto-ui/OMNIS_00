@@ -1,12 +1,15 @@
 package com.example.ui.chat
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
+import androidx.core.content.ContextCompat
 
 /**
  * Správce rozpoznávání řeči (Speech-to-Text) pro O.M.N.I.S. ChatView.
@@ -25,6 +28,11 @@ class SpeechToTextManager(
     }
 
     fun startListening() {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            onListeningStateChange(false)
+            onError("Pro hlasový vstup je nutné nejprve povolit oprávnění k mikrofonu.")
+            return
+        }
         if (!isAvailable()) {
             onError("Hlasové rozpoznávání není na tomto zařízení k dispozici.")
             return

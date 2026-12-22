@@ -9,7 +9,7 @@ import os
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import pool
+from sqlalchemy import pool, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
@@ -25,6 +25,14 @@ target_metadata = Base.metadata
 
 def _normalize_async_url(raw_url: str) -> str:
     url = raw_url.strip()
+    if url.startswith("sqlite+aiosqlite://"):
+        return url
+    if url.startswith("sqlite:///"):
+        return url.replace("sqlite:///", "sqlite+aiosqlite:///", 1)
+    if url.startswith("sqlite://"):
+        return url.replace("sqlite://", "sqlite+aiosqlite://", 1)
+    if url.startswith("postgresql+asyncpg://") or url.startswith("postgresql+psycopg://"):
+        return url
     if url.startswith("postgresql://"):
         return url.replace("postgresql://", "postgresql+asyncpg://", 1)
     if url.startswith("postgres://"):
@@ -44,6 +52,37 @@ def _resolve_sqlalchemy_url() -> str:
     )
 
 
+def _ensure_pg_alembic_version_width(connection: Connection) -> None:
+    """Safely widen alembic_version.version_num to VARCHAR(64) on PostgreSQL for >32-char revision IDs."""
+    if connection.dialect.name != "postgresql":
+        return
+    connection.execute(
+        text(
+            """
+            CREATE TABLE IF NOT EXISTS public.alembic_version (
+                version_num VARCHAR(64) NOT NULL,
+                CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num)
+            )
+            """
+        )
+    )
+    current_len = connection.execute(
+        text(
+            """
+            SELECT character_maximum_length
+              FROM information_schema.columns
+             WHERE table_schema = 'public'
+               AND table_name = 'alembic_version'
+               AND column_name = 'version_num'
+            """
+        )
+    ).scalar_one_or_none()
+    if current_len is not None and int(current_len) < 64:
+        connection.execute(
+            text("ALTER TABLE public.alembic_version ALTER COLUMN version_num TYPE VARCHAR(64)")
+        )
+
+
 def run_migrations_offline() -> None:
     """Spustí migrace v offline režimu (generování SQL bez aktivního připojení)."""
     url = _resolve_sqlalchemy_url()
@@ -60,6 +99,7 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection: Connection) -> None:
+    _ensure_pg_alembic_version_width(connection)
     context.configure(
         connection=connection,
         target_metadata=target_metadata,

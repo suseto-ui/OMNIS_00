@@ -269,7 +269,12 @@ class AgeCausalGraphRepository:
 
         self._database_url = dsn
         async with self._reload_lock:
-            conn = await asyncpg.connect(dsn, timeout=5.0)
+            from backend.database import build_pg_ssl_context
+            ssl_ctx = build_pg_ssl_context(dsn)
+            conn_kwargs = {"timeout": 5.0}
+            if ssl_ctx is not None:
+                conn_kwargs["ssl"] = ssl_ctx
+            conn = await asyncpg.connect(dsn, **conn_kwargs)
             try:
                 await conn.execute("LOAD 'age';")
                 await conn.execute('SET search_path = ag_catalog, "$user", public;')
@@ -339,7 +344,12 @@ class AgeCausalGraphRepository:
 
         dsn = _normalize_pg_dsn(database_url or self._database_url or "")
         if dsn.startswith("postgresql://") and asyncpg is not None:
-            conn = await asyncpg.connect(dsn, timeout=5.0)
+            from backend.database import build_pg_ssl_context
+            ssl_ctx = build_pg_ssl_context(dsn)
+            conn_kwargs = {"timeout": 5.0}
+            if ssl_ctx is not None:
+                conn_kwargs["ssl"] = ssl_ctx
+            conn = await asyncpg.connect(dsn, **conn_kwargs)
             try:
                 await conn.execute("LOAD 'age';")
                 await conn.execute('SET search_path = ag_catalog, "$user", public;')
@@ -399,7 +409,12 @@ class AgeCausalGraphRepository:
         while not self._stop_event.is_set():
             conn = None
             try:
-                conn = await asyncpg.connect(dsn, timeout=5.0)
+                from backend.database import build_pg_ssl_context
+                ssl_ctx = build_pg_ssl_context(dsn)
+                conn_kwargs = {"timeout": 5.0}
+                if ssl_ctx is not None:
+                    conn_kwargs["ssl"] = ssl_ctx
+                conn = await asyncpg.connect(dsn, **conn_kwargs)
                 self._listener_conn = conn
 
                 def _on_notify(_conn, _pid, _channel, payload):

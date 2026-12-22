@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -67,6 +68,7 @@ fun AdminTopAppBar(
     onSyncClick: () -> Unit = {},
     onLogoutClick: () -> Unit = {},
     onTabSelected: (OmnisTab) -> Unit = {},
+    onOpenAdminSection: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
@@ -218,6 +220,32 @@ fun AdminTopAppBar(
                                     }
                                 )
                             }
+                            DropdownMenuItem(
+                                modifier = Modifier.testTag("admin_topbar_iam_accounts_item"),
+                                text = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ManageAccounts,
+                                            contentDescription = null,
+                                            tint = OmnisEmerald,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = if (currentLang == AppLanguage.EN) "Accounts & IAM" else "Správa účtů & IAM",
+                                            color = Color.White,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    showAdminOverflowMenu = false
+                                    onOpenAdminSection("IAM_ACCOUNTS")
+                                }
+                            )
                             DropdownMenuItem(
                                 text = {
                                     Row(

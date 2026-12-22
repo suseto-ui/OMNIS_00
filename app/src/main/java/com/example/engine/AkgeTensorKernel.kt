@@ -347,8 +347,8 @@ object AkgeTensorKernel {
     }
 
     /**
-     * Deterministický SHA-256 / HMAC-SHA256 Hash-Chain auditní otisk s 1:1 paritou vůči Python backend/schemas/akge.py:
-     * CommitmentHash = (HMAC-)SHA-256("OMNIS-ZK-PROOF" || QueryHash || R_systemic || Tier || Nonce [|| OVERRIDE_ACTIVE] [|| PrevCommitmentHash])
+     * Deterministický SHA-256 / HMAC-SHA256 Hash-Chain auditní otisk s 1:1 paritou vůči Python backend/schemas/akge.py, ZkAuditLedgerService a PG17 triggeru:
+     * CommitmentHash = (HMAC-)SHA-256("OMNIS-ZK-PROOF" || PrevCommitmentHash || QueryHash || R_systemic || Tier || Nonce [|| OVERRIDE_ACTIVE])
      */
     fun computeCryptographicAuditCommitment(
         query: String,
@@ -364,8 +364,11 @@ object AkgeTensorKernel {
         val queryHash = digest.digest(query.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
         val rFormatted = String.format(java.util.Locale.US, "%.4f", safeR)
+        val canonicalPrev = prevCommitmentHash.trim().ifBlank { "GENESIS" }
         val payload = buildString {
             append("OMNIS-ZK-PROOF||")
+            append(canonicalPrev)
+            append("||")
             append(queryHash)
             append("||")
             append(rFormatted)
@@ -375,10 +378,6 @@ object AkgeTensorKernel {
             append(nonce)
             if (overrideActive) {
                 append("||OVERRIDE_ACTIVE")
-            }
-            if (prevCommitmentHash != "GENESIS" && prevCommitmentHash.isNotBlank()) {
-                append("||")
-                append(prevCommitmentHash)
             }
         }
         return if (!hmacKey.isNullOrBlank()) {

@@ -37,7 +37,11 @@ async def verify_retraction_watch(db: AsyncSession, query_text: str) -> Optional
                 "date": str(row[3]) if row[3] else "Unknown"
             }
     except Exception as e:
-        logger.debug(f"Retraction watch check skipped or table missing: {e}")
+        from backend.config import is_production_env
+        if is_production_env():
+            logger.error("Retraction watch check failed in production (fail-closed): %s", e)
+            raise RuntimeError("Gate G5 retraction watch check unavailable in production.") from e
+        logger.debug("Retraction watch check skipped or table missing (non-prod): %s", e)
     return None
 
 
@@ -56,6 +60,9 @@ async def append_zk_audit_ledger_entry(
     Deleguje na `ZkAuditLedgerService.append_entry` pro 1:1 paritu schématu (PostgreSQL + SQLite).
     """
     if db is None:
+        from backend.config import is_production_env
+        if is_production_env():
+            raise RuntimeError("zk_audit_ledger write requires an active database session in production.")
         return "mock_audit_hash_00000000000000000000000000000000000000000000"
 
     from backend.security.zk_ledger_service import ZkAuditLedgerService

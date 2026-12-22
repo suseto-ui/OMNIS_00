@@ -12,7 +12,7 @@ import time
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.llm_cascade import get_llm_cascade
@@ -49,15 +49,23 @@ class HybridExecutionPlanStep(BaseModel):
 
 
 class HybridOmnisProcessRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
     user_input: Optional[str] = Field(default=None, min_length=1, max_length=16000)
     domain: Optional[str] = Field(default=None, min_length=2, max_length=64)
-    mode: Optional[Literal["groq", "gemini", "openrouter", "all"]] = None
+    provider_mode: Optional[Literal["gemma4_local", "groq", "gemini", "openrouter", "all"]] = Field(
+        default=None,
+        validation_alias=AliasChoices("provider_mode", "mode"),
+    )
+    quality_tier: Optional[Literal["eco", "pro"]] = None
     model: Optional[str] = Field(default=None, min_length=2, max_length=128)
     key_slot: Optional[str] = Field(default=None, min_length=2, max_length=80)
     experience_mode: Optional[str] = Field(default="STANDARD", max_length=32)
     eco_mode: Optional[bool] = None
+
+    @property
+    def mode(self) -> Optional[str]:
+        return self.provider_mode
 
     @field_validator("domain", "model", "key_slot", "experience_mode", mode="before")
     @classmethod
@@ -66,6 +74,20 @@ class HybridOmnisProcessRequest(BaseModel):
             return None
         cleaned = str(v).strip()
         return cleaned or None
+
+    @field_validator("provider_mode", "quality_tier", mode="before")
+    @classmethod
+    def _normalize_routing_literals(cls, v: Any) -> Any:
+        if v is None:
+            return None
+        cleaned = str(v).strip().lower()
+        return cleaned or None
+
+    @model_validator(mode="after")
+    def _sync_legacy_eco_mode(self) -> "HybridOmnisProcessRequest":
+        if self.quality_tier is None and self.eco_mode is not None:
+            self.quality_tier = "eco" if self.eco_mode else "pro"
+        return self
 
 
 class HybridOmnisResponse(BaseModel):
@@ -182,7 +204,7 @@ async def process_hybrid_omnis_intent(
         )
 
     cascade = get_llm_cascade()
-    override_mode = payload.mode if payload else None
+    override_mode = payload.provider_mode if payload else None
     cascade_messages: List[Dict[str, str]] = []
     if sys_prompt_text:
         cascade_messages.append({"role": "system", "content": sys_prompt_text})

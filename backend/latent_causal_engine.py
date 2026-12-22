@@ -242,11 +242,8 @@ class LatentCausalEngine:
     ) -> ProofOfNecessityIceberg:
         nonce = "0x8F3A"
         query_hash = hashlib.sha256(query.encode("utf-8")).hexdigest()
-        base_payload = f"OMNIS-ZK-PROOF||{query_hash}||{p_c:.4f}||ADMIN_OPERATOR||{nonce}"
-        if prev_commitment_hash != "GENESIS":
-            raw_to_hash = f"{base_payload}||{prev_commitment_hash}"
-        else:
-            raw_to_hash = base_payload
+        prev_hash = (prev_commitment_hash or "GENESIS").strip() or "GENESIS"
+        raw_to_hash = f"OMNIS-ZK-PROOF||{prev_hash}||{query_hash}||{p_c:.4f}||ADMIN_OPERATOR||{nonce}"
         if hmac_key:
             commitment_hash = hmac.new(
                 hmac_key.encode("utf-8"),

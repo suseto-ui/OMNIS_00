@@ -37,10 +37,13 @@ object DatabasePassphraseProvider {
                 }
             }
 
-            // 2. Pokud ještě neexistuje, vygenerujeme nový 256bitový (32 bajtů) náhodný klíč
-            // Pokud na disku zbyl starý DB soubor bez platného klíče (např. po ztrátě KeyStore),
-            // odstraníme jej, aby SQLCipher neselhal s 'file is not a database'.
-            deleteOrphanedDatabaseFiles(context)
+            // 2. Pokud ještě neexistuje klíč, ale na disku je existující šifrovaná DB, fail-closed (nesmíme tiše smazat data)
+            val existingDbFile = context.getDatabasePath(com.example.data.OmnisDatabase.DATABASE_NAME)
+            if (existingDbFile.exists() && !com.example.data.DatabaseConfig.isTesting) {
+                throw IllegalStateException(
+                    "SQLCipher database exists on disk, but its KeyStore passphrase is missing; refusing destructive wipe."
+                )
+            }
 
             val randomBytes = ByteArray(32)
             SecureRandom().nextBytes(randomBytes)
@@ -53,27 +56,18 @@ object DatabasePassphraseProvider {
             Log.i(TAG, "Vygenerován a bezpečně uložen nový 256bitový klíč pro SQLCipher databázi.")
             return randomBytes
         } catch (e: Exception) {
-            Log.w(TAG, "KeyStore není dostupný, generování dynamického 256bit klíče v paměti: ${e.message}")
-            deleteOrphanedDatabaseFiles(context)
+            if (!com.example.data.DatabaseConfig.isTesting) {
+                Log.e(TAG, "KeyStore není dostupný (fail-closed): ${e.message}", e)
+                throw IllegalStateException(
+                    "AndroidKeyStore unavailable; refusing ephemeral SQLCipher key or database deletion.",
+                    e
+                )
+            }
+            Log.w(TAG, "Test mode: generování dynamického 256bit klíče v paměti: ${e.message}")
             val dynamicBytes = ByteArray(32)
             SecureRandom().nextBytes(dynamicBytes)
             cachedPassphrase = dynamicBytes
             return dynamicBytes
-        }
-    }
-
-    private fun deleteOrphanedDatabaseFiles(context: Context) {
-        try {
-            val dbFile = context.getDatabasePath(com.example.data.OmnisDatabase.DATABASE_NAME)
-            if (dbFile.exists()) {
-                Log.w(TAG, "Odstraňuji osiřelou šifrovanou DB bez dostupného klíče: ${dbFile.name}")
-                dbFile.delete()
-                java.io.File(dbFile.absolutePath + "-wal").delete()
-                java.io.File(dbFile.absolutePath + "-shm").delete()
-                java.io.File(dbFile.absolutePath + "-journal").delete()
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Nepodařilo se vyčistit osiřelou DB: ${e.message}")
         }
     }
 

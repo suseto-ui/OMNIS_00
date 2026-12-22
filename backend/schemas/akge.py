@@ -263,32 +263,24 @@ class CryptographicAuditCommitment(BaseModel):
     @model_validator(mode="after")
     def calculate_commitment(self) -> CryptographicAuditCommitment:
         effective_key = (self.hmac_key or "").strip()
+        prev_hash = (self.prev_commitment_hash or "GENESIS").strip() or "GENESIS"
+        payload = (
+            f"OMNIS-ZK-PROOF||{prev_hash}||"
+            f"{self.query_hash}||{self.r_systemic:.4f}||{self.tier}||{self.nonce}"
+        )
+        if self.override_active:
+            payload += "||OVERRIDE_ACTIVE"
         if effective_key:
-            payload = (
-                f"OMNIS-AUDIT-CHAIN||{self.prev_commitment_hash}||"
-                f"{self.query_hash}||{self.r_systemic:.4f}||{self.tier}||{self.nonce}"
-            )
-            if self.override_active:
-                payload += "||OVERRIDE_ACTIVE"
             digest = hmac.new(
                 effective_key.encode("utf-8"),
                 payload.encode("utf-8"),
                 hashlib.sha256,
             ).hexdigest()
             algo = "HMAC-SHA256-HASH-CHAIN"
-        elif self.prev_commitment_hash != "GENESIS":
-            payload = (
-                f"OMNIS-AUDIT-CHAIN||{self.prev_commitment_hash}||"
-                f"{self.query_hash}||{self.r_systemic:.4f}||{self.tier}||{self.nonce}"
-            )
-            if self.override_active:
-                payload += "||OVERRIDE_ACTIVE"
+        elif prev_hash != "GENESIS":
             digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
             algo = "SHA-256-HASH-CHAIN"
         else:
-            payload = f"OMNIS-ZK-PROOF||{self.query_hash}||{self.r_systemic:.4f}||{self.tier}||{self.nonce}"
-            if self.override_active:
-                payload += "||OVERRIDE_ACTIVE"
             digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
             algo = "SHA-256-COMMITMENT"
 

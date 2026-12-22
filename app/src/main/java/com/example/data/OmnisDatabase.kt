@@ -31,6 +31,7 @@ abstract class OmnisDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "omnis_encrypted_db"
+        const val LEGACY_DATABASE_NAME = "omnis_local_db"
 
         @Volatile
         private var INSTANCE: OmnisDatabase? = null
@@ -226,11 +227,17 @@ abstract class OmnisDatabase : RoomDatabase() {
                 if (!DatabaseConfig.isTesting) {
                     try {
                         val passphrase = com.example.security.KeystoreCipherManager.getOrCreateSqlCipherKey(appContext)
-                        com.example.security.KeystoreCipherManager.migratePlaintextToSqlCipherIfNeeded(
+                        val migrationOutcome = com.example.security.KeystoreCipherManager.migrateLegacyDatabaseIfNeeded(
                             context = appContext,
-                            dbName = DATABASE_NAME,
+                            legacyDbName = LEGACY_DATABASE_NAME,
+                            targetDbName = DATABASE_NAME,
                             passphrase = passphrase
                         )
+                        if (migrationOutcome == com.example.security.KeystoreCipherManager.PlaintextMigrationOutcome.FAILED_FALLBACK) {
+                            throw IllegalStateException(
+                                "Migration to encrypted SQLCipher database failed; refusing unencrypted fallback or data loss."
+                            )
+                        }
                         System.loadLibrary("sqlcipher")
                         builder.openHelperFactory(net.zetetic.database.sqlcipher.SupportOpenHelperFactory(passphrase))
                     } catch (t: Throwable) {

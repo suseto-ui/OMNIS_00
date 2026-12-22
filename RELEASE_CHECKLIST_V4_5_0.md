@@ -53,10 +53,13 @@ Cílová aplikace: `com.aistudio.omnis.app.bnndfx` (`versionCode = 450`, `versio
 | Role `STANDARD_USER` | Vidí přesně 18 povolených `OmnisTab` tras, nedostane se do admin sekce (`403`/`401` na API) | `UNVERIFIED_ENV` |
 | Role `ADMIN_OPERATOR` | Vidí všech 26 `OmnisTab` tras včetně Server Vault a auditu `zk_audit_ledger` | `UNVERIFIED_ENV` |
 | GDPR export & smazání účtu | `GET /api/user/export` vrátí JSON bez hesel/secretů; `DELETE /api/user/account?confirm=true` smaže profil/vlákna a zachová řetězec `zk_audit_ledger` | `UNVERIFIED_ENV` |
+| Hlasový vstup (`RECORD_AUDIO`) | Průvodce oprávněními i `SpeechToTextManager` / `SpeechController` zobrazí rationale, respektují zamítnutí bez `SecurityException` a při trvalém zamítnutí nabídnou nastavení aplikace | `UNVERIFIED_ENV` |
+| `HTTP 429` denní kvóta (`Retry-After`) | Hodnota `Retry-After` nad `300` s (až `86400` s) se neořezává a zobrazuje přesný sdílený odpočet v jističi | `UNVERIFIED_ENV` |
+| `/download/apk` & ElectricSQL `/v1/shape*` | `/download/apk` v produkci bez JWT vrátí `401` a nikdy neservíruje `app-debug.apk`; `/v1/shape*` projde přes Caddy na `electric:3000` | `UNVERIFIED_ENV` |
 
 ## 5. První zkušební release tag (`v4.5.0-rc1`)
 
-Poznámka: workflow `.github/workflows/deploy.yml` nyní automaticky označuje tagy obsahující `-` (např. `v4.5.0-rc1`) jako `prerelease: true`.
+Poznámka: workflow `.github/workflows/deploy.yml` nyní automaticky označuje tagy obsahující `-` (např. `v4.5.0-rc1`) jako `prerelease: true`. Před tagováním ověřte `alembic upgrade head` (`0001` → `0004` s `alembic_version.version_num` `VARCHAR(64)` a bez `alembic/__init__.py`), spusťte `python3 -B -m py_compile` a `./scripts/pre_deletion_gate.sh`, případně přepočítejte SHA-256 v `_OMNIS_VAULT/` po dalších úpravách.
 
 ```bash
 git tag -a v4.5.0-rc1 -m "OMNIS APEX v4.5.0-rc1 release candidate"

@@ -42,7 +42,7 @@ Tento dokument definuje závazný postup přípravy, ověření, monitorování 
   ```bash
   cd /opt/omnis && ./scripts/deploy_oracle_cloud.sh
   ```
-- Povinný výstup: záloha `.sql.gz` před nasazením, zachovaný `VAULT_MASTER_KEY`, úspěšný Alembic upgrade na `0002_schema_variable_parity`, `PARITY_1_TO_1=OK`, aktivní pg extensions (`vector`, `age`, `pgcrypto`), immutable triggery na `zk_audit_ledger` a `electric_publication_default`.
+- Povinný výstup: záloha `.sql.gz` před nasazením, zachovaný `VAULT_MASTER_KEY`, úspěšný Alembic upgrade `0001` → `0004` (`0004_iam_users_sessions_quotas`, `alembic_version.version_num` `VARCHAR(64)`, bez `alembic/__init__.py`), `PARITY_1_TO_1=OK`, aktivní pg extensions (`vector`, `age`, `pgcrypto`), immutable triggery na `zk_audit_ledger` (append-only granty `omnis_app_rw` + `omnis_audit_append`), `electric_publication_default` a funkční Caddy proxy `/v1/shape*` -> `electric:3000`.
 
 ### Krok B — Živé sondy zdraví, HTTPS & OWASP hlavičky
 ```bash
@@ -56,7 +56,7 @@ curl -sI "${BASE}/readyz"
 ```
 **Očekávaný výsledek:**
 - `/readyz` vrací `HTTP 200`, `"status": "ready"`, `"database": "connected"`, `"vault": "loaded"`, `"migrations": "applied"`.
-- Nešifrovaný HTTP požadavek přes Caddy přesměruje na HTTPS; přímý nešifrovaný požadavek mimo loopback s cizím `Host` vrátí v FastAPI `HTTP 403` (`HTTPS is required in production.`).
+- Nešifrovaný HTTP požadavek přes Caddy přesměruje na HTTPS; přímý nešifrovaný požadavek mimo loopback (bez `"testclient"` v produkci) s cizím `Host` vrátí v FastAPI `HTTP 403` (`HTTPS is required in production.`). `GET /download/apk` bez platného JWT vrátí `HTTP 401` a v produkci nikdy nevrací `app-debug.apk`.
 - Hlavičky odpovědí obsahují `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Content-Security-Policy`, `Permissions-Policy`, `Cross-Origin-Resource-Policy: same-origin` a na `/api/auth/*`, `/api/admin/*`, `/api/v1/admin/*`, `/api/user/*` také `Cache-Control: no-store, max-age=0`.
 
 ### Krok C — RBAC, Auth Bootstrap & Ochrana proti hrubé síle
@@ -111,7 +111,7 @@ curl -sI "${BASE}/readyz"
 | 1 | **Python Quality & Security Gate** | `py_compile`, `ruff`, `bandit -ll`, `radon cc --max B`, `pytest backend/ tests/ --cov-branch >= 80 %`, `verify_quality_gate.py` | **0 chyb, coverage >= 80 %** |
 | 2 | **Schema, Legacy & Vault SHA-256 Gate** | `./scripts/pre_deletion_gate.sh` & `./scripts/verify_and_clean_legacy.sh --verify-only` | **`STATUS: PASS (0 errors)`** |
 | 3 | **Android Unit, Robolectric & Signing Gate** | `:app:testDebugUnitTest` (všechny sady vč. `ProductionAuditHardeningTest` a `GeminiApiKeyDiagnosticsTest`), podepsaný keystore pro release tag | **100 % passed, `SIGNING_STATUS=SIGNED`** |
-| 4 | **Database Fail-Closed & Migrace** | `test_prod_db_failfast.py`, `test_schema_variable_parity.py`, živý Alembic `0001 -> 0002` + `PG17` parita 1:1 | **Bez mock fallbacku v produkci, parita OK** |
+| 4 | **Database Fail-Closed & Migrace** | `test_prod_db_failfast.py`, `test_schema_variable_parity.py`, živý Alembic `0001 -> 0004` (`VARCHAR(64)`) + `PG17` parita 1:1 + `build_pg_ssl_context()` bez `CERT_NONE` | **Bez mock fallbacku v produkci, parita OK** |
 | 5 | **OWASP API, TLS, RBAC & Secret Vault** | `test_security_and_db_audit.py`, `curl -sI https://omnisbysuseto.duckdns.org/readyz`, 401/403 RBAC testy | **Všechny OWASP hlavičky přítomny, 0 plaintext klíčů** |
 | 6 | **Live Cutover & LLM Kaskáda na OCI** | `./scripts/verify_cutover.sh`, `test_vault_and_remote_config.py`, manuální průchod 3klíčové sekvence | **`/readyz=200`, `client-gate=200`, kaskáda i fallback OK** |
 

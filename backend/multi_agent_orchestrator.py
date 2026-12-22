@@ -228,8 +228,16 @@ async def conduct_multi_agent_deliberation(
     except HTTPException:
         raise
     except Exception as exc:
-        logger.warning(f"Fallback during multi-agent deliberation: {exc}")
-        # Deterministic robust fallback
+        from backend.config import is_production_env
+
+        if is_production_env():
+            logger.error("CRITICAL: multi-agent deliberation failed in production: %s", exc)
+            raise HTTPException(
+                status_code=503,
+                detail="Multi-agent orchestrace je dočasně nedostupná (výpadek LLM kaskády).",
+            ) from exc
+        logger.warning(f"Fallback during multi-agent deliberation (non-prod): {exc}")
+        # Deterministic robust fallback (non-production only)
         perspectives = [
             AgentPerspective(
                 agent_id="architect",

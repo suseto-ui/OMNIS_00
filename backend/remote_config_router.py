@@ -10,7 +10,7 @@ import time
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.admin_router import get_current_admin
@@ -133,18 +133,32 @@ class DocumentExtractRequest(BaseModel):
 
 
 class DialecticRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
     thesis: str = Field(..., min_length=2, max_length=12000)
     domain: str = Field(default="SYSTEMS_INTELLIGENCE", min_length=2, max_length=64)
-    mode: Optional[Literal["groq", "gemini", "openrouter", "all"]] = None
+    provider_mode: Optional[Literal["gemma4_local", "groq", "gemini", "openrouter", "all"]] = Field(
+        default=None,
+        validation_alias=AliasChoices("provider_mode", "mode"),
+    )
+    quality_tier: Optional[Literal["eco", "pro"]] = None
     model: Optional[str] = Field(default=None, min_length=2, max_length=128)
     key_slot: Optional[str] = Field(default=None, min_length=2, max_length=80)
+
+    @property
+    def mode(self) -> Optional[str]:
+        return self.provider_mode
 
     @field_validator("model", "key_slot", mode="before")
     @classmethod
     def _clean_opt(cls, v: Any) -> Any:
         return _coerce_blank_str(v)
+
+    @field_validator("provider_mode", "quality_tier", mode="before")
+    @classmethod
+    def _normalize_routing(cls, v: Any) -> Any:
+        cleaned = _coerce_blank_str(v)
+        return cleaned.lower() if isinstance(cleaned, str) else cleaned
 
 
 class ComparisonRecordSpec(BaseModel):

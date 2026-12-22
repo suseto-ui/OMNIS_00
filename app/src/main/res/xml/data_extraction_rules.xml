@@ -1,15 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
+        <exclude domain="database" path="omnis_encrypted_db" />
+        <exclude domain="database" path="omnis_encrypted_db-wal" />
+        <exclude domain="database" path="omnis_encrypted_db-shm" />
+        <exclude domain="database" path="omnis_local_db" />
+        <exclude domain="database" path="omnis_local_db-wal" />
+        <exclude domain="database" path="omnis_local_db-shm" />
         <exclude domain="database" path="omnis_database" />
         <exclude domain="database" path="omnis_database-wal" />
         <exclude domain="database" path="omnis_database-shm" />
+        <exclude domain="sharedpref" path="omnis_secure_prefs.xml" />
+        <exclude domain="sharedpref" path="omnis_keystore_cipher_prefs.xml" />
         <exclude domain="sharedpref" path="omnis_custom_keys_prefs.xml" />
     </cloud-backup>
     <device-transfer>
+        <exclude domain="database" path="omnis_encrypted_db" />
+        <exclude domain="database" path="omnis_encrypted_db-wal" />
+        <exclude domain="database" path="omnis_encrypted_db-shm" />
+        <exclude domain="database" path="omnis_local_db" />
+        <exclude domain="database" path="omnis_local_db-wal" />
+        <exclude domain="database" path="omnis_local_db-shm" />
         <exclude domain="database" path="omnis_database" />
         <exclude domain="database" path="omnis_database-wal" />
         <exclude domain="database" path="omnis_database-shm" />
+        <exclude domain="sharedpref" path="omnis_secure_prefs.xml" />
+        <exclude domain="sharedpref" path="omnis_keystore_cipher_prefs.xml" />
         <exclude domain="sharedpref" path="omnis_custom_keys_prefs.xml" />
     </device-transfer>
 </data-extraction-rules>

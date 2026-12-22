@@ -62,6 +62,7 @@ fun AdminDrawerContent(
     onSwitchToUser: (() -> Unit)? = null,
     onCloseClick: () -> Unit = {},
     onLogoutClick: () -> Unit,
+    onOpenAdminSection: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
@@ -309,6 +310,20 @@ fun AdminDrawerContent(
             // 4. Sekce: Administrace (8 položek končících APEX_DASHBOARD)
             AdminSectionHeader(OmnisStrings.drawerSectionAdmin(currentLang))
             AdminDrawerItem(OmnisTab.ADMIN, OmnisStrings.tabTitle(OmnisTab.ADMIN, currentLang), Icons.Default.AdminPanelSettings, activeTab == OmnisTab.ADMIN, OmnisAmber) { onTabSelected(OmnisTab.ADMIN) }
+            AdminDrawerShortcutItem(
+                title = if (isEnglish) "Accounts & IAM" else "Správa účtů & IAM",
+                icon = Icons.Default.ManageAccounts,
+                tint = OmnisEmerald,
+                testTag = "admin_drawer_shortcut_iam_accounts",
+                onClick = { onOpenAdminSection("IAM_ACCOUNTS") }
+            )
+            AdminDrawerShortcutItem(
+                title = if (isEnglish) "Account Requests" else "Žádosti o účet",
+                icon = Icons.Default.PersonAdd,
+                tint = OmnisCyan,
+                testTag = "admin_drawer_shortcut_pending_users",
+                onClick = { onOpenAdminSection("PENDING_USERS") }
+            )
             AdminDrawerItem(OmnisTab.MATRIX, OmnisStrings.tabTitle(OmnisTab.MATRIX, currentLang), Icons.Default.GridOn, activeTab == OmnisTab.MATRIX, OmnisViolet) { onTabSelected(OmnisTab.MATRIX) }
             AdminDrawerItem(OmnisTab.NODES, OmnisStrings.tabTitle(OmnisTab.NODES, currentLang), Icons.Default.Memory, activeTab == OmnisTab.NODES, OmnisAmber) { onTabSelected(OmnisTab.NODES) }
             AdminDrawerItem(OmnisTab.TELEMETRY, OmnisStrings.tabTitle(OmnisTab.TELEMETRY, currentLang), Icons.Default.MonitorHeart, activeTab == OmnisTab.TELEMETRY, OmnisCyan) { onTabSelected(OmnisTab.TELEMETRY) }
@@ -752,6 +767,51 @@ private fun AdminDrawerItem(
                 color = if (selected) Color.White else OmnisTextMuted,
                 fontSize = 13.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun AdminDrawerShortcutItem(
+    title: String,
+    icon: ImageVector,
+    tint: Color,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .padding(vertical = 2.dp)
+            .testTag(testTag)
+            .clickable { onClick() },
+        color = tint.copy(alpha = 0.08f),
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(0.5.dp, tint.copy(alpha = 0.35f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = title,
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
                 fontFamily = FontFamily.Monospace,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

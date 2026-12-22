@@ -1,5 +1,7 @@
 -- ==============================================================================
 -- O.M.N.I.S. APEX v4.5 - PostgreSQL 17 Zero-Cost Sovereign Database Schema
+-- NOTE: Canonical SSOT schema is `backend/db/init.sql`. Keep this supplemental
+--       script strictly aligned with least-privilege ElectricSQL roles.
 -- Extensions: vector (pgvector), age (Apache AGE), pgcrypto
 -- ==============================================================================
 
@@ -297,6 +299,18 @@ BEGIN
 END
 $$;
 
-GRANT ALL ON ALL TABLES IN SCHEMA public TO omnis_sync_repl;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO omnis_app_rw, omnis_sync_repl;
+-- Least-privilege: omnis_sync_repl smí číst pouze 4 replikované klientské tabulky (nikdy secret_vault ani zk_audit_ledger)
+DO $$
+DECLARE
+    tbl TEXT;
+    synced_tables TEXT[] := ARRAY['messages', 'goals', 'rag_fragments', 'tensor_states_8d'];
+BEGIN
+    FOREACH tbl IN ARRAY synced_tables LOOP
+        IF to_regclass('public.' || tbl) IS NOT NULL THEN
+            EXECUTE format('GRANT SELECT ON public.%I TO omnis_sync_repl', tbl);
+        END IF;
+    END LOOP;
+END
+$$;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO omnis_app_rw;
 

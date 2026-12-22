@@ -1,29 +1,31 @@
 package com.example.ui.installer
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -31,9 +33,24 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.ActivityCompat
 import com.example.system.PermissionItemStatus
 import com.example.system.SystemPermissionManager
 import com.example.ui.theme.*
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+private fun openAppSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+        data = Uri.fromParts("package", context.packageName, null)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    context.startActivity(intent)
+}
 
 @Composable
 fun PermissionsOnboardingView(
@@ -41,26 +58,129 @@ fun PermissionsOnboardingView(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
     var permissionsList by remember {
         mutableStateOf(SystemPermissionManager.getPermissionsOverview(context))
     }
+    var requestedBefore by remember { mutableStateOf(setOf<String>()) }
+    var rationaleTarget by remember { mutableStateOf<PermissionItemStatus?>(null) }
+    var settingsTarget by remember { mutableStateOf<PermissionItemStatus?>(null) }
 
     fun refreshPermissions() {
         permissionsList = SystemPermissionManager.getPermissionsOverview(context)
     }
 
+    fun handlePermissionResult(permission: String, granted: Boolean) {
+        requestedBefore = requestedBefore + permission
+        refreshPermissions()
+        if (!granted) {
+            val shouldShowRationale = activity?.let {
+                ActivityCompat.shouldShowRequestPermissionRationale(it, permission)
+            } ?: false
+            val item = permissionsList.find { it.permissionKey == permission }
+            if (item != null) {
+                if (shouldShowRationale) {
+                    rationaleTarget = item
+                } else {
+                    settingsTarget = item
+                }
+            }
+        }
+    }
+
     // Camera Permission Launcher
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) { _ ->
-        refreshPermissions()
+    ) { granted ->
+        handlePermissionResult(Manifest.permission.CAMERA, granted)
+    }
+
+    // Microphone Permission Launcher
+    val audioLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        handlePermissionResult(Manifest.permission.RECORD_AUDIO, granted)
     }
 
     // Notifications Permission Launcher
     val notifLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) { _ ->
-        refreshPermissions()
+    ) { granted ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            handlePermissionResult(Manifest.permission.POST_NOTIFICATIONS, granted)
+        } else {
+            refreshPermissions()
+        }
+    }
+
+    fun launchPermission(permissionKey: String) {
+        when (permissionKey) {
+            Manifest.permission.CAMERA -> cameraLauncher.launch(Manifest.permission.CAMERA)
+            Manifest.permission.RECORD_AUDIO -> audioLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            Manifest.permission.POST_NOTIFICATIONS, "android.permission.POST_NOTIFICATIONS" -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+        }
+    }
+
+    fun requestWithFlow(item: PermissionItemStatus) {
+        val perm = item.permissionKey
+        val shouldShowRationale = activity?.let {
+            ActivityCompat.shouldShowRequestPermissionRationale(it, perm)
+        } ?: false
+        when {
+            shouldShowRationale -> rationaleTarget = item
+            perm in requestedBefore -> settingsTarget = item
+            else -> launchPermission(perm)
+        }
+    }
+
+    rationaleTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { rationaleTarget = null },
+            title = { Text(text = target.title) },
+            text = { Text(text = target.description) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        rationaleTarget = null
+                        launchPermission(target.permissionKey)
+                    }
+                ) {
+                    Text("Povolit")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { rationaleTarget = null }) {
+                    Text("Zrušit")
+                }
+            }
+        )
+    }
+
+    settingsTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { settingsTarget = null },
+            title = { Text(text = "Oprávnění trvale zamítnuto") },
+            text = { Text(text = "Pro funkci \"${target.title}\" povolte oprávnění v systémovém nastavení aplikace.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        settingsTarget = null
+                        openAppSettings(context)
+                    }
+                ) {
+                    Text("Otevřít nastavení")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { settingsTarget = null }) {
+                    Text("Zavřít")
+                }
+            }
+        )
     }
 
     Column(
@@ -148,16 +268,7 @@ fun PermissionsOnboardingView(
             items(permissionsList, key = { it.permissionKey }) { item ->
                 PermissionCardItem(
                     item = item,
-                    onRequestPermission = {
-                        when (item.permissionKey) {
-                            Manifest.permission.CAMERA -> cameraLauncher.launch(Manifest.permission.CAMERA)
-                            Manifest.permission.POST_NOTIFICATIONS, "android.permission.POST_NOTIFICATIONS" -> {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                }
-                            }
-                        }
-                    }
+                    onRequestPermission = { requestWithFlow(item) }
                 )
             }
         }
@@ -206,7 +317,7 @@ fun PermissionsOnboardingView(
             shape = RoundedCornerShape(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp)
+                .heightIn(min = 48.dp)
                 .testTag("finish_installation_button")
         ) {
             Icon(
@@ -233,6 +344,9 @@ private fun PermissionCardItem(
     onRequestPermission: () -> Unit
 ) {
     val badgeColor = if (item.isGranted) OmnisEmerald else OmnisAmber
+    val isRuntimeRequestable = item.permissionKey == Manifest.permission.CAMERA ||
+        item.permissionKey == Manifest.permission.RECORD_AUDIO ||
+        item.permissionKey.contains("POST_NOTIFICATIONS")
 
     Card(
         colors = CardDefaults.cardColors(containerColor = OmnisPanelDark),
@@ -256,6 +370,7 @@ private fun PermissionCardItem(
                     Icon(
                         imageVector = when (item.permissionKey) {
                             Manifest.permission.CAMERA -> Icons.Default.CameraAlt
+                            Manifest.permission.RECORD_AUDIO -> Icons.Default.Mic
                             Manifest.permission.POST_NOTIFICATIONS, "android.permission.POST_NOTIFICATIONS" -> Icons.Default.Notifications
                             else -> Icons.Default.Shield
                         },
@@ -305,21 +420,21 @@ private fun PermissionCardItem(
                 lineHeight = 15.sp
             )
 
-            if (!item.isGranted && (item.permissionKey == Manifest.permission.CAMERA || item.permissionKey.contains("POST_NOTIFICATIONS"))) {
+            if (!item.isGranted && isRuntimeRequestable) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Button(
                     onClick = onRequestPermission,
                     colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan),
                     shape = RoundedCornerShape(6.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     modifier = Modifier
-                        .height(30.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("request_perm_button_${item.permissionKey}")
                 ) {
                     Text(
                         text = "POVOLIT OPRÁVNĚNÍ",
                         color = Color.Black,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }

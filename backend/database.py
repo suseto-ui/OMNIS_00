@@ -15,7 +15,13 @@ from backend.security.env_secrets import get_secret
 
 logger = logging.getLogger("omnis.db")
 
-_SUPPORTED_DB_SCHEMES = ("sqlite", "postgresql://", "postgresql+asyncpg://", "postgres://")
+_SUPPORTED_DB_SCHEMES = (
+    "sqlite",
+    "postgresql://",
+    "postgresql+asyncpg://",
+    "postgresql+psycopg://",
+    "postgres://",
+)
 
 
 class DatabaseUnavailableError(RuntimeError):
@@ -31,6 +37,14 @@ def _resolve_env_value(key: str) -> str:
 
 def _normalize_async_db_url(raw_url: str) -> str:
     url = raw_url.strip()
+    if url.startswith("sqlite+aiosqlite://"):
+        return url
+    if url.startswith("sqlite:///"):
+        return url.replace("sqlite:///", "sqlite+aiosqlite:///", 1)
+    if url.startswith("sqlite://"):
+        return url.replace("sqlite://", "sqlite+aiosqlite://", 1)
+    if url.startswith("postgresql+asyncpg://") or url.startswith("postgresql+psycopg://"):
+        return url
     if url.startswith("postgresql://"):
         return url.replace("postgresql://", "postgresql+asyncpg://", 1)
     if url.startswith("postgres://"):
@@ -165,6 +179,27 @@ audit_engine: Optional[AsyncEngine] = None
 audit_session_factory: Any = None
 
 
+def build_pg_ssl_context(url: str) -> Optional[ssl.SSLContext]:
+    """Builds a verified TLS SSLContext for PostgreSQL connections, forbidding CERT_NONE in production."""
+    if not url or "sqlite" in url:
+        return None
+    allow_self_signed = os.getenv("DB_SSL_ALLOW_SELF_SIGNED", "").lower() in ("1", "true", "yes")
+    ca_path = os.getenv("DB_SSL_CA", "").strip()
+    if ca_path:
+        return ssl.create_default_context(cafile=ca_path)
+    if "neon.tech" in url or "sslmode=require" in url or "ssl=require" in url:
+        if allow_self_signed and _is_production():
+            raise RuntimeError(
+                "SECURITY_VIOLATION: DB_SSL_ALLOW_SELF_SIGNED cannot disable TLS verification in production."
+            )
+        ssl_ctx = ssl.create_default_context()
+        if allow_self_signed:
+            ssl_ctx.check_hostname = False
+            ssl_ctx.verify_mode = ssl.CERT_NONE
+        return ssl_ctx
+    return None
+
+
 def _build_engine_kwargs(url: str) -> Dict[str, Any]:
     engine_kwargs: Dict[str, Any] = {
         "echo": False,
@@ -176,20 +211,9 @@ def _build_engine_kwargs(url: str) -> Dict[str, Any]:
         engine_kwargs["max_overflow"] = 10
         engine_kwargs["pool_timeout"] = 30
 
-        connect_args: Dict[str, Any] = {}
-        allow_self_signed = os.getenv("DB_SSL_ALLOW_SELF_SIGNED", "").lower() in ("1", "true", "yes")
-        if os.getenv("DB_SSL_CA"):
-            ssl_ctx = ssl.create_default_context(cafile=os.getenv("DB_SSL_CA"))
-            connect_args["ssl"] = ssl_ctx
-        elif "neon.tech" in url or "sslmode=require" in url or "ssl=require" in url:
-            ssl_ctx = ssl.create_default_context()
-            if allow_self_signed:
-                ssl_ctx.check_hostname = False
-                ssl_ctx.verify_mode = ssl.CERT_NONE
-            connect_args["ssl"] = ssl_ctx
-
-        if connect_args:
-            engine_kwargs["connect_args"] = connect_args
+        ssl_ctx = build_pg_ssl_context(url)
+        if ssl_ctx is not None:
+            engine_kwargs["connect_args"] = {"ssl": ssl_ctx}
     return engine_kwargs
 
 
@@ -809,10 +833,13 @@ async def hybrid_search_knowledge(
                         "cosine_distance": 0.5,
                     }
         except Exception as query_err:
+            if _is_production():
+                logger.error("CRITICAL: pgvector hybrid search failed in production: %s", query_err)
+                raise DatabaseUnavailableError(f"Hybrid vector search failed in production: {query_err}") from query_err
             logger.warning("Chyba při pgvector hybridním dotazování: %s. Použije se záložní syntéza.", query_err)
 
-    # 3. Fallback pokud databáze nevrátila výsledky (např. prázdná DB)
-    if not results_map:
+    # 3. Fallback pokud databáze nevrátila výsledky (pouze mimo produkci; v produkci vrací prázdný seznam)
+    if not results_map and not _is_production():
         fallback_docs = [
             {
                 "id": f"mem-core-{i+1}",

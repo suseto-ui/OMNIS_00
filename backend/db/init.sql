@@ -282,7 +282,6 @@ BEGIN
 END;
 $$;
 
-BEGIN;
 DROP TRIGGER IF EXISTS trg_zk_audit_ledger_before_insert ON public.zk_audit_ledger;
 CREATE TRIGGER trg_zk_audit_ledger_before_insert
     BEFORE INSERT ON public.zk_audit_ledger
@@ -300,7 +299,6 @@ CREATE TRIGGER trg_zk_audit_ledger_no_truncate
     BEFORE TRUNCATE ON public.zk_audit_ledger
     FOR EACH STATEMENT
     EXECUTE FUNCTION public.zk_audit_ledger_forbid_mutation();
-COMMIT;
 
 -- ==============================================================================
 -- 6. Apache AGE Persistent Causal Graph (`omnis_causal_graph`) + LISTEN/NOTIFY
@@ -472,7 +470,9 @@ END
 $$;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.rag_memory_64d, public.tensor_states_8d, public.messages, public.goals, public.rag_fragments, public.causal_nodes, public.causal_edges, public.retraction_watch_blacklist TO omnis_app_rw;
-GRANT SELECT ON public.zk_audit_ledger TO omnis_app_rw;
+REVOKE UPDATE, DELETE, TRUNCATE ON public.zk_audit_ledger FROM omnis_app_rw;
+GRANT SELECT, INSERT ON public.zk_audit_ledger TO omnis_app_rw;
+GRANT USAGE, SELECT ON SEQUENCE public.zk_audit_ledger_seq_id_seq TO omnis_app_rw;
 
 GRANT INSERT, SELECT ON public.zk_audit_ledger TO omnis_audit_append;
 GRANT USAGE, SELECT ON SEQUENCE public.zk_audit_ledger_seq_id_seq TO omnis_audit_append;

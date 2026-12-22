@@ -65,11 +65,6 @@ from backend.security.rate_limit_guard import (
     validate_model_against_registry,
 )
 
-try:
-    from fastapi.routing import _IncludedRouter
-except ImportError:
-    _IncludedRouter = None
-
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("omnis.api")
 
@@ -458,7 +453,8 @@ app.add_middleware(
 
 
 _HEALTH_EXEMPT_PATHS = {"/livez", "/readyz", "/health", "/healthz", "/api/health", "/api/health-check"}
-_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1", "testclient"}
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+_DEV_LOOPBACK_HOSTS = _LOOPBACK_HOSTS | {"testclient"}
 _NO_STORE_PREFIXES = ("/api/auth/", "/api/admin/", "/api/v1/admin/", "/api/user/")
 
 
@@ -467,7 +463,8 @@ async def enforce_https_in_production(request: Request, call_next):
     """Rejects plain HTTP traffic in production (exempting internal health probes & loopback)."""
     if is_production_env() and request.url.path not in _HEALTH_EXEMPT_PATHS:
         client_host = (request.client.host if request.client else "").strip().lower()
-        if client_host not in _LOOPBACK_HOSTS:
+        allowed_loopback = _LOOPBACK_HOSTS if is_production_env() else _DEV_LOOPBACK_HOSTS
+        if client_host not in allowed_loopback:
             proto_raw = request.headers.get("x-forwarded-proto") or request.url.scheme or ""
             scheme = proto_raw.split(",")[0].strip().lower()
             if scheme != "https":
@@ -987,13 +984,18 @@ async def get_llm_cascade_status(
 
 
 @app.get("/download/apk", tags=["System"])
-async def download_apk():
-    """Endpoint pro přímé stažení nejnovějšího APK balíčku do mobilního zařízení."""
+async def download_apk(
+    _current_user: User = Depends(get_current_user),
+):
+    """Endpoint pro stažení podepsaného APK balíčku (v produkci vyžaduje auth a blokuje debug APK)."""
     candidates = [
         os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "Omnis-install.apk")),
         os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "public", "Omnis-install.apk")),
-        os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "app", "build", "outputs", "apk", "debug", "app-debug.apk")),
     ]
+    if not is_production_env():
+        candidates.append(
+            os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "app", "build", "outputs", "apk", "debug", "app-debug.apk"))
+        )
     for candidate in candidates:
         if os.path.isfile(candidate):
             return FileResponse(
@@ -1004,11 +1006,4 @@ async def download_apk():
     return JSONResponse(status_code=404, content={"error": "APK soubor nebyl nalezen."})
 
 
-# Expand included routers into concrete routes so route inspection and URL matching work reliably.
-flattened_routes = []
-for route in app.router.routes:
-    if _IncludedRouter is not None and isinstance(route, _IncludedRouter):
-        flattened_routes.extend(getattr(route.original_router, "routes", []))
-    else:
-        flattened_routes.append(route)
-app.router.routes[:] = flattened_routes
+# Preserve FastAPI's included router metadata and dependency_overrides_provider=app on all APIRoutes.

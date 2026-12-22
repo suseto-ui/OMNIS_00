@@ -106,6 +106,9 @@ class OmnisSettings(BaseSettings):
     )
     AGE_GRAPH_NAME: str = Field(default_factory=lambda: os.getenv("AGE_GRAPH_NAME", "omnis_causal_graph"))
     LLM_PROVIDER_MODE: str = Field(default_factory=lambda: os.getenv("LLM_PROVIDER_MODE", "all"))
+    OLLAMA_BASE_URL: str = Field(default_factory=lambda: os.getenv("OLLAMA_BASE_URL", ""))
+    GEMMA_LOCAL_MODEL: str = Field(default_factory=lambda: os.getenv("GEMMA_LOCAL_MODEL", "gemma4:e4b"))
+    OLLAMA_NUM_CTX: int = Field(default_factory=lambda: int(os.getenv("OLLAMA_NUM_CTX", "8192")))
     VAULT_MASTER_KEY: str = Field(default_factory=lambda: os.getenv("VAULT_MASTER_KEY", ""))
 
     # [FIX-03] Explicit CORS Allowlist (no wildcard *.duckdns.org / *.run.app regex)

@@ -16,10 +16,30 @@ async def get_autopoietic_status(
     db: AsyncSession = Depends(get_db),
 ):
     """Vrací globální stav a telemetrii autopoietické adaptivní smyčky."""
+    from sqlalchemy import func
+    from backend.config import is_production_env
+    from backend.database import DatabaseUnavailableError, is_mock_session
+
+    if is_mock_session(db):
+        if is_production_env():
+            raise DatabaseUnavailableError("Database unavailable in production for autopoietic status.")
+        tracked_metrics = 0
+        avg_composite = None
+    else:
+        stmt = select(
+            func.count(ImpactMatrixMetric.id),
+            func.avg(ImpactMatrixMetric.composite_score),
+        )
+        row = (await db.execute(stmt)).one()
+        tracked_metrics = int(row[0] or 0)
+        avg_composite = round(float(row[1]), 4) if row[1] is not None else None
+
     adaptation_stats = {
         "status": "active",
         "homeostasis_target": 0.95,
         "current_adaptation_level": "DYNAMIC_RECALIBRATION",
+        "tracked_metrics_count": tracked_metrics,
+        "average_composite_score": avg_composite,
         "calibration_weights": {
             "SYS": 1.0, "ECON": 1.0, "PSYCH": 1.0, "ECO": 1.0,
             "LAW": 1.0, "SEC": 1.0, "PHYS": 1.0, "SOC": 1.0

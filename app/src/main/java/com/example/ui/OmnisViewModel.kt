@@ -125,6 +125,8 @@ class OmnisViewModel @JvmOverloads constructor(
         activeTab.value = OmnisTab.CHAT
         chatFailureState.value = null
         pendingGatewayReview.value = null
+        pendingOpenServerVault.value = false
+        pendingAdminHubSection.value = null
     }
 
     fun switchToUserPreview(): Boolean {
@@ -190,6 +192,7 @@ class OmnisViewModel @JvmOverloads constructor(
 
     val chatFailureState = MutableStateFlow<ChatFailureState?>(null)
     val pendingOpenServerVault = MutableStateFlow(false)
+    val pendingAdminHubSection = MutableStateFlow<String?>(null)
     private var lastPersistedQueryForRetry: Pair<String, String>? = null
 
     fun openAdminServerVault(): Boolean {
@@ -203,6 +206,19 @@ class OmnisViewModel @JvmOverloads constructor(
 
     fun consumePendingOpenServerVault() {
         pendingOpenServerVault.value = false
+    }
+
+    fun openAdminHubSection(section: String): Boolean {
+        if (com.example.auth.OmnisAuthService.effectiveRole() != com.example.auth.UserRole.ADMIN_OPERATOR) {
+            return false
+        }
+        pendingAdminHubSection.value = section
+        setTab(OmnisTab.ADMIN)
+        return true
+    }
+
+    fun consumePendingAdminHubSection() {
+        pendingAdminHubSection.value = null
     }
 
     fun dismissChatFailure() {

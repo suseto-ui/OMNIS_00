@@ -51,14 +51,14 @@ data class SynthesisResult(
     val valPhys: Float,
     val valSoc: Float,
     val composite: Float,
-    val defenseTier: String = "APPROVED",
+    val defenseTier: String = "UNVERIFIED",
     val defenseNotes: String = "",
     val opponentCritique: String? = null,
     val recommendedActionId: String? = null,
     val recommendedActionParams: Map<String, Any>? = null,
     val artifact: com.example.data.OmnisArtifact? = null,
-    val confidenceScore: Float = 0.95f,
-    val reliabilityStatus: String = "HIGH",
+    val confidenceScore: Float = 0.0f,
+    val reliabilityStatus: String = "UNVERIFIED",
     val suggestedClarifications: List<String> = emptyList(),
     val activePersona: String? = null,
     val systemEntropy: Float? = null,
@@ -457,7 +457,7 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
         }
 
         val liveCtx = appContext
-        if (liveCtx != null && !com.example.defense.DatabaseConfig.isTesting) {
+        if (liveCtx != null && !com.example.data.DatabaseConfig.isTesting) {
             val interception = com.example.gateway.AkgeInterceptor.interceptPrompt(
                 context = liveCtx,
                 prompt = query,
@@ -489,7 +489,7 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
             }
         }
 
-        if (com.example.defense.DatabaseConfig.isTesting) {
+        if (com.example.data.DatabaseConfig.isTesting) {
             Log.i(TAG, "Bypassing online Gemini API call during testing, falling back to deterministic synthesis")
             return null
         }
@@ -1200,7 +1200,7 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
         prompt: String,
         useLite: Boolean = _isEcoModeEnabled.value
     ): Result<String> = withContext(ioDispatcher) {
-        if (com.example.defense.DatabaseConfig.isTesting) {
+        if (com.example.data.DatabaseConfig.isTesting) {
             return@withContext Result.failure(IllegalStateException("Online cascade bypassed during testing"))
         }
 
@@ -1270,7 +1270,7 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
     }
 
     suspend fun callGeminiBatchApi(items: List<BatchItem>): Map<String, SynthesisResult> = withContext(ioDispatcher) {
-        if (items.isEmpty() || com.example.defense.DatabaseConfig.isTesting) return@withContext emptyMap()
+        if (items.isEmpty() || com.example.data.DatabaseConfig.isTesting) return@withContext emptyMap()
         if (!com.example.gateway.OmnisCircuitBreaker.tryAcquireRequestPermission()) return@withContext emptyMap()
         val token = com.example.auth.OmnisAuthService.currentSession.value?.token?.takeIf { it.isNotBlank() }
             ?: run {
@@ -1331,20 +1331,37 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                 val resultMap = mutableMapOf<String, SynthesisResult>()
                 items.forEach { item ->
                     responsesObj.optJSONObject(item.id)?.let { resultData ->
+                        val compositeScore = resultData.optDouble("composite_score", 0.0).toFloat().coerceIn(0f, 1f)
+                        val confidence = resultData.optDouble("confidence_score", compositeScore.toDouble()).toFloat().coerceIn(0f, 1f)
+                        val rawTier = resultData.optString("defense_tier", "").trim()
+                        val resolvedTier = rawTier.ifEmpty {
+                            when {
+                                compositeScore >= 0.65f -> "VERIFIED"
+                                compositeScore >= 0.35f -> "REVIEW_REQUIRED"
+                                else -> "BLOCKED"
+                            }
+                        }
+                        val reliability = when {
+                            confidence >= 0.70f -> "HIGH"
+                            confidence >= 0.40f -> "MEDIUM"
+                            else -> "LOW"
+                        }
                         resultMap[item.id] = SynthesisResult(
                             answer = resultData.optString("answer", "Žádná odpověď v batchi."),
                             cognitiveProcess = resultData.optString("thought_process", "Server batch processing."),
                             followUpQuestions = emptyList(),
-                            valSys = resultData.optDouble("val_sys", 0.9).toFloat(),
-                            valEcon = resultData.optDouble("val_econ", 0.8).toFloat(),
-                            valPsych = resultData.optDouble("val_psych", 0.8).toFloat(),
-                            valEco = resultData.optDouble("val_eco", 0.8).toFloat(),
-                            valLaw = resultData.optDouble("val_law", 0.8).toFloat(),
-                            valSec = resultData.optDouble("val_sec", 0.8).toFloat(),
-                            valPhys = resultData.optDouble("val_phys", 0.8).toFloat(),
-                            valSoc = resultData.optDouble("val_soc", 0.8).toFloat(),
-                            composite = resultData.optDouble("composite_score", 0.85).toFloat(),
-                            defenseTier = "APPROVED"
+                            valSys = resultData.optDouble("val_sys", 0.0).toFloat().coerceIn(0f, 1f),
+                            valEcon = resultData.optDouble("val_econ", 0.0).toFloat().coerceIn(0f, 1f),
+                            valPsych = resultData.optDouble("val_psych", 0.0).toFloat().coerceIn(0f, 1f),
+                            valEco = resultData.optDouble("val_eco", 0.0).toFloat().coerceIn(0f, 1f),
+                            valLaw = resultData.optDouble("val_law", 0.0).toFloat().coerceIn(0f, 1f),
+                            valSec = resultData.optDouble("val_sec", 0.0).toFloat().coerceIn(0f, 1f),
+                            valPhys = resultData.optDouble("val_phys", 0.0).toFloat().coerceIn(0f, 1f),
+                            valSoc = resultData.optDouble("val_soc", 0.0).toFloat().coerceIn(0f, 1f),
+                            composite = compositeScore,
+                            defenseTier = resolvedTier,
+                            confidenceScore = confidence,
+                            reliabilityStatus = reliability
                         )
                     }
                 }
@@ -1499,12 +1516,17 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                         val cached = OmnisSemanticCache.findMatch(cleanQuery, domain, userExperienceMode)
                         if (cached != null) return@withContext cached
                     }
-                    "OFFLINE_SIMULATION" -> {
+                    "CIRCUIT_OPEN", "OFFLINE_SIMULATION" -> {
                         val snap = com.example.gateway.OmnisCircuitBreaker.telemetry.value
                         val retrySec = snap.cooldownRemainingSeconds.takeIf { it > 0L }
                         val kind = if (snap.lastHttpCode == 429) GatewayFailureKind.RATE_LIMIT else GatewayFailureKind.SERVER_UNAVAILABLE
+                        val msg = if (retrySec != null) {
+                            "AI služba je dočasně nedostupná. Zkuste to prosím znovu za $retrySec s."
+                        } else {
+                            "AI služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu."
+                        }
                         return@withContext SynthesisResult(
-                            answer = interception.cachedAnswer ?: "Služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu.",
+                            answer = msg,
                             cognitiveProcess = "AkgeInterceptor -> CircuitBreaker OPEN",
                             followUpQuestions = emptyList(),
                             valSys = 0.0f, valEcon = 0.0f, valPsych = 0.0f, valEco = 0.0f,
@@ -1512,6 +1534,8 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                             composite = 0.0f,
                             defenseTier = "BLOCKED",
                             defenseNotes = interception.diagnosticNote,
+                            confidenceScore = 0.0f,
+                            reliabilityStatus = "UNAVAILABLE",
                             failureKind = kind,
                             retryAfterSeconds = retrySec,
                             technicalDetail = interception.diagnosticNote
@@ -1625,7 +1649,7 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
     }
 
     suspend fun synthesizeDeepDialecticDebate(thesis: String): String? = withContext(ioDispatcher) {
-        if (com.example.defense.DatabaseConfig.isTesting) return@withContext null
+        if (com.example.data.DatabaseConfig.isTesting) return@withContext null
         val token = com.example.auth.OmnisAuthService.currentSession.value?.token?.takeIf { it.isNotBlank() }
         if (token == null) {
             Log.w(TAG, "Dialectic debate vyžaduje aktivní přihlášení k OMNIS backendu.")
@@ -1695,7 +1719,7 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
     }
 
     suspend fun extractTextFromImage(base64Image: String): String? = withContext(ioDispatcher) {
-        if (com.example.defense.DatabaseConfig.isTesting) return@withContext null
+        if (com.example.data.DatabaseConfig.isTesting) return@withContext null
         val token = com.example.auth.OmnisAuthService.currentSession.value?.token?.takeIf { it.isNotBlank() }
         if (token == null) {
             Log.w(TAG, "Vision OCR vyžaduje aktivní přihlášení k OMNIS backendu.")
@@ -1752,7 +1776,7 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
     }
 
     suspend fun extractTextFromDocument(base64Data: String, mimeType: String): String? = withContext(ioDispatcher) {
-        if (com.example.defense.DatabaseConfig.isTesting) return@withContext null
+        if (com.example.data.DatabaseConfig.isTesting) return@withContext null
         val token = com.example.auth.OmnisAuthService.currentSession.value?.token?.takeIf { it.isNotBlank() }
         if (token == null) {
             Log.w(TAG, "Extrakce dokumentu vyžaduje aktivní přihlášení k OMNIS backendu.")
@@ -1810,7 +1834,7 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
     }
 
     suspend fun synthesizeComparison(records: List<com.example.data.OmnisRecord>): ComparisonResult? = withContext(ioDispatcher) {
-        if (records.size < 2 || com.example.defense.DatabaseConfig.isTesting) {
+        if (records.size < 2 || com.example.data.DatabaseConfig.isTesting) {
             return@withContext null
         }
         val token = com.example.auth.OmnisAuthService.currentSession.value?.token?.takeIf { it.isNotBlank() }
@@ -1879,7 +1903,7 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
     }
 
     suspend fun summarizeConversation(records: List<com.example.data.OmnisRecord>): String? = withContext(ioDispatcher) {
-        if (records.size < 5 || com.example.defense.DatabaseConfig.isTesting) return@withContext null
+        if (records.size < 5 || com.example.data.DatabaseConfig.isTesting) return@withContext null
         val token = com.example.auth.OmnisAuthService.currentSession.value?.token?.takeIf { it.isNotBlank() }
             ?: return@withContext null
 
@@ -1943,15 +1967,28 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                 return attrStr.toFloatOrNull() ?: defaultVal
             }
 
-            val vSys = extractAttr("sys", 0.90f)
-            val vEcon = extractAttr("econ", 0.85f)
-            val vPsych = extractAttr("psych", 0.80f)
-            val vEco = extractAttr("eco", 0.75f)
-            val vLaw = extractAttr("law", 0.95f)
-            val vSec = extractAttr("sec", 0.98f)
-            val vPhys = extractAttr("phys", 0.88f)
-            val vSoc = extractAttr("soc", 0.90f)
-            val composite = extractAttr("composite", 0.88f)
+            val vSys = extractAttr("sys", 0.0f).coerceIn(0f, 1f)
+            val vEcon = extractAttr("econ", 0.0f).coerceIn(0f, 1f)
+            val vPsych = extractAttr("psych", 0.0f).coerceIn(0f, 1f)
+            val vEco = extractAttr("eco", 0.0f).coerceIn(0f, 1f)
+            val vLaw = extractAttr("law", 0.0f).coerceIn(0f, 1f)
+            val vSec = extractAttr("sec", 0.0f).coerceIn(0f, 1f)
+            val vPhys = extractAttr("phys", 0.0f).coerceIn(0f, 1f)
+            val vSoc = extractAttr("soc", 0.0f).coerceIn(0f, 1f)
+            val hasScoresTag = scoresTag.isNotBlank()
+            val composite = extractAttr("composite", 0.0f).coerceIn(0f, 1f)
+            val ecoTier = when {
+                !hasScoresTag -> "UNVERIFIED"
+                composite >= 0.65f -> "VERIFIED"
+                composite >= 0.35f -> "REVIEW_REQUIRED"
+                else -> "BLOCKED"
+            }
+            val ecoReliability = when {
+                !hasScoresTag -> "UNVERIFIED"
+                composite >= 0.70f -> "HIGH"
+                composite >= 0.40f -> "MEDIUM"
+                else -> "LOW"
+            }
 
             val synthesisText = if (rawText.contains("<SYNTHESIS_AND_RECOMMENDATIONS>")) {
                 rawText.substringAfter("<SYNTHESIS_AND_RECOMMENDATIONS>").substringBefore("</SYNTHESIS_AND_RECOMMENDATIONS>").trim()
@@ -1974,8 +2011,10 @@ Pole "answer" MUSÍ být přehledně členěno do 4 oddílů s markdown nadpisy:
                 valPhys = vPhys,
                 valSoc = vSoc,
                 composite = composite,
-                defenseTier = "APPROVED",
-                defenseNotes = "Eco Mode (1-Call Batched Synthesis: 88% ušetřených tokenů)"
+                defenseTier = ecoTier,
+                defenseNotes = "Eco Mode (1-Call Batched Synthesis)",
+                confidenceScore = composite,
+                reliabilityStatus = ecoReliability
             )
         } catch (_: Exception) {
             return null

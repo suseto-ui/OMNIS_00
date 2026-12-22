@@ -70,7 +70,10 @@ object KeystoreCipherManager {
                     return unwrapped.copyOf()
                 }
             } catch (e: Exception) {
-                Log.w(TAG, "Nelze rozbalit existující SQLCipher klíč z KeyStore: ${e.message}")
+                Log.e(TAG, "Nelze rozbalit existující SQLCipher klíč z KeyStore: ${e.message}", e)
+                if (!DatabaseConfig.isTesting) {
+                    throw IllegalStateException("AndroidKeyStore failed to unwrap existing SQLCipher key.", e)
+                }
             }
         }
 
@@ -81,12 +84,19 @@ object KeystoreCipherManager {
             cipher.init(Cipher.ENCRYPT_MODE, getOrCreateWrappingKey())
             val wrapped = cipher.doFinal(newKey)
             val iv = cipher.iv
-            prefs.edit()
+            val committed = prefs.edit()
                 .putString(PREF_WRAPPED_KEY, Base64.encodeToString(wrapped, Base64.NO_WRAP))
                 .putString(PREF_WRAPPED_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
-                .apply()
+                .commit()
+            if (!committed && !DatabaseConfig.isTesting) {
+                throw IllegalStateException("Failed to commit wrapped SQLCipher key to SharedPreferences.")
+            }
         } catch (e: Exception) {
-            Log.w(TAG, "Uložení zabaleného SQLCipher klíče selhalo (${e.message}); klíč držen pouze v paměti.")
+            if (!DatabaseConfig.isTesting) {
+                Log.e(TAG, "Uložení zabaleného SQLCipher klíče selhalo (fail-closed): ${e.message}", e)
+                throw IllegalStateException("AndroidKeyStore failed to persist SQLCipher key.", e)
+            }
+            Log.w(TAG, "Test mode: klíč držen pouze v paměti (${e.message}).")
         }
         cachedKeyBytes = newKey
         return newKey.copyOf()
@@ -203,6 +213,99 @@ object KeystoreCipherManager {
         } catch (t: Throwable) {
             Log.e(TAG, "Atomická migrace sqlcipher_export() selhala: ${t.message}", t)
             tmpEncrypted.delete()
+            PlaintextMigrationOutcome.FAILED_FALLBACK
+        }
+    }
+
+    /**
+     * Jednorázová bezztrátová migrace ze staršího názvu DB (`omnis_local_db`) na kanonický
+     * název (`omnis_encrypted_db`) včetně zachování `omnis_sync_outbox`.
+     * Starý soubor se smaže až po ověřeném otevření nové šifrované databáze.
+     */
+    @Synchronized
+    fun migrateLegacyDatabaseIfNeeded(
+        context: Context,
+        legacyDbName: String,
+        targetDbName: String,
+        passphrase: ByteArray
+    ): PlaintextMigrationOutcome {
+        if (DatabaseConfig.isTesting) {
+            return PlaintextMigrationOutcome.SKIPPED_TEST_MODE
+        }
+        val appCtx = context.applicationContext
+        val targetFile = appCtx.getDatabasePath(targetDbName)
+        if (targetFile.exists()) {
+            return migratePlaintextToSqlCipherIfNeeded(appCtx, targetDbName, passphrase)
+        }
+        val legacyFile = appCtx.getDatabasePath(legacyDbName)
+        if (!legacyFile.exists()) {
+            return PlaintextMigrationOutcome.NO_DATABASE_FILE
+        }
+
+        targetFile.parentFile?.mkdirs()
+        val tmpTarget = File(targetFile.parentFile, "$targetDbName.legacy_migrate.tmp")
+        if (tmpTarget.exists()) {
+            tmpTarget.delete()
+        }
+
+        return try {
+            System.loadLibrary("sqlcipher")
+            if (isPlaintextSqliteDatabase(legacyFile)) {
+                val hexKey = passphrase.joinToString("") { b -> "%02x".format(b.toInt() and 0xFF) }
+                val plainDb = net.zetetic.database.sqlcipher.SQLiteDatabase.openDatabase(
+                    legacyFile.absolutePath,
+                    ByteArray(0),
+                    null,
+                    net.zetetic.database.sqlcipher.SQLiteDatabase.OPEN_READWRITE,
+                    null
+                )
+                try {
+                    val escapedTmp = tmpTarget.absolutePath.replace("'", "''")
+                    plainDb.rawExecSQL("ATTACH DATABASE '$escapedTmp' AS encrypted KEY \"x'$hexKey'\";")
+                    plainDb.rawExecSQL("SELECT sqlcipher_export('encrypted');")
+                    plainDb.rawExecSQL("DETACH DATABASE encrypted;")
+                } finally {
+                    plainDb.close()
+                }
+            } else {
+                // Starší DB je již zašifrovaná — ověříme čitelnost aktuálním klíčem a atomicky ji zkopírujeme.
+                val verifyLegacy = net.zetetic.database.sqlcipher.SQLiteDatabase.openDatabase(
+                    legacyFile.absolutePath,
+                    passphrase,
+                    null,
+                    net.zetetic.database.sqlcipher.SQLiteDatabase.OPEN_READWRITE,
+                    null
+                )
+                verifyLegacy.close()
+                legacyFile.copyTo(tmpTarget, overwrite = true)
+            }
+
+            // Ověření otevření nové šifrované cílové DB před nahrazením / smazáním původní
+            val verifyTarget = net.zetetic.database.sqlcipher.SQLiteDatabase.openDatabase(
+                tmpTarget.absolutePath,
+                passphrase,
+                null,
+                net.zetetic.database.sqlcipher.SQLiteDatabase.OPEN_READONLY,
+                null
+            )
+            verifyTarget.close()
+
+            if (!tmpTarget.renameTo(targetFile)) {
+                tmpTarget.copyTo(targetFile, overwrite = true)
+                tmpTarget.delete()
+            }
+
+            // Úklid původních nešifrovaných/starých souborů až po úspěšném ověření cílové DB
+            File(legacyFile.absolutePath + "-wal").delete()
+            File(legacyFile.absolutePath + "-shm").delete()
+            File(legacyFile.absolutePath + "-journal").delete()
+            legacyFile.delete()
+
+            Log.i(TAG, "Úspěšná bezztrátová migrace DB '$legacyDbName' -> '$targetDbName'.")
+            PlaintextMigrationOutcome.MIGRATED_TO_SQLCIPHER
+        } catch (t: Throwable) {
+            Log.e(TAG, "Migrace DB '$legacyDbName' -> '$targetDbName' selhala: ${t.message}", t)
+            tmpTarget.delete()
             PlaintextMigrationOutcome.FAILED_FALLBACK
         }
     }

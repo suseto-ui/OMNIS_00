@@ -94,7 +94,7 @@ object OmnisCircuitBreaker {
     private const val FAILURE_THRESHOLD = 2           // 2 selhání za sebou přepnou na OPEN
     private const val COOLDOWN_PERIOD_MS = 15_000L    // 15 sekund výchozí cooldown před HALF_OPEN
     private const val MIN_RETRY_AFTER_SEC = 5L
-    private const val MAX_RETRY_AFTER_SEC = 300L
+    private const val MAX_RETRY_AFTER_SEC = 86_400L
     const val SYNC_BATCH_SIZE = 250                  // Dávková synchronizace po 250 záznamech
 
     private val stateLock = Any()

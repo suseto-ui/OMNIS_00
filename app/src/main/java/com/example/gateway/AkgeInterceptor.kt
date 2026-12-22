@@ -42,14 +42,20 @@ object AkgeInterceptor {
         // 1. Kontrola Circuit Breakeru
         val circuitState = OmnisCircuitBreaker.getCurrentState()
         if (circuitState == CircuitState.OPEN && !forceBypassCircuit) {
-            val offlineRes = OmnisCircuitBreaker.executeOfflineSimulation(context, prompt, domain)
+            val snap = OmnisCircuitBreaker.telemetry.value
+            val retrySec = snap.cooldownRemainingSeconds.takeIf { it > 0L }
+            val note = if (retrySec != null) {
+                "Circuit breaker OPEN; retry after ${retrySec}s."
+            } else {
+                "Circuit breaker OPEN; cloud inference temporarily unavailable."
+            }
             return InterceptionResult(
-                isProceedAllowed = true,
+                isProceedAllowed = false,
                 tokenCompressionRate = 0.0f,
                 isCacheHit = false,
-                cachedAnswer = offlineRes.answer,
-                executionMode = "OFFLINE_SIMULATION",
-                diagnosticNote = offlineRes.diagnosticMessage
+                cachedAnswer = null,
+                executionMode = "CIRCUIT_OPEN",
+                diagnosticNote = note
             )
         }
 
