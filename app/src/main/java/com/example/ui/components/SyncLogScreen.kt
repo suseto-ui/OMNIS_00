@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ClearAll
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -77,11 +78,29 @@ fun SyncLogScreen(
             onDismissRequest = { showClearConfirm = false },
             containerColor = OmnisPanelDark,
             title = {
-                Text(
-                    text = if (isEnglish) "Clear sync logs?" else "Vymazat záznamy synchronizace?",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isEnglish) "Clear sync logs?" else "Vymazat záznamy synchronizace?",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { showClearConfirm = false },
+                        modifier = Modifier.testTag("btn_clear_sync_logs_close")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = if (isEnglish) "Close" else "Zavřít",
+                            tint = OmnisTextMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             },
             text = {
                 Text(

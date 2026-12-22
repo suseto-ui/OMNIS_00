@@ -49,6 +49,7 @@ import com.example.ui.localization.AppLocaleManager
 import com.example.ui.localization.OmnisStrings
 import com.example.ui.theme.*
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ChatView(
     viewModel: OmnisViewModel,
@@ -326,6 +327,7 @@ fun ChatView(
                 border = BorderStroke(1.dp, OmnisAmber.copy(alpha = 0.65f)),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(max = 380.dp)
                     .padding(horizontal = 10.dp, vertical = 4.dp)
                     .testTag("chat_failure_banner")
             ) {
@@ -337,33 +339,41 @@ fun ChatView(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalAlignment = Alignment.Top,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = failure.userMessage,
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(max = 110.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            Text(
+                                text = failure.userMessage,
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp
+                            )
+                        }
                         IconButton(
                             onClick = { viewModel.dismissChatFailure() },
-                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("chat_failure_dismiss_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = androidx.compose.ui.res.stringResource(com.example.R.string.chat_dismiss_cd),
                                 tint = OmnisTextMuted,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
 
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         if (failure.requiresReauth) {
                             Button(

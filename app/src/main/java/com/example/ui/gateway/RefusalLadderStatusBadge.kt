@@ -6,8 +6,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -56,27 +58,50 @@ fun RefusalLadderStatusBadge(
         AlertDialog(
             onDismissRequest = { showStandardUserSummaryDialog = false },
             title = {
-                Text(
-                    text = "AKGE-8D: Kognitivní & Normativní Soulad",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    color = Color.White
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "AKGE-8D: Kognitivní & Normativní Soulad",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        color = Color.White,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { showStandardUserSummaryDialog = false },
+                        modifier = Modifier.testTag("refusal_summary_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Zavřít souhrn souladu",
+                            tint = Color.LightGray,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             },
             text = {
-                Text(
-                    text = if (verdict?.isApproved == false) {
-                        "Tento požadavek byl pozastaven automatickým bezpečnostním systémem pro ochranu před zakázanými AI praktikami nebo kybernetickými riziky."
-                    } else {
-                        "Všechny parametry vašeho požadavku byly asynchronně ověřeny kaskádou norem EU AI Act a NIS2. Systém garantuje vysokou úroveň transparentnosti a etického ukotvení."
-                    },
-                    fontSize = 12.sp,
-                    color = Color.LightGray
-                )
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        text = if (verdict?.isApproved == false) {
+                            "Tento požadavek byl pozastaven automatickým bezpečnostním systémem pro ochranu před zakázanými AI praktikami nebo kybernetickými riziky."
+                        } else {
+                            "Všechny parametry vašeho požadavku byly asynchronně ověřeny kaskádou norem EU AI Act a NIS2. Systém garantuje vysokou úroveň transparentnosti a etického ukotvení."
+                        },
+                        fontSize = 12.sp,
+                        color = Color.LightGray
+                    )
+                }
             },
             confirmButton = {
-                TextButton(onClick = { showStandardUserSummaryDialog = false }) {
+                TextButton(
+                    onClick = { showStandardUserSummaryDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
                     Text("Rozumím", color = BadgeCyan)
                 }
             },
@@ -98,16 +123,18 @@ fun RefusalLadderStatusBadge(
             .testTag("refusal_ladder_status_badge"),
         color = BadgeCardBg
     ) {
-        Row(
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(vertical = 4.dp)
             ) {
                 Icon(
                     imageVector = if (verdict?.isApproved == false) Icons.Default.GppBad else Icons.Default.GppGood,
@@ -126,18 +153,21 @@ fun RefusalLadderStatusBadge(
 
             if (userRole == com.example.auth.UserRole.STANDARD_USER) {
                 // STANDARD_USER: Kompaktní mikro-odznaky bez zbytečného žargonu
-                Row(
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Surface(
                         shape = RoundedCornerShape(4.dp),
                         color = BadgeBg,
                         border = BorderStroke(0.5.dp, if (verdict?.isApproved == false) BadgeRed else BadgeGreen),
-                        modifier = Modifier.clickable {
-                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                            showStandardUserSummaryDialog = true
-                        }
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable {
+                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                showStandardUserSummaryDialog = true
+                            }
                     ) {
                         Text(
                             text = if (verdict?.isApproved == false) "ZABLOKOVÁNO" else "AKGE-8D: 98% UKOTVENO ✓",
@@ -145,7 +175,9 @@ fun RefusalLadderStatusBadge(
                             fontWeight = FontWeight.Bold,
                             color = if (verdict?.isApproved == false) BadgeRed else BadgeGreen,
                             fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                            softWrap = false,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                         )
                     }
                     Surface(
@@ -158,15 +190,18 @@ fun RefusalLadderStatusBadge(
                             fontSize = 8.sp,
                             color = BadgeCyan,
                             fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                            softWrap = false,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                         )
                     }
                 }
             } else {
                 // ADMIN_OPERATOR: Kompletní diagnostika 6 bran s auditním hashem
-                Row(
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     val evaluations = verdict?.evaluations ?: GateId.values().map {
                         GateEvaluation(it, GateStatus.PASSED, "ISO/IEC 42001", "Nominální stav")
@@ -183,6 +218,7 @@ fun RefusalLadderStatusBadge(
                             color = BadgeBg,
                             border = BorderStroke(0.5.dp, chipColor.copy(alpha = 0.8f)),
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .clickable {
                                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                     selectedGate = eval
@@ -195,7 +231,9 @@ fun RefusalLadderStatusBadge(
                                 fontWeight = FontWeight.Bold,
                                 color = chipColor,
                                 fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                softWrap = false,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                             )
                         }
                     }
@@ -211,7 +249,9 @@ fun RefusalLadderStatusBadge(
                                 fontSize = 8.sp,
                                 color = BadgeCyan,
                                 fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                softWrap = false,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
                             )
                         }
                     }
@@ -229,29 +269,55 @@ fun GateDetailDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(12.dp)
-                        .clip(CircleShape)
-                        .background(
-                            when (gate.status) {
-                                GateStatus.PASSED -> BadgeGreen
-                                GateStatus.WARNING -> BadgeAmber
-                                GateStatus.REFUSED -> BadgeRed
-                            }
-                        )
-                )
-                Text(
-                    text = "${gate.gateId.code}: ${gate.gateId.title}",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clip(CircleShape)
+                            .background(
+                                when (gate.status) {
+                                    GateStatus.PASSED -> BadgeGreen
+                                    GateStatus.WARNING -> BadgeAmber
+                                    GateStatus.REFUSED -> BadgeRed
+                                }
+                            )
+                    )
+                    Text(
+                        text = "${gate.gateId.code}: ${gate.gateId.title}",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("gate_detail_close_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Zavřít detail brány",
+                        tint = Color.LightGray,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Surface(
                     shape = RoundedCornerShape(4.dp),
                     color = BadgeBg,
@@ -300,7 +366,10 @@ fun GateDetailDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
                 Text("Zavřít", color = BadgeCyan)
             }
         },
@@ -330,10 +399,11 @@ fun RefusalComplianceCard(
                 .fillMaxWidth()
                 .padding(12.dp)
         ) {
-            Row(
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Default.Security, contentDescription = null, tint = BadgeRed, modifier = Modifier.size(16.dp))
@@ -355,6 +425,8 @@ fun RefusalComplianceCard(
                         fontSize = 9.sp,
                         color = BadgeRed,
                         fontWeight = FontWeight.Bold,
+                        softWrap = false,
+                        maxLines = 1,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
@@ -394,23 +466,40 @@ fun RefusalComplianceCard(
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (onOverride != null) {
-                    OutlinedButton(
-                        onClick = onOverride,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("executive_override_button"),
-                        shape = RoundedCornerShape(6.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BadgeAmber),
-                        border = BorderStroke(0.5.dp, BadgeAmber)
-                    ) {
-                        Text("Executive Override (1-Click)", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            if (onRemediate != null || onOverride != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (onRemediate != null) {
+                        Button(
+                            onClick = onRemediate,
+                            modifier = Modifier
+                                .widthIn(min = 132.dp)
+                                .heightIn(min = 48.dp)
+                                .testTag("refusal_remediate_button"),
+                            shape = RoundedCornerShape(6.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = BadgeCyan, contentColor = Color.Black)
+                        ) {
+                            Text("Upravit zadání", fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (onOverride != null) {
+                        OutlinedButton(
+                            onClick = onOverride,
+                            modifier = Modifier
+                                .widthIn(min = 148.dp)
+                                .heightIn(min = 48.dp)
+                                .testTag("executive_override_button"),
+                            shape = RoundedCornerShape(6.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = BadgeAmber),
+                            border = BorderStroke(0.5.dp, BadgeAmber)
+                        ) {
+                            Text("Executive Override (1-Click)", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }

@@ -70,12 +70,30 @@ fun UserDrawerContent(
         AlertDialog(
             onDismissRequest = { threadToRename = null },
             title = {
-                Text(
-                    text = OmnisStrings.drawerRenameTitle(currentLang),
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = OmnisStrings.drawerRenameTitle(currentLang),
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { threadToRename = null },
+                        modifier = Modifier.testTag("user_drawer_rename_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = OmnisStrings.drawerCancel(currentLang),
+                            tint = OmnisTextMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -109,13 +127,17 @@ fun UserDrawerContent(
                         }
                         threadToRename = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan, contentColor = Color.Black)
+                    colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan, contentColor = Color.Black),
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text(OmnisStrings.drawerSave(currentLang), fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { threadToRename = null }) {
+                TextButton(
+                    onClick = { threadToRename = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
                     Text(OmnisStrings.drawerCancel(currentLang), color = OmnisTextMuted, fontFamily = FontFamily.Monospace)
                 }
             },
@@ -127,12 +149,30 @@ fun UserDrawerContent(
         AlertDialog(
             onDismissRequest = { threadToDelete = null },
             title = {
-                Text(
-                    text = OmnisStrings.drawerDeleteConfirmTitle(currentLang),
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = OmnisStrings.drawerDeleteConfirmTitle(currentLang),
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { threadToDelete = null },
+                        modifier = Modifier.testTag("user_drawer_delete_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = OmnisStrings.drawerCancel(currentLang),
+                            tint = OmnisTextMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             },
             text = {
                 Text(
@@ -148,14 +188,19 @@ fun UserDrawerContent(
                         onDeleteThread(pendingDelete.threadId)
                         threadToDelete = null
                     },
-                    modifier = Modifier.testTag("user_drawer_confirm_delete_thread_button"),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("user_drawer_confirm_delete_thread_button"),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)
                 ) {
                     Text(OmnisStrings.drawerDeleteAction(currentLang), fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { threadToDelete = null }) {
+                TextButton(
+                    onClick = { threadToDelete = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
                     Text(OmnisStrings.drawerCancel(currentLang), color = OmnisTextMuted, fontFamily = FontFamily.Monospace)
                 }
             },
@@ -300,12 +345,13 @@ fun UserDrawerContent(
             HorizontalDivider(color = OmnisBorderDark.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 8.dp))
 
             // Sekce: Konverzační vlákna (Room v19)
-            Row(
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 UserSectionHeader(OmnisStrings.drawerThreadsHeader(availableThreads.size, currentLang))
                 Button(

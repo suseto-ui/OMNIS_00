@@ -289,7 +289,8 @@ fun AdminTabRouter(
                             DomainDetailContent(
                                 domain = activeDomain,
                                 record = activeRecord,
-                                onOptimize = { viewModel.optimizeForDomain(activeDomain, activeRecord) }
+                                onOptimize = { viewModel.optimizeForDomain(activeDomain, activeRecord) },
+                                onClose = { viewModel.clearFocus() }
                             )
                         }
                     }

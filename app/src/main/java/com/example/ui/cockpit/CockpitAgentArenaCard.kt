@@ -6,8 +6,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.material.icons.filled.*
@@ -29,6 +31,7 @@ import com.example.ui.OmnisTab
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CockpitAgentArenaCard(
     lowestDim: Triple<String, Float, String>?,
@@ -39,9 +42,10 @@ fun CockpitAgentArenaCard(
     val coroutineScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
 
-    val selectedAgentA by remember { mutableStateOf(AgentArenaLibrary.presetArchetypes[0]) } // Conservative Analyst
-    val selectedAgentB by remember { mutableStateOf(AgentArenaLibrary.presetArchetypes[1]) } // Radical Innovator
-    
+    var selectedAgentA by remember { mutableStateOf(AgentArenaLibrary.presetArchetypes[0]) } // Conservative Analyst
+    var selectedAgentB by remember { mutableStateOf(AgentArenaLibrary.presetArchetypes[1]) } // Radical Innovator
+    var showAgentPickerForSide by remember { mutableStateOf<String?>(null) }
+
     var isDebating by remember { mutableStateOf(false) }
     var currentTurnTitle by remember { mutableStateOf("Připraveno ke kognitivnímu duelu") }
     var debateResult by remember { mutableStateOf<ArenaDebateResult?>(null) }
@@ -138,7 +142,10 @@ fun CockpitAgentArenaCard(
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             isExpanded = !isExpanded
-                        }
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("cockpit_arena_expand_button")
                     ) {
                         Icon(
                             imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
@@ -150,44 +157,93 @@ fun CockpitAgentArenaCard(
             }
 
             // Quick Agents Display & Trigger
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Agents badge row
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                // Interactive Agents selection row
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(4.dp),
+                        onClick = {
+                            if (!isDebating) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                showAgentPickerForSide = "A"
+                            }
+                        },
+                        shape = RoundedCornerShape(6.dp),
                         color = Color(selectedAgentA.colorHex).copy(alpha = 0.15f),
-                        border = BorderStroke(0.5.dp, Color(selectedAgentA.colorHex))
+                        border = BorderStroke(1.dp, Color(selectedAgentA.colorHex)),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 48.dp)
+                            .testTag("cockpit_agent_a_selector")
                     ) {
-                        Text(
-                            text = selectedAgentA.name,
-                            color = Color(selectedAgentA.colorHex),
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = selectedAgentA.name,
+                                color = Color(selectedAgentA.colorHex),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Icon(
+                                imageVector = Icons.Default.ArrowDropDown,
+                                contentDescription = "Vybrat agenta A",
+                                tint = Color(selectedAgentA.colorHex),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
-                    Text("VS", color = OmnisTextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    Text(
+                        "VS",
+                        color = OmnisTextMuted,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    )
                     Surface(
-                        shape = RoundedCornerShape(4.dp),
+                        onClick = {
+                            if (!isDebating) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                showAgentPickerForSide = "B"
+                            }
+                        },
+                        shape = RoundedCornerShape(6.dp),
                         color = Color(selectedAgentB.colorHex).copy(alpha = 0.15f),
-                        border = BorderStroke(0.5.dp, Color(selectedAgentB.colorHex))
+                        border = BorderStroke(1.dp, Color(selectedAgentB.colorHex)),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 48.dp)
+                            .testTag("cockpit_agent_b_selector")
                     ) {
-                        Text(
-                            text = selectedAgentB.name,
-                            color = Color(selectedAgentB.colorHex),
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = selectedAgentB.name,
+                                color = Color(selectedAgentB.colorHex),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Icon(
+                                imageVector = Icons.Default.ArrowDropDown,
+                                contentDescription = "Vybrat agenta B",
+                                tint = Color(selectedAgentB.colorHex),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
 
@@ -199,7 +255,7 @@ fun CockpitAgentArenaCard(
                     },
                     enabled = !isDebating,
                     colors = ButtonDefaults.buttonColors(containerColor = OmnisViolet),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     modifier = Modifier.heightIn(min = 48.dp).testTag("cockpit_arena_start_button")
                 ) {
                     if (isDebating) {
@@ -209,7 +265,7 @@ fun CockpitAgentArenaCard(
                     Text(
                         text = if (isDebating) "PROBÍHÁ DUEL..." else "SPUSTIT DUEL",
                         color = Color.White,
-                        fontSize = 9.5.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
                     )
@@ -305,9 +361,10 @@ fun CockpitAgentArenaCard(
                         )
 
                         // Action buttons
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             OutlinedButton(
                                 onClick = {
@@ -317,10 +374,12 @@ fun CockpitAgentArenaCard(
                                 },
                                 shape = RoundedCornerShape(6.dp),
                                 border = BorderStroke(0.5.dp, OmnisCyan),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                modifier = Modifier.heightIn(min = 48.dp).weight(1f)
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .widthIn(min = 148.dp)
+                                    .heightIn(min = 48.dp)
                             ) {
-                                Text("Odeslat syntézu do Chatu", color = OmnisCyan, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                Text("Odeslat syntézu do Chatu", color = OmnisCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             }
 
                             OutlinedButton(
@@ -330,10 +389,12 @@ fun CockpitAgentArenaCard(
                                 },
                                 shape = RoundedCornerShape(6.dp),
                                 border = BorderStroke(0.5.dp, OmnisViolet),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                modifier = Modifier.heightIn(min = 48.dp)
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .widthIn(min = 124.dp)
+                                    .heightIn(min = 48.dp)
                             ) {
-                                Text("Plná Aréna →", color = OmnisViolet, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                Text("Plná Aréna →", color = OmnisViolet, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     } else {
@@ -351,14 +412,104 @@ fun CockpitAgentArenaCard(
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onTabSwitch(OmnisTab.DIALECTICS)
-                                }
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("cockpit_open_full_arena_button")
                             ) {
-                                Text("Otevřít pokročilou záložku Arény v plném zobrazení →", color = OmnisCyan, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                                Text("Otevřít pokročilou záložku Arény v plném zobrazení →", color = OmnisCyan, fontSize = 9.5.sp, fontFamily = FontFamily.Monospace)
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    if (showAgentPickerForSide != null) {
+        val side = showAgentPickerForSide
+        val currentlySelected = if (side == "A") selectedAgentA else selectedAgentB
+        AlertDialog(
+            onDismissRequest = { showAgentPickerForSide = null },
+            containerColor = OmnisBgDark,
+            titleContentColor = Color.White,
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (side == "A") "Vybrat Agenta A" else "Vybrat Agenta B",
+                        color = OmnisCyan,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    IconButton(
+                        onClick = { showAgentPickerForSide = null },
+                        modifier = Modifier.testTag("cockpit_agent_picker_close_button")
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = OmnisTextMuted)
+                    }
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AgentArenaLibrary.presetArchetypes.forEach { archetype ->
+                        val isSelected = currentlySelected.id == archetype.id
+                        val accentColor = Color(archetype.colorHex)
+                        Surface(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (side == "A") {
+                                    selectedAgentA = archetype
+                                } else {
+                                    selectedAgentB = archetype
+                                }
+                                showAgentPickerForSide = null
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isSelected) accentColor.copy(alpha = 0.2f) else OmnisPanelDark,
+                            border = BorderStroke(1.dp, if (isSelected) accentColor else OmnisBorderDark),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("cockpit_agent_preset_${archetype.id}")
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(
+                                    text = archetype.name,
+                                    color = accentColor,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                                Text(
+                                    text = archetype.roleTitle,
+                                    color = OmnisTextMuted,
+                                    fontSize = 10.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(
+                    onClick = { showAgentPickerForSide = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Zavřít", color = OmnisTextMuted)
+                }
+            }
+        )
     }
 }

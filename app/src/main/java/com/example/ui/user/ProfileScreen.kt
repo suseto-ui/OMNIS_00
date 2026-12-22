@@ -55,6 +55,7 @@ fun ProfileScreen(
             .fillMaxSize()
             .background(OmnisBgDark)
             .navigationBarsPadding()
+            .imePadding()
             .padding(16.dp)
     ) {
         if (isLoading && profile == null) {
@@ -170,7 +171,8 @@ fun ProfileScreen(
                                 color = OmnisTextMuted,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.weight(1f)
                             )
 
                             IconButton(
@@ -229,6 +231,48 @@ fun ProfileScreen(
                                     unfocusedTextColor = Color.White
                                 )
                             )
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        viewModel.updateUserProfile(UserProfileUpdate(bio = bio, avatarUrl = avatarUrl))
+                                        saveStatusMessage = if (isEnglish) {
+                                            "✓ Profile changes saved."
+                                        } else {
+                                            "✓ Změny profilu byly uloženy."
+                                        }
+                                        isEditMode = false
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan, contentColor = Color.Black),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .widthIn(min = 120.dp)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("profile_save_button")
+                                ) {
+                                    Text(if (isEnglish) "Save" else "Uložit", fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        bio = profile?.bio ?: ""
+                                        avatarUrl = profile?.avatarUrl ?: ""
+                                        saveStatusMessage = null
+                                        isEditMode = false
+                                    },
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, OmnisBorderDark),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .widthIn(min = 104.dp)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("profile_cancel_edit_button")
+                                ) {
+                                    Text(if (isEnglish) "Cancel" else "Zrušit", color = Color.White)
+                                }
+                            }
                         } else {
                             ProfileInfoItem(
                                 label = if (isEnglish) "Bio" else "O mně",

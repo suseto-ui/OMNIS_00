@@ -102,7 +102,31 @@ fun TensorOversightView(
         AlertDialog(
             onDismissRequest = { showClearConfirm = false },
             containerColor = OmnisPanelDark,
-            title = { Text("Vymazat historii dohledů?", color = Color.White, fontWeight = FontWeight.Bold) },
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Vymazat historii dohledů?",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { showClearConfirm = false },
+                        modifier = Modifier.testTag("tensor_oversight_clear_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Zavřít dialog",
+                            tint = OmnisTextMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            },
             text = {
                 Text(
                     "Opravdu chcete odstranit všechny záznamy autoregresivních zásahů (${logs.size})?",
@@ -163,8 +187,7 @@ fun TensorOversightView(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth(0.72f)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Box(
                             modifier = Modifier
@@ -184,7 +207,7 @@ fun TensorOversightView(
                                 modifier = Modifier.size(20.dp)
                             )
                         }
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column {
                             Text(
                                 text = "TENZOROVÝ DOHLED & AUTOREGRESE",
                                 color = Color.White,
@@ -411,7 +434,7 @@ fun TensorOversightView(
             ) { activeLogs ->
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 32.dp),
+                    contentPadding = PaddingValues(bottom = 80.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(activeLogs, key = { it.id }) { log ->

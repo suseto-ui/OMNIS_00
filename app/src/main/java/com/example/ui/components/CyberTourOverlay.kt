@@ -1,13 +1,17 @@
 package com.example.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ElectricBolt
@@ -20,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -73,7 +78,7 @@ private val KYBER_TOUR_STEPS = listOf(
         title = "Auditní řetězec a odolnost",
         tag = "ZK LEDGER & CIRCUIT BREAKER",
         description = "Každá brána G1–G6 i operace zapisují neměnný auditní otisk. Při HTTP 429 nebo výpadku API přebírá provoz adaptivní Circuit Breaker s řízeným cooldownem a bezpečným záložním režimem.",
-        technicalNote = "HMAC-SHA256 Hash-Chain • Room v19 SQLCipher • Retry-After [5–300 s]",
+        technicalNote = "HMAC-SHA256 Hash-Chain • Room v19 SQLCipher • Retry-After [5–86 400 s]",
         iconEmoji = "🛡️"
     )
 )
@@ -83,6 +88,7 @@ private val KYBER_TOUR_STEPS = listOf(
  * Automaticky nabízí novým uživatelům seznámení se systémem O.M.N.I.S.,
  * s možností kdykoliv průvodce přeskočit nebo přepínat mezi kroky.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CyberTourOverlay(
     isVisible: Boolean,
@@ -90,6 +96,10 @@ fun CyberTourOverlay(
     modifier: Modifier = Modifier
 ) {
     if (!isVisible) return
+
+    BackHandler(enabled = true) {
+        onDismissTour()
+    }
 
     var currentStep by remember { mutableIntStateOf(0) }
     val step = KYBER_TOUR_STEPS[currentStep]
@@ -99,12 +109,16 @@ fun CyberTourOverlay(
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.88f))
             .clickable(enabled = false) { /* zamezení prokliku na spodní vrstvu */ }
-            .padding(20.dp),
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(20.dp)
+            .testTag("cyber_tour_overlay"),
         contentAlignment = Alignment.Center
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = 560.dp)
                 .wrapContentHeight(),
             shape = RoundedCornerShape(16.dp),
             color = OmnisPanelDark,
@@ -113,15 +127,17 @@ fun CyberTourOverlay(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(20.dp)
             ) {
-                // Horní lišta s tlačítkem přeskočit
+                // Horní lišta s tlačítkem zavřít
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -136,7 +152,7 @@ fun CyberTourOverlay(
                             }
                         }
 
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "PRŮVODCE SYSTÉMEM [${currentStep + 1}/${KYBER_TOUR_STEPS.size}]",
                                 color = OmnisCyan,
@@ -157,13 +173,15 @@ fun CyberTourOverlay(
 
                     IconButton(
                         onClick = onDismissTour,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("cyber_tour_close_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Přeskočit průvodce",
-                            tint = OmnisTextMuted,
-                            modifier = Modifier.size(18.dp)
+                            contentDescription = "Zavřít průvodce",
+                            tint = OmnisTextLight,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -220,61 +238,101 @@ fun CyberTourOverlay(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                // Krokovače a akční tlačítka
-                Row(
+                // Klikací indikátory kroků (48.dp touch target na každou tečku)
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.Center,
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    // Indikátory teček
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        KYBER_TOUR_STEPS.indices.forEach { index ->
+                    KYBER_TOUR_STEPS.indices.forEach { index ->
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(CircleShape)
+                                .clickable { currentStep = index }
+                                .padding(horizontal = 6.dp, vertical = 8.dp)
+                                .testTag("cyber_tour_step_dot_$index"),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Box(
                                 modifier = Modifier
-                                    .size(if (index == currentStep) 18.dp else 7.dp, 7.dp)
-                                    .clip(RoundedCornerShape(3.dp))
+                                    .size(if (index == currentStep) 22.dp else 8.dp, 8.dp)
+                                    .clip(RoundedCornerShape(4.dp))
                                     .background(
                                         if (index == currentStep) OmnisCyan else OmnisBorderDark
                                     )
                             )
                         }
                     }
+                }
 
-                    // Tlačítka Další / Spustit
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(
-                            onClick = onDismissTour,
-                            colors = ButtonDefaults.textButtonColors(contentColor = OmnisTextMuted)
-                        ) {
-                            Text("PŘESKOČIT", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-                        }
+                Spacer(modifier = Modifier.height(10.dp))
 
-                        Button(
-                            onClick = {
-                                if (currentStep < KYBER_TOUR_STEPS.size - 1) {
-                                    currentStep++
-                                } else {
-                                    onDismissTour()
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = OmnisCyan,
-                                contentColor = Color.Black
-                            ),
+                // Akční tlačítka s FlowRow a tlačítkem Zpět
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TextButton(
+                        onClick = onDismissTour,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("cyber_tour_skip_button"),
+                        colors = ButtonDefaults.textButtonColors(contentColor = OmnisTextMuted)
+                    ) {
+                        Text("PŘESKOČIT", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                    }
+
+                    if (currentStep > 0) {
+                        OutlinedButton(
+                            onClick = { currentStep-- },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("cyber_tour_back_button"),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = OmnisTextLight),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, OmnisBorderDark),
                             shape = RoundedCornerShape(8.dp)
                         ) {
-                            Text(
-                                text = if (currentStep < KYBER_TOUR_STEPS.size - 1) "DALŠÍ >>" else "AKTIVOVAT JÁDRO",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Black,
-                                fontFamily = FontFamily.Monospace
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
                             )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("ZPĚT", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                         }
+                    }
+
+                    Button(
+                        onClick = {
+                            if (currentStep < KYBER_TOUR_STEPS.size - 1) {
+                                currentStep++
+                            } else {
+                                onDismissTour()
+                            }
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("cyber_tour_next_button"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = OmnisCyan,
+                            contentColor = Color.Black
+                        ),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = if (currentStep < KYBER_TOUR_STEPS.size - 1) "DALŠÍ >>" else "AKTIVOVAT JÁDRO",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = FontFamily.Monospace
+                        )
                     }
                 }
             }
         }
     }
 }
+

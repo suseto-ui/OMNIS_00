@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -26,6 +27,7 @@ import kotlin.math.abs
 /**
  * Dialog pro vizuální a numerické porovnání dvou historických 8D debat.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Arena8DComparisonModal(
     debateA: ArenaDebateResult,
@@ -43,7 +45,8 @@ fun Arena8DComparisonModal(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.CompareArrows,
@@ -52,7 +55,7 @@ fun Arena8DComparisonModal(
                         modifier = Modifier.size(22.dp)
                     )
                     Text(
-                        text = "SROVNÁNÍ DVOI 8D DEBAT",
+                        text = "SROVNÁNÍ DVOU 8D DEBAT",
                         color = OmnisCyan,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 14.sp,
@@ -60,28 +63,34 @@ fun Arena8DComparisonModal(
                     )
                 }
 
-                IconButton(onClick = onDismiss, modifier = Modifier.size(24.dp)) {
-                    Icon(imageVector = Icons.Default.Close, contentDescription = "Close", tint = OmnisTextLight)
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("arena_comparison_close_button")
+                ) {
+                    Icon(imageVector = Icons.Default.Close, contentDescription = "Zavřít", tint = OmnisTextLight)
                 }
             }
         },
         text = {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
             ) {
                 // Header Titles Comparison
                 item {
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         // Debate A Card
                         Card(
                             colors = CardDefaults.cardColors(containerColor = OmnisBgDark),
                             border = androidx.compose.foundation.BorderStroke(1.dp, OmnisCyan),
                             shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.widthIn(min = 128.dp)
                         ) {
                             Column(modifier = Modifier.padding(8.dp)) {
                                 Text(
@@ -112,7 +121,7 @@ fun Arena8DComparisonModal(
                             colors = CardDefaults.cardColors(containerColor = OmnisBgDark),
                             border = androidx.compose.foundation.BorderStroke(1.dp, OmnisEmerald),
                             shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.widthIn(min = 128.dp)
                         ) {
                             Column(modifier = Modifier.padding(8.dp)) {
                                 Text(
@@ -232,6 +241,7 @@ fun Arena8DComparisonModal(
         confirmButton = {
             Button(
                 onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan, contentColor = Color.Black),
                 shape = RoundedCornerShape(8.dp)
             ) {

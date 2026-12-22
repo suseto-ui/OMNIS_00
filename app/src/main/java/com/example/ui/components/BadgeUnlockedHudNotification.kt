@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -54,6 +55,7 @@ fun BadgeUnlockedHudNotification(
         exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
         modifier = modifier
             .fillMaxWidth()
+            .statusBarsPadding()
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         if (event == null) return@AnimatedVisibility
@@ -81,6 +83,7 @@ fun BadgeUnlockedHudNotification(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -130,13 +133,15 @@ fun BadgeUnlockedHudNotification(
                             isVisible = false
                             onDismiss()
                         },
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("badge_hud_close_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Zavřít",
                             tint = OmnisTextMuted,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }

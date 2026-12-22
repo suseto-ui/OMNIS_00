@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.*
@@ -15,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -53,9 +55,15 @@ fun AdminDataIntegrityCard() {
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Kontrola integrity (SHA-256 HMAC)", color = OmnisTextMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                Text(
+                    "Kontrola integrity (SHA-256 HMAC)",
+                    color = OmnisTextMuted,
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.weight(1f)
+                )
                 Text("100 % (OK)", color = OmnisEmerald, fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
             }
             Spacer(modifier = Modifier.height(4.dp))
@@ -82,12 +90,29 @@ fun AdminDataPurgeCard(
             onDismissRequest = { showPurgeConfirm = false },
             containerColor = OmnisPanelDark,
             title = {
-                Text(
-                    text = "Smazat synchronizované záznamy?",
-                    color = MaterialTheme.colorScheme.error,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Smazat synchronizované záznamy?",
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { showPurgeConfirm = false },
+                        modifier = Modifier.testTag("admin_data_purge_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Zavřít dialog",
+                            tint = OmnisTextMuted
+                        )
+                    }
+                }
             },
             text = {
                 Text(

@@ -149,13 +149,16 @@ private fun DispatcherActionRow(
                 onClick = {
                     onExecute(ActionPayload(intent = "MANUAL_DISPATCH", actionId = actionId, parameters = params))
                 },
-                enabled = !isRunning,
-                modifier = Modifier.size(32.dp)
+                enabled = !isRunning
             ) {
                 if (isRunning) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = OmnisEmerald)
                 } else {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = OmnisEmerald)
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = "Spustit $title",
+                        tint = OmnisEmerald
+                    )
                 }
             }
         }

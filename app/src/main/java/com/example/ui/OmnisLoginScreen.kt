@@ -278,6 +278,7 @@ fun OmnisLoginScreen(
                     Surface(
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(8.dp)),
                         color = if (!isRegisterMode) OmnisCyan.copy(alpha = 0.2f) else Color.Transparent,
                         border = if (!isRegisterMode) androidx.compose.foundation.BorderStroke(1.dp, OmnisCyan) else null,
@@ -287,7 +288,13 @@ fun OmnisLoginScreen(
                             successMessage = null
                         }
                     ) {
-                        Box(modifier = Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Text(
                                 text = if (isEnglish) "LOG IN" else "PŘIHLÁŠENÍ",
                                 color = if (!isRegisterMode) Color.White else OmnisTextMuted,
@@ -300,6 +307,7 @@ fun OmnisLoginScreen(
                     Surface(
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(8.dp)),
                         color = if (isRegisterMode) OmnisViolet.copy(alpha = 0.25f) else Color.Transparent,
                         border = if (isRegisterMode) androidx.compose.foundation.BorderStroke(1.dp, OmnisViolet) else null,
@@ -309,7 +317,13 @@ fun OmnisLoginScreen(
                             successMessage = null
                         }
                     ) {
-                        Box(modifier = Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Text(
                                 text = if (isEnglish) "REGISTER" else "REGISTRACE",
                                 color = if (isRegisterMode) Color.White else OmnisTextMuted,
@@ -410,7 +424,10 @@ fun OmnisLoginScreen(
                     },
                     leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = if (isRegisterMode) OmnisViolet else OmnisCyan) },
                     trailingIcon = {
-                        IconButton(onClick = { isPasswordVisible = !isPasswordVisible }) {
+                        IconButton(
+                            onClick = { isPasswordVisible = !isPasswordVisible },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
                             Icon(
                                 imageVector = if (isPasswordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                                 contentDescription = if (isPasswordVisible) {
@@ -539,7 +556,7 @@ fun OmnisLoginScreen(
                                 isLoading = false
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("auth_register_button"),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("auth_register_button"),
                         colors = ButtonDefaults.buttonColors(containerColor = OmnisViolet),
                         enabled = !isLoading
                     ) {
@@ -585,7 +602,7 @@ fun OmnisLoginScreen(
                                 isLoading = false
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("auth_login_button"),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("auth_login_button"),
                         colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan),
                         enabled = !isLoading
                     ) {
@@ -685,30 +702,43 @@ private fun OmnisIntroPreviewScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        IconButton(
+                            onClick = onBackToAuth,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("intro_topbar_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = if (isEnglish) "Back to login" else "Zpět na přihlášení",
+                                tint = OmnisCyan
+                            )
+                        }
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(38.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(Brush.linearGradient(listOf(OmnisCyan, OmnisViolet))),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("Ω", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                            Text("Ω", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 19.sp)
                         }
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "O.M.N.I.S. SYSTEM PREVIEW",
                                 color = Color.White,
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 14.sp,
+                                fontSize = 13.5.sp,
                                 fontFamily = FontFamily.Monospace
                             )
                             Text(
                                 text = if (isEnglish) "Brief Overview • Sign-In Required" else "Stručný úvod • Přístup po přihlášení",
                                 color = OmnisCyan,
-                                fontSize = 11.sp,
+                                fontSize = 10.5.sp,
                                 fontFamily = FontFamily.Monospace
                             )
                         }

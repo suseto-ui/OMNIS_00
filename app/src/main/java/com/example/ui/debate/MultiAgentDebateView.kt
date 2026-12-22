@@ -41,6 +41,7 @@ data class ExpertAgentOpinion(
     val confidence: Float
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MultiAgentDebateView(
     viewModel: OmnisViewModel,
@@ -107,8 +108,11 @@ fun MultiAgentDebateView(
         modifier = modifier
             .fillMaxSize()
             .background(OmnisBgDark)
-            .padding(16.dp)
+            .navigationBarsPadding()
+            .imePadding()
+            .padding(horizontal = 16.dp)
             .testTag("multi_agent_debate_view"),
+        contentPadding = PaddingValues(top = 16.dp, bottom = 80.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Hero Header
@@ -120,14 +124,15 @@ fun MultiAgentDebateView(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.widthIn(min = 200.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Groups,
@@ -192,7 +197,10 @@ fun MultiAgentDebateView(
                         enabled = !isDebating && topicInput.isNotBlank(),
                         colors = ButtonDefaults.buttonColors(containerColor = OmnisViolet),
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth().testTag("start_debate_button")
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("start_debate_button")
                     ) {
                         if (isDebating) {
                             CircularProgressIndicator(

@@ -105,6 +105,7 @@ fun AdminHubView(
         modifier = Modifier
             .fillMaxSize()
             .background(OmnisBgDark)
+            .navigationBarsPadding()
             .imePadding()
     ) {
         // Horizontal Navigation across all Admin Hub domains (LazyRow with edge content padding)
@@ -237,7 +238,7 @@ fun AdminHubView(
                 .fillMaxSize()
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
-            contentPadding = PaddingValues(bottom = 32.dp)
+            contentPadding = PaddingValues(bottom = 80.dp)
         ) {
             when (selectedSection) {
                 "DB_HEALTH" -> {

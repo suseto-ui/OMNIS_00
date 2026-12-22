@@ -89,18 +89,20 @@ fun OmnisQuickActionHud(
                 if (isAdmin) {
                     // 1. Indikátor a přepínač JISTIČE (Circuit Breaker)
                     Surface(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onToggleCircuitBreaker()
+                        },
+                        enabled = isAdmin,
                         shape = RoundedCornerShape(8.dp),
                         color = if (isCircuitBreakerTripped) Color.Red.copy(alpha = 0.18f) else OmnisEmerald.copy(alpha = 0.12f),
                         border = BorderStroke(0.5.dp, if (isCircuitBreakerTripped) Color.Red else OmnisEmerald),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(enabled = isAdmin) {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onToggleCircuitBreaker()
-                            }
+                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 48.dp)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -122,18 +124,20 @@ fun OmnisQuickActionHud(
 
                     // 2. Indikátor a přepínač SÉMANTICKÉ BRÁNY (Gateway)
                     Surface(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onTogglePromptGateway()
+                        },
+                        enabled = isAdmin,
                         shape = RoundedCornerShape(8.dp),
                         color = if (isPromptGatewayEnabled) OmnisCyan.copy(alpha = 0.15f) else OmnisAmber.copy(alpha = 0.15f),
                         border = BorderStroke(0.5.dp, if (isPromptGatewayEnabled) OmnisCyan else OmnisAmber),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(enabled = isAdmin) {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onTogglePromptGateway()
-                            }
+                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 48.dp)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -160,7 +164,7 @@ fun OmnisQuickActionHud(
                         border = BorderStroke(0.5.dp, OmnisEmerald)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -183,18 +187,19 @@ fun OmnisQuickActionHud(
 
                 // 3. Rychlý volič aktivní domény
                 Surface(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showDomainPicker = !showDomainPicker
+                    },
                     shape = RoundedCornerShape(8.dp),
                     color = OmnisBgDark,
                     border = BorderStroke(0.5.dp, OmnisCyan.copy(alpha = 0.6f)),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            showDomainPicker = !showDomainPicker
-                        }
+                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 48.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -202,7 +207,7 @@ fun OmnisQuickActionHud(
                             imageVector = Icons.Default.Hub,
                             contentDescription = null,
                             tint = OmnisCyan,
-                            modifier = Modifier.size(11.dp)
+                            modifier = Modifier.size(12.dp)
                         )
                         Text(
                             text = "DOM: $currentShortName",
@@ -215,25 +220,26 @@ fun OmnisQuickActionHud(
                             imageVector = if (showDomainPicker) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                             contentDescription = null,
                             tint = OmnisTextMuted,
-                            modifier = Modifier.size(11.dp)
+                            modifier = Modifier.size(12.dp)
                         )
                     }
                 }
 
                 // 4. Přepínač UX Režimu (Standard vs Expert)
                 Surface(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onToggleUserMode()
+                    },
                     shape = RoundedCornerShape(8.dp),
                     color = if (userExperienceMode == UserExperienceMode.STANDARD) OmnisEmerald.copy(alpha = 0.15f) else OmnisViolet.copy(alpha = 0.2f),
                     border = BorderStroke(0.5.dp, if (userExperienceMode == UserExperienceMode.STANDARD) OmnisEmerald else OmnisViolet),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onToggleUserMode()
-                        }
+                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 48.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -274,25 +280,30 @@ fun OmnisQuickActionHud(
                     domainMap.forEach { (shortLabel, fullDomain) ->
                         val isSelected = currentShortName == shortLabel
                         Surface(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onDomainChange(fullDomain)
+                                showDomainPicker = false
+                            },
                             shape = RoundedCornerShape(6.dp),
                             color = if (isSelected) OmnisCyan.copy(alpha = 0.25f) else Color.Transparent,
                             border = BorderStroke(0.5.dp, if (isSelected) OmnisCyan else OmnisBorderDark),
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onDomainChange(fullDomain)
-                                    showDomainPicker = false
-                                }
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 48.dp)
                         ) {
-                            Text(
-                                text = shortLabel,
-                                color = if (isSelected) OmnisCyan else OmnisTextMuted,
-                                fontSize = 9.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = shortLabel,
+                                    color = if (isSelected) OmnisCyan else OmnisTextMuted,
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                )
+                            }
                         }
                     }
                 }
@@ -300,3 +311,4 @@ fun OmnisQuickActionHud(
         }
     }
 }
+

@@ -27,6 +27,7 @@ import com.example.ai.transparency.AiSteganographyEngine
 import com.example.ai.transparency.ContentOriginType
 import com.example.ai.transparency.OriginAnalysisReport
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AiActInspectorSection() {
     var inputText by remember { mutableStateOf("") }
@@ -83,16 +84,18 @@ fun AiActInspectorSection() {
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(
                         onClick = {
                             analysisReport = AiOriginDetector.analyzeContent(inputText)
                         },
                         modifier = Modifier
-                            .weight(1f)
+                            .widthIn(min = 140.dp)
+                            .heightIn(min = 48.dp)
                             .accessibleButton("Spustit forenzní analýzu původu")
                             .testTag("run_ai_origin_analysis_btn")
                     ) {
@@ -110,7 +113,8 @@ fun AiActInspectorSection() {
                             analysisReport = AiOriginDetector.analyzeContent(watermarked)
                         },
                         modifier = Modifier
-                            .weight(1f)
+                            .widthIn(min = 140.dp)
+                            .heightIn(min = 48.dp)
                             .accessibleButton("Vložit ukázku s vodoznakem")
                             .testTag("insert_watermarked_sample_btn")
                     ) {
@@ -223,6 +227,7 @@ fun AiActInspectorSection() {
                     onClick = { showPassport = !showPassport },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .accessibleButton("Vygenerovat pas shody EU AI Act")
                         .testTag("generate_conformity_passport_btn")
                 ) {
@@ -278,19 +283,19 @@ fun AiActInspectorSection() {
                                     color = MaterialTheme.colorScheme.primary,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
-                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 IconButton(
                                     onClick = {
                                         clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(passportJson))
                                         android.widget.Toast.makeText(context, "Pas shody zkopírován!", android.widget.Toast.LENGTH_SHORT).show()
-                                    },
-                                    modifier = Modifier.size(24.dp)
+                                    }
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Fingerprint,
                                         contentDescription = "Zkopírovat pas shody",
-                                        modifier = Modifier.size(16.dp),
+                                        modifier = Modifier.size(18.dp),
                                         tint = MaterialTheme.colorScheme.primary
                                     )
                                 }

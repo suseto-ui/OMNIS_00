@@ -39,6 +39,7 @@ import com.example.ui.theme.*
 import java.text.SimpleDateFormat
 import java.util.*
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ArtifactGalleryView(
     artifacts: List<OmnisArtifact>,
@@ -70,17 +71,22 @@ fun ArtifactGalleryView(
         modifier = Modifier
             .fillMaxSize()
             .background(OmnisBgDark)
-            .padding(14.dp)
             .navigationBarsPadding()
+            .imePadding()
+            .padding(14.dp)
             .testTag("artifact_gallery_root")
     ) {
         // Hlavička
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.widthIn(min = 200.dp)
+            ) {
                 Icon(Icons.Default.Code, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(22.dp))
                 Column {
                     Text(
@@ -105,11 +111,13 @@ fun ArtifactGalleryView(
                         showCreateDialog = true
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.height(32.dp)
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("artifact_add_button")
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null, tint = Color.Black, modifier = Modifier.size(15.dp))
+                    Icon(Icons.Default.Add, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("Nový", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
@@ -123,11 +131,11 @@ fun ArtifactGalleryView(
             value = searchQuery,
             onValueChange = { searchQuery = it },
             placeholder = { Text("Hledat v názvu, kódu nebo jazyku...", color = OmnisTextMuted, fontSize = 11.sp) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = OmnisTextMuted, modifier = Modifier.size(15.dp)) },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = OmnisTextMuted, modifier = Modifier.size(16.dp)) },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(20.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = "Vymazat", tint = OmnisTextMuted, modifier = Modifier.size(13.dp))
+                    IconButton(onClick = { searchQuery = "" }) {
+                        Icon(Icons.Default.Close, contentDescription = "Vymazat", tint = OmnisTextMuted, modifier = Modifier.size(16.dp))
                     }
                 }
             },
@@ -142,7 +150,7 @@ fun ArtifactGalleryView(
             shape = RoundedCornerShape(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp)
+                .heightIn(min = 48.dp)
         )
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -160,24 +168,29 @@ fun ArtifactGalleryView(
                 val chipColor = getArtifactTypeColor(type)
 
                 Surface(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        selectedTypeFilter = type
+                    },
                     shape = RoundedCornerShape(6.dp),
                     color = if (isSelected) chipColor.copy(alpha = 0.2f) else OmnisPanelDark,
                     border = BorderStroke(1.dp, if (isSelected) chipColor else OmnisBorderDark),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            selectedTypeFilter = type
-                        }
+                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 48.dp)
                 ) {
-                    Text(
-                        text = type,
-                        color = if (isSelected) chipColor else OmnisTextMuted,
-                        fontSize = 9.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = type,
+                            color = if (isSelected) chipColor else OmnisTextMuted,
+                            fontSize = 10.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
                 }
             }
         }
@@ -202,7 +215,7 @@ fun ArtifactGalleryView(
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
+                columns = GridCells.Adaptive(minSize = 152.dp),
                 contentPadding = PaddingValues(bottom = 80.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -255,11 +268,10 @@ fun ArtifactCard(
     val typeColor = getArtifactTypeColor(artifact.type)
 
     Surface(
+        onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(0.9f)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
+            .heightIn(min = 148.dp),
         color = OmnisCardDark,
         shape = RoundedCornerShape(12.dp),
         border = BorderStroke(1.dp, OmnisBorderDark)
@@ -338,6 +350,7 @@ fun ArtifactCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ArtifactDetailDialog(
     artifact: OmnisArtifact,
@@ -358,18 +371,24 @@ fun ArtifactDetailDialog(
         textContentColor = OmnisTextMuted,
         title = {
             Row(
-                verticalAlignment = Alignment.CenterVertically, 
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(getArtifactIcon(artifact.type), contentDescription = null, tint = typeColor, modifier = Modifier.size(20.dp))
                 Text(
-                    text = artifact.title, 
-                    fontSize = 15.sp, 
+                    text = artifact.title,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
                     modifier = Modifier.weight(1f)
                 )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("artifact_detail_close_button")
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = OmnisTextMuted)
+                }
             }
         },
         text = {
@@ -377,7 +396,7 @@ fun ArtifactDetailDialog(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 340.dp),
+                        .heightIn(max = 320.dp),
                     color = Color.Black.copy(alpha = 0.5f),
                     shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(1.dp, OmnisBorderDark)
@@ -403,22 +422,26 @@ fun ArtifactDetailDialog(
                         }
                     }
                 }
-                
+
                 Spacer(modifier = Modifier.height(10.dp))
-                
-                Row(
+
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         "Typ: ${artifact.type} | Jazyk: ${artifact.language}",
                         color = OmnisTextMuted,
-                        fontSize = 9.sp,
-                        fontFamily = FontFamily.Monospace
+                        fontSize = 9.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.padding(vertical = 8.dp)
                     )
-                    
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         // Sdílení artefaktu
                         OutlinedButton(
                             onClick = {
@@ -432,14 +455,14 @@ fun ArtifactDetailDialog(
                                 val shareIntent = Intent.createChooser(sendIntent, "Sdílet artefakt: ${artifact.title}")
                                 context.startActivity(shareIntent)
                             },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             shape = RoundedCornerShape(6.dp),
                             border = BorderStroke(0.5.dp, OmnisEmerald),
-                            modifier = Modifier.height(26.dp)
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
-                            Icon(Icons.Default.Share, contentDescription = null, tint = OmnisEmerald, modifier = Modifier.size(11.dp))
+                            Icon(Icons.Default.Share, contentDescription = null, tint = OmnisEmerald, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Sdílet", color = OmnisEmerald, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Text("Sdílet", color = OmnisEmerald, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
 
                         // Rychlé kopírování kódu artefaktu do schránky
@@ -449,21 +472,24 @@ fun ArtifactDetailDialog(
                                 clipboardManager.setText(AnnotatedString(artifact.content))
                                 Toast.makeText(context, "Obsah artefaktu zkopírován", Toast.LENGTH_SHORT).show()
                             },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             shape = RoundedCornerShape(6.dp),
                             border = BorderStroke(0.5.dp, OmnisCyan),
-                            modifier = Modifier.height(26.dp)
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
-                            Icon(Icons.Default.ContentCopy, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(11.dp))
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Kopírovat", color = OmnisCyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Text("Kopírovat", color = OmnisCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             }
         },
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 if (onSendToChat != null) {
                     Button(
                         onClick = {
@@ -472,10 +498,11 @@ fun ArtifactDetailDialog(
                             onSendToChat(prompt)
                             onDismiss()
                         },
+                        modifier = Modifier.heightIn(min = 48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = OmnisViolet),
                         shape = RoundedCornerShape(6.dp)
                     ) {
-                        Icon(Icons.Default.Psychology, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Default.Psychology, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Konzultovat", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
@@ -483,21 +510,31 @@ fun ArtifactDetailDialog(
 
                 Button(
                     onClick = onExport,
+                    modifier = Modifier.heightIn(min = 48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan),
                     shape = RoundedCornerShape(6.dp)
                 ) {
-                    Icon(Icons.Default.Download, contentDescription = null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                    Icon(Icons.Default.Download, contentDescription = null, tint = Color.Black, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("Export", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
         },
         dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = onDelete) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                TextButton(
+                    onClick = onDelete,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
                     Text("Smazat", color = Color.Red, fontSize = 11.sp)
                 }
-                TextButton(onClick = onDismiss) {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
                     Text("Zavřít", color = OmnisTextMuted, fontSize = 11.sp)
                 }
             }
@@ -521,10 +558,33 @@ fun CreateArtifactDialog(
         containerColor = OmnisBgDark,
         titleContentColor = Color.White,
         title = {
-            Text("Nový znalostní artefakt", fontWeight = FontWeight.Bold, fontSize = 16.sp, fontFamily = FontFamily.Monospace)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    "Nový znalostní artefakt",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("artifact_create_close_button")
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = OmnisTextMuted)
+                }
+            }
         },
         text = {
-            Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -549,8 +609,8 @@ fun CreateArtifactDialog(
                     types.forEach { t ->
                         FilterChip(
                             selected = type == t,
-                            onClick = { 
-                                type = t 
+                            onClick = {
+                                type = t
                                 when (t) {
                                     "REPORT" -> language = "markdown"
                                     "CONFIG" -> language = "json"
@@ -560,6 +620,7 @@ fun CreateArtifactDialog(
                                 }
                             },
                             label = { Text(t, fontSize = 10.sp) },
+                            modifier = Modifier.heightIn(min = 48.dp),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = getArtifactTypeColor(t),
                                 selectedLabelColor = Color.Black
@@ -590,8 +651,8 @@ fun CreateArtifactDialog(
                     value = content,
                     onValueChange = { content = it },
                     label = { Text("Kód, skript nebo obsah...", color = OmnisTextMuted, fontSize = 11.sp) },
-                    minLines = 5,
-                    maxLines = 10,
+                    minLines = 4,
+                    maxLines = 8,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = OmnisCyan,
                         unfocusedBorderColor = OmnisBorderDark,
@@ -611,6 +672,7 @@ fun CreateArtifactDialog(
                     }
                 },
                 enabled = title.isNotBlank() && content.isNotBlank(),
+                modifier = Modifier.heightIn(min = 48.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan),
                 shape = RoundedCornerShape(6.dp)
             ) {
@@ -618,7 +680,10 @@ fun CreateArtifactDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
                 Text("Zrušit", color = OmnisTextMuted, fontSize = 11.sp)
             }
         }

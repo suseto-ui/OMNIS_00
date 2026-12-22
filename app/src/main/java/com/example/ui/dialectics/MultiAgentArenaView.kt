@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
@@ -37,6 +38,7 @@ enum class ArenaMode {
     TWO_AGENTS
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MultiAgentArenaView(
     viewModel: ArenaViewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
@@ -81,8 +83,11 @@ fun MultiAgentArenaView(
         modifier = modifier
             .fillMaxSize()
             .background(OmnisBgDark)
-            .padding(14.dp)
+            .navigationBarsPadding()
+            .imePadding()
+            .padding(horizontal = 14.dp)
             .testTag("multi_agent_arena_view"),
+        contentPadding = PaddingValues(top = 14.dp, bottom = 80.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Hero Title Banner with Arena Mode Switcher
@@ -141,30 +146,39 @@ fun MultiAgentArenaView(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     // Mode Switch Tabs
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
                             color = if (currentArenaMode == ArenaMode.FOUR_AGENTS) OmnisCyan else OmnisBgDark,
                             border = BorderStroke(1.dp, OmnisCyan),
                             modifier = Modifier
-                                .weight(1.3f)
+                                .widthIn(min = 148.dp)
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(6.dp))
                                 .clickable {
                                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                     viewModel.setArenaMode(ArenaMode.FOUR_AGENTS)
                                 }
+                                .testTag("arena_mode_four_agents")
                         ) {
-                            Text(
-                                text = "4 AGENTI (KONSENZUS)",
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                color = if (currentArenaMode == ArenaMode.FOUR_AGENTS) Color.Black else OmnisCyan,
-                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 12.dp)
+                            ) {
+                                Text(
+                                    text = "4 AGENTI (KONSENZUS)",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = if (currentArenaMode == ArenaMode.FOUR_AGENTS) Color.Black else OmnisCyan,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            }
                         }
 
                         Surface(
@@ -172,21 +186,29 @@ fun MultiAgentArenaView(
                             color = if (currentArenaMode == ArenaMode.TWO_AGENTS) OmnisViolet else OmnisBgDark,
                             border = BorderStroke(1.dp, OmnisViolet),
                             modifier = Modifier
-                                .weight(1f)
+                                .widthIn(min = 136.dp)
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(6.dp))
                                 .clickable {
                                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                     viewModel.setArenaMode(ArenaMode.TWO_AGENTS)
                                 }
+                                .testTag("arena_mode_two_agents")
                         ) {
-                            Text(
-                                text = "2 AGENTI (DUEL)",
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                color = if (currentArenaMode == ArenaMode.TWO_AGENTS) Color.White else OmnisViolet,
-                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 12.dp)
+                            ) {
+                                Text(
+                                    text = "2 AGENTI (DUEL)",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = if (currentArenaMode == ArenaMode.TWO_AGENTS) Color.White else OmnisViolet,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            }
                         }
                     }
                 }
@@ -224,15 +246,17 @@ fun MultiAgentArenaView(
                                     border = BorderStroke(1.dp, color.copy(alpha = 0.6f)),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    FlowRow(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.widthIn(min = 180.dp)
                                         ) {
                                             Box(
                                                 modifier = Modifier
@@ -250,7 +274,10 @@ fun MultiAgentArenaView(
                                                 )
                                             }
                                             Column {
-                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
                                                     Text(
                                                         text = agent.name,
                                                         color = color,
@@ -270,7 +297,7 @@ fun MultiAgentArenaView(
                                                                 fontSize = 7.5.sp,
                                                                 fontWeight = FontWeight.Black,
                                                                 fontFamily = FontFamily.Monospace,
-                                                                modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
+                                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                                                             )
                                                         }
                                                     }
@@ -278,13 +305,15 @@ fun MultiAgentArenaView(
                                                 Text(
                                                     text = agent.roleTitle,
                                                     color = OmnisTextLight,
-                                                    fontSize = 9.sp,
-                                                    maxLines = 1
+                                                    fontSize = 9.5.sp
                                                 )
                                             }
                                         }
 
-                                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
                                             agent.primaryDomains.forEach { dom ->
                                                 Surface(
                                                     shape = RoundedCornerShape(3.dp),
@@ -343,21 +372,29 @@ fun MultiAgentArenaView(
                         ) {
                             AgentArenaLibrary.presetDebateTopics.forEach { topic ->
                                 Surface(
-                                    shape = RoundedCornerShape(4.dp),
+                                    shape = RoundedCornerShape(6.dp),
                                     color = OmnisBgDark,
                                     border = BorderStroke(0.5.dp, OmnisBorderDark),
-                                    modifier = Modifier.clickable {
-                                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                        viewModel.setFourAgentProblemText(topic)
-                                    }
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable {
+                                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                            viewModel.setFourAgentProblemText(topic)
+                                        }
                                 ) {
-                                    Text(
-                                        text = topic.take(28) + "...",
-                                        fontSize = 9.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = OmnisTextLight,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
-                                    )
+                                    Box(
+                                        contentAlignment = Alignment.CenterStart,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = topic.take(28) + "...",
+                                            fontSize = 10.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = OmnisTextLight
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -369,7 +406,10 @@ fun MultiAgentArenaView(
                                 startFourAgentDebate()
                             },
                             enabled = !isDebating4A && fourAgentProblemText.isNotBlank(),
-                            modifier = Modifier.fillMaxWidth().height(42.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("arena_launch_four_agent_button"),
                             colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan, contentColor = Color.Black),
                             shape = RoundedCornerShape(8.dp)
                         ) {
@@ -560,28 +600,38 @@ fun MultiAgentArenaView(
                                     singleLine = true
                                 )
 
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                     OutlinedButton(
-                                    onClick = { viewModel.setOverrideFlagInput("MODIFY_SYSTEM_STATE") },
-                                        modifier = Modifier.weight(1f).height(34.dp),
+                                        onClick = { viewModel.setOverrideFlagInput("MODIFY_SYSTEM_STATE") },
+                                        modifier = Modifier
+                                            .widthIn(min = 132.dp)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("arena_prefill_override_button"),
                                         shape = RoundedCornerShape(6.dp),
                                         border = BorderStroke(0.5.dp, OmnisCyan),
-                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                                     ) {
-                                        Text("Předvyplnit flag", color = OmnisCyan, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                                        Text("Předvyplnit flag", color = OmnisCyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                                     }
 
                                     Button(
                                         onClick = { viewModel.setShowOverrideConfirmDialog(true) },
                                         enabled = overrideFlagInput.trim() == "MODIFY_SYSTEM_STATE",
-                                        modifier = Modifier.weight(1.3f).height(34.dp),
+                                        modifier = Modifier
+                                            .widthIn(min = 156.dp)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("arena_executive_override_button"),
                                         colors = ButtonDefaults.buttonColors(containerColor = Color.Red, contentColor = Color.White),
                                         shape = RoundedCornerShape(6.dp),
-                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                                     ) {
-                                        Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(14.dp))
-                                        Spacer(modifier = Modifier.width(3.dp))
-                                        Text("EXECUTIVE OVERRIDE", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                                        Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("EXECUTIVE OVERRIDE", fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                                     }
                                 }
                             }
@@ -692,13 +742,16 @@ fun MultiAgentArenaView(
                                 onClick = {
                                     onSendToChat("4-Agentní Debata u tématu '${result.problemStatement}':\n${result.synthesisSummary}\nAudit: ${result.auditLogEntry}")
                                 },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("arena_send_synthesis_to_chat_button"),
                                 border = BorderStroke(1.dp, OmnisCyan),
                                 shape = RoundedCornerShape(6.dp)
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(14.dp))
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Odeslat syntézu do chatu O.M.N.I.S.", color = OmnisCyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                                Text("Odeslat syntézu do chatu O.M.N.I.S.", color = OmnisCyan, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
                             }
                         }
                     }
@@ -759,7 +812,10 @@ fun MultiAgentArenaView(
                                 startTwoAgentDebate()
                             },
                             enabled = !isDebating2A && problemText2A.isNotBlank(),
-                            modifier = Modifier.fillMaxWidth().height(40.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("arena_launch_two_agent_button"),
                             colors = ButtonDefaults.buttonColors(containerColor = OmnisViolet, contentColor = Color.White),
                             shape = RoundedCornerShape(8.dp)
                         ) {
@@ -822,17 +878,46 @@ fun MultiAgentArenaView(
         AlertDialog(
             onDismissRequest = { viewModel.setShowOverrideConfirmDialog(false) },
             title = {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color.Red)
-                    Text("Potvrzení Executive Override", fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Warning, contentDescription = null, tint = Color.Red)
+                        Text(
+                            "Potvrzení Executive Override",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                    IconButton(
+                        onClick = { viewModel.setShowOverrideConfirmDialog(false) },
+                        modifier = Modifier.testTag("arena_override_close_button")
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = OmnisTextLight)
+                    }
                 }
             },
             text = {
-                Text(
-                    text = "Opravdu si přejete přehlasovat Veto Agenta Regulátora? Tato akce nevratně zapíše značku 'OVERRIDE_ACTIVE' do kryptografického auditního logu O.M.N.I.S. a aplikuje syntetizované 8D hodnoty do systémového kernelu.",
-                    fontSize = 11.sp,
-                    color = Color.White
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 240.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        text = "Opravdu si přejete přehlasovat Veto Agenta Regulátora? Tato akce nevratně zapíše značku 'OVERRIDE_ACTIVE' do kryptografického auditního logu O.M.N.I.S. a aplikuje syntetizované 8D hodnoty do systémového kernelu.",
+                        fontSize = 11.sp,
+                        color = Color.White,
+                        lineHeight = 16.sp
+                    )
+                }
             },
             confirmButton = {
                 Button(
@@ -842,13 +927,17 @@ fun MultiAgentArenaView(
                             viewModel.applyExecutiveOverride(res.debateId, "MODIFY_SYSTEM_STATE")
                         }
                     },
+                    modifier = Modifier.heightIn(min = 48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color.Red, contentColor = Color.White)
                 ) {
                     Text("PŘEHLASOVAT VETO", fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { viewModel.setShowOverrideConfirmDialog(false) }) {
+                TextButton(
+                    onClick = { viewModel.setShowOverrideConfirmDialog(false) },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
                     Text("ZRUŠIT", color = Color.Gray, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                 }
             },
@@ -900,12 +989,14 @@ private fun AgentCardButton(
     val agentColor = Color(agent.colorHex)
 
     Card(
+        onClick = onClick,
         colors = CardDefaults.cardColors(containerColor = OmnisBgDark),
         border = BorderStroke(1.dp, agentColor),
         shape = RoundedCornerShape(10.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 56.dp)
     ) {
         Column(
             modifier = Modifier.padding(10.dp),
@@ -913,7 +1004,7 @@ private fun AgentCardButton(
         ) {
             Text(text = label, color = OmnisTextLight, fontSize = 8.5.sp, fontFamily = FontFamily.Monospace)
             Text(text = agent.name, color = agentColor, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace)
-            Text(text = agent.roleTitle, color = Color.White.copy(alpha = 0.8f), fontSize = 9.sp, maxLines = 1)
+            Text(text = agent.roleTitle, color = Color.White.copy(alpha = 0.8f), fontSize = 9.5.sp, maxLines = 2)
         }
     }
 }
@@ -929,21 +1020,50 @@ private fun AgentSelectionDialog(
         onDismissRequest = onDismiss,
         containerColor = OmnisCardDark,
         title = {
-            Text(text = title, color = OmnisCyan, fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = title,
+                    color = OmnisCyan,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("arena_agent_selector_close_button")
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = OmnisTextLight)
+                }
+            }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
                 AgentArenaLibrary.presetArchetypes.forEach { archetype ->
                     val color = Color(archetype.colorHex)
                     val isSelected = archetype.id == selectedAgent.id
 
                     Card(
+                        onClick = { onAgentSelected(archetype) },
                         colors = CardDefaults.cardColors(containerColor = if (isSelected) color.copy(alpha = 0.2f) else OmnisBgDark),
                         border = BorderStroke(1.dp, if (isSelected) color else OmnisBorderDark),
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth().clickable { onAgentSelected(archetype) }
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 48.dp)
                     ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
+                        Column(modifier = Modifier.padding(12.dp)) {
                             Text(text = archetype.name, color = color, fontWeight = FontWeight.Bold, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                             Text(text = archetype.roleTitle, color = Color.White, fontSize = 10.sp)
                         }
@@ -952,7 +1072,10 @@ private fun AgentSelectionDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
                 Text("ZRUŠIT", color = OmnisTextLight, fontFamily = FontFamily.Monospace)
             }
         }

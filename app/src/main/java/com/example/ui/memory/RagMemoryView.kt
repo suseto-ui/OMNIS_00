@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.MemoryFragment
@@ -81,14 +82,16 @@ fun RagMemoryView(
         modifier = modifier
             .fillMaxSize()
             .background(OmnisBgDark)
+            .imePadding()
             .padding(16.dp)
             .testTag("rag_memory_view_container")
     ) {
         // Top Header Title
-        Row(
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -128,6 +131,8 @@ fun RagMemoryView(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
+                    softWrap = false,
+                    maxLines = 1,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                 )
             }
@@ -136,7 +141,10 @@ fun RagMemoryView(
         Spacer(modifier = Modifier.height(14.dp))
 
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(bottom = 80.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. Interactive Scratchpad Input Card
@@ -262,10 +270,11 @@ private fun Vector64SpectrumCard(queryVector: FloatArray) {
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
-            Row(
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
                     text = "SPEKTRUM 64D VEKTORU EMBEDDINGU",
@@ -338,24 +347,23 @@ private fun CoherenceRadarCard(coherence: CoherenceMetrics) {
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            Row(
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Radar Chart Canvas (Left)
+                // Radar Chart Canvas
                 CoherenceRadarCanvas(
                     coherence = coherence,
                     modifier = Modifier
-                        .size(170.dp)
+                        .size(160.dp)
                         .testTag("radar_chart_canvas")
                 )
 
-                // Metric Indicators List (Right)
+                // Metric Indicators List
                 Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 12.dp),
+                    modifier = Modifier.widthIn(min = 180.dp, max = 320.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     MetricBarRow("Preciznost", coherence.precision, OmnisCyan)
@@ -511,15 +519,15 @@ private fun VectorMatchCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
-            Row(
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Memory,
@@ -532,7 +540,9 @@ private fun VectorMatchCard(
                         color = Color.White,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -547,6 +557,8 @@ private fun VectorMatchCard(
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
+                        softWrap = false,
+                        maxLines = 1,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }
@@ -558,15 +570,17 @@ private fun VectorMatchCard(
                 text = match.fragment.summary,
                 color = OmnisTextMuted,
                 fontSize = 11.sp,
-                maxLines = 2
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            Row(
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (match.matchedTerms.isNotEmpty()) {
                     Text(
@@ -575,8 +589,6 @@ private fun VectorMatchCard(
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace
                     )
-                } else {
-                    Spacer(modifier = Modifier.width(1.dp))
                 }
 
                 Button(
@@ -584,12 +596,14 @@ private fun VectorMatchCard(
                     colors = ButtonDefaults.buttonColors(containerColor = badgeColor),
                     shape = RoundedCornerShape(6.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    modifier = Modifier.heightIn(min = 48.dp)
+                    modifier = Modifier
+                        .widthIn(min = 120.dp)
+                        .heightIn(min = 48.dp)
                 ) {
                     Text(
                         text = "Injektovat RAG",
                         color = Color.Black,
-                        fontSize = 10.sp,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }

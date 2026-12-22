@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.dialectics.DialecticEngine
@@ -50,24 +51,30 @@ fun DialecticEngineView(
             Tab(
                 selected = selectedModeTab == 0,
                 onClick = { selectedModeTab = 0 },
+                modifier = Modifier.heightIn(min = 48.dp),
                 text = {
                     Text(
                         text = "🏛️ 4-AGENTNÍ SYNTÉZA",
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp
+                        fontSize = 11.sp,
+                        maxLines = 2,
+                        textAlign = TextAlign.Center
                     )
                 }
             )
             Tab(
                 selected = selectedModeTab == 1,
                 onClick = { selectedModeTab = 1 },
+                modifier = Modifier.heightIn(min = 48.dp),
                 text = {
                     Text(
                         text = "⚔️ MULTI-AGENTNÍ ARÉNA (DUEL 8D)",
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp
+                        fontSize = 11.sp,
+                        maxLines = 2,
+                        textAlign = TextAlign.Center
                     )
                 }
             )
@@ -104,7 +111,9 @@ private fun DialecticStandardContent(
         modifier = modifier
             .fillMaxSize()
             .background(OmnisBgDark)
-            .padding(16.dp),
+            .navigationBarsPadding()
+            .imePadding(),
+        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 80.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Hero Header
@@ -176,6 +185,8 @@ private fun DialecticStandardContent(
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 48.dp)
                             .clickable {
                                 selectedPresetIndex = index
                                 inputThesis = preset
@@ -251,7 +262,9 @@ private fun DialecticStandardContent(
                             containerColor = OmnisCyan,
                             contentColor = Color.Black
                         ),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                     ) {
                         if (isDeliberating) {
                             CircularProgressIndicator(
@@ -287,11 +300,13 @@ private fun DialecticStandardContent(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceAround
+                        horizontalArrangement = Arrangement.SpaceAround,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         MetricItem(
                             label = "Konsensus",
@@ -387,7 +402,9 @@ private fun DialecticStandardContent(
                                 onSendToChat("Aplikuj dialektickou syntézu na systém: ${synth.synthesizedResolution}")
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = OmnisEmerald, contentColor = Color.Black),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
@@ -500,10 +517,11 @@ private fun PerspectiveCard(perspective: DialecticPerspective) {
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
-            Row(
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
                     text = perspective.agentName,

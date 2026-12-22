@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
@@ -476,11 +477,28 @@ private fun LiveCascadeTelemetryCard(modifier: Modifier = Modifier) {
             onDismissRequest = { showResetConfirm = false },
             containerColor = OmnisPanelDark,
             title = {
-                Text(
-                    text = if (isEnglish) "Confirm Circuit Breaker Reset?" else "Potvrdit reset jističe?",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (isEnglish) "Confirm Circuit Breaker Reset?" else "Potvrdit reset jističe?",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { showResetConfirm = false },
+                        modifier = Modifier.testTag("core_hub_reset_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = if (isEnglish) "Close" else "Zavřít",
+                            tint = OmnisTextMuted
+                        )
+                    }
+                }
             },
             text = {
                 Text(
@@ -536,8 +554,7 @@ private fun LiveCascadeTelemetryCard(modifier: Modifier = Modifier) {
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth(if (isDegraded) 0.72f else 1f)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Box(
                         modifier = Modifier

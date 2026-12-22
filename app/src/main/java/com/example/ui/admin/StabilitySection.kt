@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.sp
 import com.example.action.ResilienceManager
 import com.example.ui.theme.*
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ResilienceStabilityCard(
     circuitState: ResilienceManager.CircuitState,
@@ -32,15 +33,14 @@ fun ResilienceStabilityCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f, fill = false)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(Icons.Default.Security, contentDescription = null, tint = if (isChaosMode) Color.Red else OmnisEmerald, modifier = Modifier.size(18.dp))
                     Text(

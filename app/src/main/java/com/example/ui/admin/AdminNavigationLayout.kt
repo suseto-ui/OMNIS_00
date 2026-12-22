@@ -29,6 +29,7 @@ fun AdminNavigationLayout(
     modifier: Modifier = Modifier
 ) {
     val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
+    val canNavigateBack by viewModel.canNavigateBack.collectAsStateWithLifecycle()
     val userExperienceMode by viewModel.userExperienceMode.collectAsStateWithLifecycle()
     val isEcoModeEnabled by viewModel.isEcoModeEnabled.collectAsStateWithLifecycle()
     val isCircuitBreakerTripped by viewModel.isCircuitBreakerTripped.collectAsStateWithLifecycle()
@@ -246,7 +247,9 @@ fun AdminNavigationLayout(
                     isCloudOnline = isCloudOnline,
                     onLogoutClick = { viewModel.logout() },
                     onTabSelected = { viewModel.setTab(it) },
-                    onOpenAdminSection = { section -> viewModel.openAdminHubSection(section) }
+                    onOpenAdminSection = { section -> viewModel.openAdminHubSection(section) },
+                    canNavigateBack = canNavigateBack || activeTab != com.example.ui.OmnisTab.CHAT,
+                    onBackClick = { viewModel.popTab() }
                 )
             },
             bottomBar = {

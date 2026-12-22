@@ -42,6 +42,7 @@ import java.util.Locale
  * Obsahuje přesně 26 tras ve 4 referenčních sekcích, správu vláken, přepínač náhledu
  * Switch to User (pouze pro serverově ověřeného ADMIN_OPERATOR) a provozní jističe.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AdminDrawerContent(
     activeTab: OmnisTab,
@@ -78,12 +79,29 @@ fun AdminDrawerContent(
         AlertDialog(
             onDismissRequest = { threadToRename = null },
             title = {
-                Text(
-                    text = OmnisStrings.drawerRenameTitleAdmin(currentLang),
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = OmnisStrings.drawerRenameTitleAdmin(currentLang),
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { threadToRename = null },
+                        modifier = Modifier.testTag("admin_drawer_rename_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = OmnisStrings.drawerCloseCd(currentLang),
+                            tint = OmnisTextMuted
+                        )
+                    }
+                }
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -117,13 +135,17 @@ fun AdminDrawerContent(
                         }
                         threadToRename = null
                     },
+                    modifier = Modifier.heightIn(min = 48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = OmnisAmber, contentColor = Color.Black)
                 ) {
                     Text(OmnisStrings.drawerSave(currentLang), fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { threadToRename = null }) {
+                TextButton(
+                    onClick = { threadToRename = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
                     Text(OmnisStrings.drawerCancel(currentLang), color = OmnisTextMuted, fontFamily = FontFamily.Monospace)
                 }
             },
@@ -135,12 +157,29 @@ fun AdminDrawerContent(
         AlertDialog(
             onDismissRequest = { threadToDelete = null },
             title = {
-                Text(
-                    text = OmnisStrings.drawerDeleteConfirmTitle(currentLang),
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = OmnisStrings.drawerDeleteConfirmTitle(currentLang),
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { threadToDelete = null },
+                        modifier = Modifier.testTag("admin_drawer_delete_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = OmnisStrings.drawerCloseCd(currentLang),
+                            tint = OmnisTextMuted
+                        )
+                    }
+                }
             },
             text = {
                 Text(
@@ -156,14 +195,19 @@ fun AdminDrawerContent(
                         onDeleteThread(pendingDelete.threadId)
                         threadToDelete = null
                     },
-                    modifier = Modifier.testTag("admin_drawer_confirm_delete_thread_button"),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("admin_drawer_confirm_delete_thread_button"),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)
                 ) {
                     Text(OmnisStrings.drawerDeleteAction(currentLang), fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { threadToDelete = null }) {
+                TextButton(
+                    onClick = { threadToDelete = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
                     Text(OmnisStrings.drawerCancel(currentLang), color = OmnisTextMuted, fontFamily = FontFamily.Monospace)
                 }
             },
@@ -335,12 +379,12 @@ fun AdminDrawerContent(
             HorizontalDivider(color = OmnisBorderDark.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 8.dp))
 
             // Sekce: Konverzační vlákna (Admin správa vláken + uživatelský filtr)
-            Row(
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 AdminSectionHeader(OmnisStrings.drawerThreadsHeader(availableThreads.size, currentLang))
                 Button(

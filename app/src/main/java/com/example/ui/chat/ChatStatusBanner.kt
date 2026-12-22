@@ -6,8 +6,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -220,21 +223,44 @@ fun ChatStatusBanner(
             title = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Layers,
-                        contentDescription = null,
-                        tint = OmnisStyleSheet.Colors.CyanAccent
-                    )
-                    Text(
-                        text = if (isEnglish) "LLM Cascade & Readiness Status" else "Stav kaskády modelů a /readyz",
-                        style = OmnisStyleSheet.Typography.headerSection
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Layers,
+                            contentDescription = null,
+                            tint = OmnisStyleSheet.Colors.CyanAccent
+                        )
+                        Text(
+                            text = if (isEnglish) "LLM Cascade & Readiness Status" else "Stav kaskády modelů a /readyz",
+                            style = OmnisStyleSheet.Typography.headerSection
+                        )
+                    }
+                    IconButton(
+                        onClick = { showCascadeDialog = false },
+                        modifier = Modifier.testTag("cascade_dialog_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = if (isEnglish) "Close" else "Zavřít",
+                            tint = OmnisStyleSheet.Colors.TextMuted
+                        )
+                    }
                 }
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
                     Text(
                         text = if (isEnglish)
                             "Active model: $activeModel | Breaker: ${breakerTelemetry.state.name}"
@@ -365,7 +391,9 @@ fun ChatStatusBanner(
                     .padding(horizontal = 12.dp, vertical = 2.dp)
                     .then(
                         if (isAdminOperator) {
-                            Modifier.clickable { showStandardDiagnostics = true }
+                            Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable { showStandardDiagnostics = true }
                         } else {
                             Modifier
                         }
@@ -727,16 +755,18 @@ fun ChatStatusBanner(
                 .padding(horizontal = 14.dp, vertical = 2.dp)
                 .then(
                     if (isExpertMode || isAdminOperator) {
-                        Modifier.clickable { showCascadeDialog = true }
+                        Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable { showCascadeDialog = true }
                     } else {
                         Modifier
                     }
                 ),
             color = Color.Transparent
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 2.dp)
@@ -744,7 +774,7 @@ fun ChatStatusBanner(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.padding(vertical = 12.dp)
                 ) {
                     val dotColor = when (readiness.status) {
                         BackendReadinessStatus.DEGRADED_503 -> OmnisStyleSheet.Colors.WarningAmber
@@ -778,7 +808,9 @@ fun ChatStatusBanner(
                 }
 
                 if (readiness.status != BackendReadinessStatus.UNKNOWN || isExpertMode) {
-                    ReadinessStatusBadge(readiness = readiness, isEnglish = isEnglish, inFailureBanner = false)
+                    Box(modifier = Modifier.padding(vertical = 10.dp)) {
+                        ReadinessStatusBadge(readiness = readiness, isEnglish = isEnglish, inFailureBanner = false)
+                    }
                 }
 
                 if (isExpertMode || isAdminOperator) {
@@ -790,14 +822,17 @@ fun ChatStatusBanner(
                             fontSize = 9.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.testTag("rate_limit_quota_detail")
+                            modifier = Modifier
+                                .padding(vertical = 12.dp)
+                                .testTag("rate_limit_quota_detail")
                         )
                     }
                     if (isExpertMode) {
                         Surface(
                             color = OmnisStyleSheet.Colors.CyanAccent.copy(alpha = 0.15f),
                             shape = OmnisStyleSheet.Shapes.card,
-                            border = BorderStroke(0.5.dp, OmnisStyleSheet.Colors.CyanAccent.copy(alpha = 0.4f))
+                            border = BorderStroke(0.5.dp, OmnisStyleSheet.Colors.CyanAccent.copy(alpha = 0.4f)),
+                            modifier = Modifier.padding(vertical = 10.dp)
                         ) {
                             Text(
                                 text = "${activePersona ?: "O.M.N.I.S."} | S=${OmnisCzechFormatter.decimal(systemEntropy, 2)}",
@@ -825,12 +860,19 @@ fun ChatStatusBanner(
                             modifier = Modifier.size(16.dp)
                         )
                     }
-                    Icon(
-                        imageVector = Icons.Default.Info,
-                        contentDescription = if (isEnglish) "Cascade details" else "Detaily kaskády",
-                        tint = OmnisStyleSheet.Colors.TextMuted,
-                        modifier = Modifier.size(13.dp)
-                    )
+                    IconButton(
+                        onClick = { showCascadeDialog = true },
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("cascade_details_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = if (isEnglish) "Cascade details" else "Detaily kaskády",
+                            tint = OmnisStyleSheet.Colors.TextMuted,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
                 }
             }
         }

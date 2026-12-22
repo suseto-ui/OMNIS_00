@@ -74,11 +74,29 @@ fun StressBenchmarkView(
         AlertDialog(
             onDismissRequest = { showPurgeConfirmDialog = false },
             title = {
-                Text(
-                    "Odstranit benchmarková data?",
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Odstranit benchmarková data?",
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { showPurgeConfirmDialog = false },
+                        modifier = Modifier.testTag("purge_benchmark_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Zavřít dialog",
+                            tint = OmnisTextMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             },
             text = {
                 Text(
@@ -95,13 +113,18 @@ fun StressBenchmarkView(
                         showPurgeConfirmDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
-                    modifier = Modifier.testTag("confirm_purge_benchmark_button")
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("confirm_purge_benchmark_button")
                 ) {
                     Text("SMAZAT SYNTETICKÁ DATA", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showPurgeConfirmDialog = false }) {
+                TextButton(
+                    onClick = { showPurgeConfirmDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
                     Text("ZRUŠIT", fontFamily = FontFamily.Monospace, color = Color.White)
                 }
             },
@@ -114,7 +137,7 @@ fun StressBenchmarkView(
             .fillMaxSize()
             .background(OmnisBgDark)
             .navigationBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 36.dp),
+        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 80.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // 1. Živý graf alokace paměti
@@ -173,9 +196,11 @@ fun StressBenchmarkView(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    Row(
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         BenchmarkMetricChip(
                             label = "Záznamů celkem",
@@ -236,10 +261,11 @@ fun StressBenchmarkView(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 text = "GENEROVÁNÍ DATOVÉ ZÁTĚŽE...",
@@ -267,10 +293,11 @@ fun StressBenchmarkView(
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        Row(
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
                                 text = "Rychlost: ${stressState.itemsPerSecond} položek/s",
@@ -321,9 +348,11 @@ fun StressBenchmarkView(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    Row(
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
                             onClick = {
@@ -332,7 +361,10 @@ fun StressBenchmarkView(
                             enabled = !stressState.isGenerating,
                             colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan, contentColor = Color.Black),
                             shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f).testTag("generate_1k_button")
+                            modifier = Modifier
+                                .widthIn(min = 92.dp)
+                                .heightIn(min = 48.dp)
+                                .testTag("generate_1k_button")
                         ) {
                             Text("+1 000", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         }
@@ -344,7 +376,10 @@ fun StressBenchmarkView(
                             enabled = !stressState.isGenerating,
                             colors = ButtonDefaults.buttonColors(containerColor = OmnisEmerald, contentColor = Color.Black),
                             shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f).testTag("generate_5k_button")
+                            modifier = Modifier
+                                .widthIn(min = 92.dp)
+                                .heightIn(min = 48.dp)
+                                .testTag("generate_5k_button")
                         ) {
                             Text("+5 000", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         }
@@ -356,7 +391,10 @@ fun StressBenchmarkView(
                             enabled = !stressState.isGenerating,
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8B5CF6), contentColor = Color.White),
                             shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f).testTag("generate_10k_button")
+                            modifier = Modifier
+                                .widthIn(min = 96.dp)
+                                .heightIn(min = 48.dp)
+                                .testTag("generate_10k_button")
                         ) {
                             Text("+10 000", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         }
@@ -364,9 +402,11 @@ fun StressBenchmarkView(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    Row(
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
                             onClick = {
@@ -376,7 +416,10 @@ fun StressBenchmarkView(
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = OmnisCyan),
                             border = androidx.compose.foundation.BorderStroke(1.dp, OmnisCyan.copy(alpha = 0.6f)),
                             shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f).testTag("run_query_benchmark_button")
+                            modifier = Modifier
+                                .widthIn(min = 140.dp)
+                                .heightIn(min = 48.dp)
+                                .testTag("run_query_benchmark_button")
                         ) {
                             Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
@@ -394,7 +437,10 @@ fun StressBenchmarkView(
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFEF4444)),
                             border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.6f)),
                             shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f).testTag("purge_benchmark_button")
+                            modifier = Modifier
+                                .widthIn(min = 152.dp)
+                                .heightIn(min = 48.dp)
+                                .testTag("purge_benchmark_button")
                         ) {
                             Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
@@ -445,10 +491,11 @@ private fun QueryBenchmarkResultCard(result: QueryBenchmarkResult) {
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

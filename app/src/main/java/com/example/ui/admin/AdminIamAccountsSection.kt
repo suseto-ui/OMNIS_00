@@ -4,6 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -18,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Refresh
@@ -828,6 +832,7 @@ private fun IamUserCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun IamUserDetailDialog(
     detail: IamUserDetail,
@@ -841,14 +846,31 @@ private fun IamUserDetailDialog(
         onDismissRequest = onDismiss,
         containerColor = OmnisPanelDark,
         title = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Icon(Icons.Default.Security, contentDescription = null, tint = OmnisCyan)
                 Text(
                     text = detail.summary.username,
                     color = Color.White,
                     fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("admin_iam_detail_close_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = if (isEnglish) "Close" else "Zavřít",
+                        tint = OmnisTextMuted
+                    )
+                }
             }
         },
         text = {
@@ -888,11 +910,15 @@ private fun IamUserDetailDialog(
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     OutlinedButton(
                         onClick = { onTriggerAction(PendingIamDialogAction.RESET_QUOTA, detail.summary.role) },
                         enabled = !isBusy,
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        modifier = Modifier.widthIn(min = 112.dp).heightIn(min = 48.dp)
                     ) {
                         Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.size(4.dp))
@@ -902,7 +928,7 @@ private fun IamUserDetailDialog(
                         onClick = { onTriggerAction(PendingIamDialogAction.KILL_ALL_SESSIONS, detail.summary.role) },
                         enabled = !isBusy,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        modifier = Modifier.widthIn(min = 120.dp).heightIn(min = 48.dp)
                     ) {
                         Text(
                             if (isEnglish) "Kill sessions" else "Odpojit vše",
@@ -972,13 +998,17 @@ private fun IamUserDetailDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
                 Text(if (isEnglish) "Close" else "Zavřít", color = OmnisCyan)
             }
         }
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun IamActionConfirmDialog(
     state: IamActionDialogState,
@@ -1011,12 +1041,43 @@ private fun IamActionConfirmDialog(
         onDismissRequest = onDismiss,
         containerColor = OmnisPanelDark,
         title = {
-            Text("$title • ${state.user.username}", color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "$title • ${state.user.username}",
+                    color = Color.White,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("admin_iam_action_close_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = if (isEnglish) "Close" else "Zavřít",
+                        tint = OmnisTextMuted
+                    )
+                }
+            }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 if (state.action == PendingIamDialogAction.ROLE_CHANGE) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         listOf("STANDARD_USER", "AUDITOR", "ADMIN_OPERATOR").forEach { roleOpt ->
                             FilterChip(
                                 selected = selectedRole == roleOpt,
@@ -1093,20 +1154,42 @@ private fun ApprovalDecisionDialog(
         onDismissRequest = onDismiss,
         containerColor = OmnisPanelDark,
         title = {
-            Text(
-                text = if (state.approve) {
-                    if (isEnglish) "Approve Four-Eyes request" else "Schválit žádost (4 oči)"
-                } else {
-                    if (isEnglish) "Reject Four-Eyes request" else "Zamítnout žádost (4 oči)"
-                },
-                color = Color.White,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.sp
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (state.approve) {
+                        if (isEnglish) "Approve Four-Eyes request" else "Schválit žádost (4 oči)"
+                    } else {
+                        if (isEnglish) "Reject Four-Eyes request" else "Zamítnout žádost (4 oči)"
+                    },
+                    color = Color.White,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("admin_iam_approval_close_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = if (isEnglish) "Close" else "Zavřít",
+                        tint = OmnisTextMuted
+                    )
+                }
+            }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     text = "${state.item.actionType}\n${state.item.reason}",
                     color = OmnisTextLight,

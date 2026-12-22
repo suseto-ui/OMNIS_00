@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -38,43 +39,45 @@ fun MethodologyView(userRole: UserRole) {
         modifier = Modifier
             .fillMaxSize()
             .background(OmnisBgDark)
+            .navigationBarsPadding()
             .verticalScroll(scrollState)
             .padding(16.dp)
             .testTag("methodology_view_root")
     ) {
         HeaderSection(userRole)
-        
+
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Tab Selector
+        // Tab Selector (scrollable + 48dp touch targets)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
                 .background(OmnisPanelDark)
                 .border(1.dp, OmnisBorderDark, RoundedCornerShape(10.dp))
+                .horizontalScroll(rememberScrollState())
                 .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             GuideTabButton(
                 title = if (userRole == UserRole.ADMIN_OPERATOR) "Metodika SIGMA (Admin)" else "Metodika SIGMA",
                 icon = Icons.Default.VerifiedUser,
                 isSelected = selectedSection == 0,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.testTag("methodology_tab_0"),
                 onClick = { selectedSection = 0 }
             )
             GuideTabButton(
                 title = "Manuál Modulů",
                 icon = Icons.AutoMirrored.Filled.MenuBook,
                 isSelected = selectedSection == 1,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.testTag("methodology_tab_1"),
                 onClick = { selectedSection = 1 }
             )
             GuideTabButton(
                 title = "FAQ & Nápověda",
                 icon = Icons.AutoMirrored.Filled.HelpOutline,
                 isSelected = selectedSection == 2,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.testTag("methodology_tab_2"),
                 onClick = { selectedSection = 2 }
             )
         }
@@ -101,6 +104,7 @@ private fun GuideTabButton(
 ) {
     Box(
         modifier = modifier
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(if (isSelected) OmnisCyan.copy(alpha = 0.2f) else Color.Transparent)
             .border(
@@ -109,7 +113,7 @@ private fun GuideTabButton(
                 shape = RoundedCornerShape(8.dp)
             )
             .clickable(onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 6.dp),
+            .padding(vertical = 10.dp, horizontal = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -127,7 +131,9 @@ private fun GuideTabButton(
                 color = if (isSelected) Color.White else OmnisTextMuted,
                 fontSize = 11.sp,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                fontFamily = FontFamily.Monospace
+                fontFamily = FontFamily.Monospace,
+                softWrap = false,
+                maxLines = 1
             )
         }
     }
@@ -460,6 +466,8 @@ private fun ExpandableManualModule(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
             .clickable { expanded = !expanded },
         color = OmnisCardDark,
         shape = RoundedCornerShape(12.dp),

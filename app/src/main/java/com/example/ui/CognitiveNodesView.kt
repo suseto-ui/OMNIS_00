@@ -67,9 +67,11 @@ fun CognitiveNodesView(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
+            .navigationBarsPadding()
+            .imePadding()
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag("cognitive_nodes_view"),
-        contentPadding = PaddingValues(bottom = 64.dp),
+        contentPadding = PaddingValues(bottom = 80.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -207,9 +209,11 @@ fun CognitiveNodesView(
 
                     if (unSyncedCount > 0) {
                         Spacer(modifier = Modifier.height(8.dp))
-                        Row(
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Button(
                                 onClick = {
@@ -223,12 +227,14 @@ fun CognitiveNodesView(
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = OmnisAmber),
                                 shape = RoundedCornerShape(6.dp),
-                                modifier = Modifier.weight(1f).height(32.dp),
-                                contentPadding = PaddingValues(0.dp)
+                                modifier = Modifier
+                                    .widthIn(min = 140.dp)
+                                    .heightIn(min = 48.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                             ) {
-                                Icon(Icons.Default.Sync, contentDescription = null, tint = Color.Black, modifier = Modifier.size(12.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("PostgreSQL Re-Sync", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Icon(Icons.Default.Sync, contentDescription = null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("PostgreSQL Re-Sync", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
                             }
 
                             // Export JSON Unsynced Records
@@ -259,12 +265,14 @@ fun CognitiveNodesView(
                                 },
                                 border = BorderStroke(1.dp, OmnisCyan),
                                 shape = RoundedCornerShape(6.dp),
-                                modifier = Modifier.weight(1f).height(32.dp),
-                                contentPadding = PaddingValues(0.dp)
+                                modifier = Modifier
+                                    .widthIn(min = 140.dp)
+                                    .heightIn(min = 48.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                             ) {
-                                Icon(Icons.Default.Download, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(12.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Export JSON Audit", color = OmnisCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Icon(Icons.Default.Download, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Export JSON Audit", color = OmnisCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
                             }
                         }
                     }
@@ -278,11 +286,13 @@ fun CognitiveNodesView(
                             },
                             border = BorderStroke(1.dp, Color.Red.copy(alpha = 0.6f)),
                             shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.fillMaxWidth().height(32.dp),
-                            contentPadding = PaddingValues(0.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                         ) {
-                            Icon(Icons.Default.DeleteSweep, contentDescription = null, tint = Color.Red, modifier = Modifier.size(12.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(Icons.Default.DeleteSweep, contentDescription = null, tint = Color.Red, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text("Hromadně smazat $postgresSyncedCount synchronizovaných z lokální DB", color = Color.Red, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                     }
@@ -523,9 +533,9 @@ fun InvariantActionTile(
                                 )
                                 android.widget.Toast.makeText(context, "Invariant uložen do artefaktů", android.widget.Toast.LENGTH_SHORT).show()
                             },
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
-                            Icon(Icons.Default.BookmarkAdd, contentDescription = "Uložit invariant", tint = OmnisEmerald, modifier = Modifier.size(14.dp))
+                            Icon(Icons.Default.BookmarkAdd, contentDescription = "Uložit invariant", tint = OmnisEmerald, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -539,9 +549,11 @@ fun InvariantActionTile(
             Spacer(modifier = Modifier.height(8.dp))
 
             // Suggested Action Buttons
-            Row(
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
                     onClick = {
@@ -554,12 +566,14 @@ fun InvariantActionTile(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan),
                     shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.weight(1f).height(32.dp),
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                    modifier = Modifier
+                        .widthIn(min = 140.dp)
+                        .heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                 ) {
-                    Icon(Icons.Default.FlashOn, contentDescription = null, tint = Color.Black, modifier = Modifier.size(12.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Spustit Dispečink", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Icon(Icons.Default.FlashOn, contentDescription = null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Spustit Dispečink", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
                 }
 
                 OutlinedButton(
@@ -568,12 +582,14 @@ fun InvariantActionTile(
                     },
                     border = BorderStroke(1.dp, OmnisViolet),
                     shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.weight(1f).height(32.dp),
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                    modifier = Modifier
+                        .widthIn(min = 140.dp)
+                        .heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                 ) {
-                    Icon(Icons.Default.Psychology, contentDescription = null, tint = OmnisViolet, modifier = Modifier.size(12.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Prohloubit v Chatu", color = OmnisViolet, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Icon(Icons.Default.Psychology, contentDescription = null, tint = OmnisViolet, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Prohloubit v Chatu", color = OmnisViolet, fontSize = 10.sp, fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
                 }
             }
         }
@@ -674,7 +690,12 @@ fun CognitiveAuditLedger(
             // 6-Gate Refusal Ladder
             Text("REFUSAL LADDER STATUS (G1-G6):", color = OmnisTextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(6.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 GateBadge("G1", ladder.g1Entry)
                 GateBadge("G2", ladder.g2Coupling)
                 GateBadge("G3", ladder.g3CausalPath)

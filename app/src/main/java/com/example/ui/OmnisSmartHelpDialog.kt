@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -17,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -99,7 +101,11 @@ fun OmnisSmartHelpDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
-                .fillMaxHeight(0.85f),
+                .fillMaxHeight(0.85f)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+                .testTag("smart_help_dialog"),
             shape = RoundedCornerShape(20.dp),
             color = OmnisPanelDark,
             border = BorderStroke(1.dp, OmnisCyan.copy(alpha = 0.6f))
@@ -114,7 +120,11 @@ fun OmnisSmartHelpDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         Surface(
                             modifier = Modifier.size(36.dp),
                             shape = RoundedCornerShape(10.dp),
@@ -125,7 +135,7 @@ fun OmnisSmartHelpDialog(
                                 Icon(Icons.Default.SmartToy, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(20.dp))
                             }
                         }
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (isEnglish) "O.M.N.I.S. SMART HELP" else "O.M.N.I.S. CHYTRÁ NÁPOVĚDA",
                                 color = Color.White,
@@ -143,7 +153,9 @@ fun OmnisSmartHelpDialog(
                     }
                     IconButton(
                         onClick = onDismiss,
-                        modifier = Modifier.minimumInteractiveComponentSize()
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("smart_help_close_button")
                     ) {
                         Icon(
                             Icons.Default.Close,
@@ -168,15 +180,16 @@ fun OmnisSmartHelpDialog(
                         val isSelected = selectedTab == index
                         Surface(
                             modifier = Modifier
-                                .height(34.dp)
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable { selectedTab = index },
+                                .clickable { selectedTab = index }
+                                .testTag("smart_help_tab_$index"),
                             shape = RoundedCornerShape(8.dp),
                             color = if (isSelected) OmnisCyan else Color.Transparent
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 10.dp)
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                             ) {
                                 Text(
                                     text = title,
@@ -301,9 +314,16 @@ fun OmnisSmartHelpDialog(
                             }
                         }
                         2 -> {
-                            Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
                                 Surface(
-                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 120.dp),
                                     shape = RoundedCornerShape(12.dp),
                                     color = OmnisBgDark,
                                     border = BorderStroke(1.dp, OmnisBorderDark)
@@ -335,18 +355,20 @@ fun OmnisSmartHelpDialog(
                                     fontFamily = FontFamily.Monospace
                                 )
 
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     quickAdvisorPairs.forEach { (q, a) ->
                                         Surface(
                                             modifier = Modifier
                                                 .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                                .clip(RoundedCornerShape(8.dp))
                                                 .clickable { customAnswer = a },
                                             shape = RoundedCornerShape(8.dp),
                                             color = OmnisPanelDark,
                                             border = BorderStroke(1.dp, OmnisBorderDark)
                                         ) {
                                             Row(
-                                                modifier = Modifier.padding(10.dp),
+                                                modifier = Modifier.padding(12.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.SpaceBetween
                                             ) {

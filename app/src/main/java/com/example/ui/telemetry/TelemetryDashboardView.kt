@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.OmnisTelemetry
@@ -36,6 +37,7 @@ import com.example.ui.theme.*
 import java.text.SimpleDateFormat
 import java.util.*
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TelemetryDashboardView(
     logs: List<OmnisTelemetry>,
@@ -142,12 +144,32 @@ fun TelemetryDashboardView(
             onDismissRequest = { showClearConfirmDialog = false },
             containerColor = OmnisPanelDark,
             title = {
-                Text(
-                    text = "Smazat systémové logy?",
-                    color = MaterialTheme.colorScheme.error,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Smazat systémové logy?",
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { showClearConfirmDialog = false },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("telemetry_clear_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Zavřít",
+                            tint = OmnisTextMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             },
             text = {
                 Text(
@@ -213,20 +235,20 @@ fun TelemetryDashboardView(
         modifier = Modifier
             .fillMaxSize()
             .background(OmnisBgDark)
-            .padding(14.dp)
             .navigationBarsPadding()
+            .imePadding()
+            .padding(14.dp)
             .testTag("telemetry_dashboard_root")
     ) {
         // 1. Hlavička s akcemi
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Icon(Icons.Default.Dns, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(22.dp))
                 Column {
@@ -291,19 +313,23 @@ fun TelemetryDashboardView(
 
         // Přepínač sekcí Telemetrie (Logy vs. NIS2 ZK Audit) — jednotný akcent OmnisCyan
         var telemetrySection by remember { mutableStateOf(0) }
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Surface(
                 onClick = { telemetrySection = 0 },
                 shape = RoundedCornerShape(8.dp),
                 color = if (telemetrySection == 0) OmnisCyan.copy(alpha = 0.2f) else OmnisPanelDark,
                 border = BorderStroke(1.dp, if (telemetrySection == 0) OmnisCyan else OmnisBorderDark),
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("tab_telemetry_logs")
+                modifier = Modifier
+                    .widthIn(min = 148.dp)
+                    .heightIn(min = 48.dp)
+                    .testTag("tab_telemetry_logs")
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -314,7 +340,9 @@ fun TelemetryDashboardView(
                         color = if (telemetrySection == 0) OmnisCyan else OmnisTextMuted,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = FontFamily.Monospace,
+                        softWrap = false,
+                        maxLines = 1
                     )
                 }
             }
@@ -324,10 +352,13 @@ fun TelemetryDashboardView(
                 shape = RoundedCornerShape(8.dp),
                 color = if (telemetrySection == 1) OmnisCyan.copy(alpha = 0.2f) else OmnisPanelDark,
                 border = BorderStroke(1.dp, if (telemetrySection == 1) OmnisCyan else OmnisBorderDark),
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("tab_telemetry_nis2")
+                modifier = Modifier
+                    .widthIn(min = 140.dp)
+                    .heightIn(min = 48.dp)
+                    .testTag("tab_telemetry_nis2")
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -338,7 +369,9 @@ fun TelemetryDashboardView(
                         color = if (telemetrySection == 1) OmnisCyan else OmnisTextMuted,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = FontFamily.Monospace,
+                        softWrap = false,
+                        maxLines = 1
                     )
                 }
             }
@@ -350,33 +383,34 @@ fun TelemetryDashboardView(
             Nis2AuditPanel(modifier = Modifier.weight(1f))
         } else {
             // 2. Metrické karty (Summary Stats Bar)
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
             MetricCard(
                 label = "CELKEM",
                 value = logs.size.toString(),
                 color = OmnisCyan,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.widthIn(min = 72.dp)
             )
             MetricCard(
                 label = "CHYBY",
                 value = errorCount.toString(),
                 color = if (errorCount > 0) Color.Red else OmnisEmerald,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.widthIn(min = 72.dp)
             )
             MetricCard(
                 label = "VAROVÁNÍ",
                 value = warningCount.toString(),
                 color = if (warningCount > 0) OmnisAmber else OmnisEmerald,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.widthIn(min = 72.dp)
             )
             MetricCard(
                 label = "INFO",
                 value = infoCount.toString(),
                 color = OmnisCyan,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.widthIn(min = 72.dp)
             )
         }
 
@@ -409,7 +443,7 @@ fun TelemetryDashboardView(
             shape = RoundedCornerShape(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp)
+                .heightIn(min = 52.dp)
         )
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -580,7 +614,11 @@ fun TelemetryLogItem(log: OmnisTelemetry) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
                     Box(
                         modifier = Modifier
                             .size(6.dp)
@@ -598,11 +636,13 @@ fun TelemetryLogItem(log: OmnisTelemetry) {
                         text = "| ${log.component.uppercase()}",
                         color = OmnisTextMuted,
                         fontSize = 8.5.sp,
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault()).format(Date(log.timestamp)),
                         color = OmnisTextMuted,
@@ -617,7 +657,7 @@ fun TelemetryLogItem(log: OmnisTelemetry) {
                         },
                         modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = "Kopírovat log", tint = OmnisTextMuted, modifier = Modifier.size(11.dp))
+                        Icon(Icons.Default.ContentCopy, contentDescription = "Kopírovat log", tint = OmnisTextMuted, modifier = Modifier.size(14.dp))
                     }
                 }
             }

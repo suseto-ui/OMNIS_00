@@ -3,8 +3,11 @@ package com.example.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -23,9 +26,11 @@ import com.example.ui.theme.OmnisBgDark
 import com.example.ui.theme.OmnisBorderDark
 import com.example.ui.theme.OmnisCyan
 import com.example.ui.theme.OmnisPanelDark
+import com.example.ui.theme.OmnisTextLight
 import com.example.ui.theme.OmnisTextMuted
 import java.io.File
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OcrValidationDialog(
     state: OmnisViewModel.OcrValidationState,
@@ -34,7 +39,7 @@ fun OcrValidationDialog(
     onCancel: () -> Unit
 ) {
     var showWarning by remember { mutableStateOf(false) }
-    
+
     // Check if text is meaningful (not just whitespace and has at least some characters)
     val text = state.extractedText.trim()
     val isMeaningful = text.length > 5 && text.any { it.isLetterOrDigit() }
@@ -47,7 +52,10 @@ fun OcrValidationDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
-                .fillMaxHeight(0.85f)
+                .fillMaxHeight(0.88f)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
                 .testTag("ocr_validation_dialog"),
             shape = RoundedCornerShape(16.dp),
             color = OmnisPanelDark,
@@ -58,119 +66,144 @@ fun OcrValidationDialog(
                     .fillMaxSize()
                     .padding(16.dp)
             ) {
-                Text(
-                    text = "NÁHLED OCR (OCRPreviewModal)",
-                    color = OmnisCyan,
-                    fontSize = 14.sp,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                    modifier = Modifier.padding(bottom = 12.dp)
-                )
-
-                val isPdfPreview = state.imageLocalPath.endsWith(".pdf", ignoreCase = true)
-                val hasFilePreview = state.imageLocalPath.isNotBlank() && File(state.imageLocalPath).exists()
-                if (isPdfPreview) {
-                    Surface(
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "NÁHLED OCR (OCRPreviewModal)",
+                        color = OmnisCyan,
+                        fontSize = 14.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = onCancel,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 8.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        color = OmnisBgDark,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, OmnisBorderDark)
+                            .minimumInteractiveComponentSize()
+                            .testTag("ocr_validation_close_button")
                     ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.PictureAsPdf,
-                                contentDescription = "Náhled PDF dokumentu",
-                                tint = com.example.ui.theme.OmnisAmber,
-                                modifier = Modifier.size(28.dp)
-                            )
-                            val pdfFile = File(state.imageLocalPath)
-                            val kbSize = (pdfFile.length() / 1024L).coerceAtLeast(1L)
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = pdfFile.name,
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = if (pdfFile.exists()) "PDF Dokument • ${kbSize} KB" else "PDF Dokument",
-                                    color = OmnisTextMuted,
-                                    fontSize = 10.sp
-                                )
-                            }
-                        }
-                    }
-                } else if (hasFilePreview) {
-                    // Image Thumbnail
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(0.4f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .border(1.dp, OmnisBorderDark, RoundedCornerShape(8.dp))
-                            .background(OmnisBgDark),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AsyncImage(
-                            model = File(state.imageLocalPath),
-                            contentDescription = "Analyzovaný obrázek",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize()
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Zavřít náhled OCR",
+                            tint = OmnisTextLight
                         )
                     }
                 }
-                
-                Spacer(modifier = Modifier.height(16.dp))
-                
-                Text(
-                    text = "Extrahovaný text k úpravě:",
-                    color = OmnisTextMuted,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
 
-                // Extracted Text Field (simulating textarea)
-                OutlinedTextField(
-                    value = state.extractedText,
-                    onValueChange = {
-                        onTextChanged(it)
-                        showWarning = false
-                    },
+                Column(
                     modifier = Modifier
+                        .weight(1f)
                         .fillMaxWidth()
-                        .weight(0.6f)
-                        .testTag("ocr_text_field"),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = OmnisCyan,
-                        unfocusedBorderColor = OmnisBorderDark,
-                        focusedContainerColor = OmnisBgDark,
-                        unfocusedContainerColor = OmnisBgDark
-                    ),
-                    shape = RoundedCornerShape(8.dp)
-                )
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    val isPdfPreview = state.imageLocalPath.endsWith(".pdf", ignoreCase = true)
+                    val hasFilePreview = state.imageLocalPath.isNotBlank() && File(state.imageLocalPath).exists()
+                    if (isPdfPreview) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            color = OmnisBgDark,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, OmnisBorderDark)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PictureAsPdf,
+                                    contentDescription = "Náhled PDF dokumentu",
+                                    tint = com.example.ui.theme.OmnisAmber,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                                val pdfFile = File(state.imageLocalPath)
+                                val kbSize = (pdfFile.length() / 1024L).coerceAtLeast(1L)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = pdfFile.name,
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = if (pdfFile.exists()) "PDF Dokument • $kbSize KB" else "PDF Dokument",
+                                        color = OmnisTextMuted,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                            }
+                        }
+                    } else if (hasFilePreview) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 120.dp, max = 220.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .border(1.dp, OmnisBorderDark, RoundedCornerShape(8.dp))
+                                .background(OmnisBgDark),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AsyncImage(
+                                model = File(state.imageLocalPath),
+                                contentDescription = "Analyzovaný obrázek",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
 
-                if (showWarning) {
+                    Spacer(modifier = Modifier.height(14.dp))
+
                     Text(
-                        text = "Varování: Text je prázdný nebo příliš krátký. Opravdu chcete odeslat takto krátký text?",
-                        color = Color(0xFFFBBF24),
+                        text = "Extrahovaný text k úpravě:",
+                        color = OmnisTextMuted,
                         fontSize = 12.sp,
-                        modifier = Modifier.padding(top = 8.dp)
+                        modifier = Modifier.padding(bottom = 8.dp)
                     )
+
+                    OutlinedTextField(
+                        value = state.extractedText,
+                        onValueChange = {
+                            onTextChanged(it)
+                            showWarning = false
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 160.dp)
+                            .testTag("ocr_text_field"),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = OmnisCyan,
+                            unfocusedBorderColor = OmnisBorderDark,
+                            focusedContainerColor = OmnisBgDark,
+                            unfocusedContainerColor = OmnisBgDark
+                        ),
+                        shape = RoundedCornerShape(8.dp)
+                    )
+
+                    if (showWarning) {
+                        Text(
+                            text = "Varování: Text je prázdný nebo příliš krátký. Opravdu chcete odeslat takto krátký text?",
+                            color = Color(0xFFFBBF24),
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     TextButton(
                         onClick = onCancel,
@@ -180,17 +213,13 @@ fun OcrValidationDialog(
                     ) {
                         Text("Zrušit", color = OmnisTextMuted)
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
                     Button(
                         onClick = {
                             if (!isMeaningful && !showWarning && !isEmpty) {
-                                // First click, short text -> show warning
                                 showWarning = true
                             } else if (isEmpty) {
-                                // Don't allow empty text submission to avoid bad data
                                 showWarning = true
                             } else {
-                                // Proceed
                                 onConfirm()
                             }
                         },
@@ -200,8 +229,8 @@ fun OcrValidationDialog(
                         colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan)
                     ) {
                         Text(
-                            if (showWarning && !isEmpty) "Ano, přesto odeslat" else "Potvrdit a odeslat", 
-                            color = Color.Black, 
+                            if (showWarning && !isEmpty) "Ano, přesto odeslat" else "Potvrdit a odeslat",
+                            color = Color.Black,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
                         )
                     }
@@ -210,3 +239,4 @@ fun OcrValidationDialog(
         }
     }
 }
+

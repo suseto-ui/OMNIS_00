@@ -39,7 +39,7 @@ fun ZkAuditLedgerDashboard(
     ) {
         LazyColumn(
             modifier = Modifier.widthIn(max = 600.dp),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 80.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(events) { event ->
@@ -57,6 +57,7 @@ fun OverrideHistoryItem(event: OverrideHistoryEvent) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .minimumInteractiveComponentSize()
             .clickable { expanded = !expanded },
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {

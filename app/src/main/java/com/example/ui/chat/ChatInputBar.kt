@@ -133,18 +133,18 @@ fun ChatInputBar(
                     ) {
                         preflightAnalysis.suggestions.forEach { suggestion ->
                             Surface(
+                                onClick = {
+                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                    val refined = SemanticQuerySynthesizer.synthesizeRefinedQuery(inputQuery, suggestion)
+                                    onQueryChange(refined)
+                                },
                                 shape = RoundedCornerShape(6.dp),
                                 color = OmnisStyleSheet.Colors.InputBackground,
                                 border = BorderStroke(0.6.dp, OmnisStyleSheet.Colors.CyanAccent.copy(alpha = 0.6f)),
-                                modifier = Modifier
-                                    .clickable {
-                                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                        val refined = SemanticQuerySynthesizer.synthesizeRefinedQuery(inputQuery, suggestion)
-                                        onQueryChange(refined)
-                                    }
+                                modifier = Modifier.heightIn(min = 48.dp)
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -157,7 +157,7 @@ fun ChatInputBar(
                                     Text(
                                         text = suggestion.label,
                                         color = Color.White,
-                                        fontSize = 9.5.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Medium,
                                         fontFamily = FontFamily.Monospace
                                     )
@@ -189,7 +189,7 @@ fun ChatInputBar(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 44.dp)
+                            .heightIn(min = 48.dp)
                             .background(OmnisStyleSheet.Colors.InputBackground, OmnisStyleSheet.Shapes.input)
                             .border(1.dp, OmnisStyleSheet.Colors.BorderMuted, OmnisStyleSheet.Shapes.input)
                             .padding(horizontal = 14.dp, vertical = 10.dp),

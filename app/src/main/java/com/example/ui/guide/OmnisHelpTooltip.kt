@@ -3,11 +3,14 @@ package com.example.ui.guide
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -36,7 +39,7 @@ fun OmnisHelpIconButton(
     IconButton(
         onClick = { showDialog = true },
         modifier = modifier
-            .size(28.dp)
+            .minimumInteractiveComponentSize()
             .testTag("help_button_${title.lowercase().replace(" ", "_")}")
     ) {
         Icon(
@@ -73,16 +76,39 @@ fun OmnisHelpIconButton(
                 }
             },
             title = {
-                Text(
-                    text = title.uppercase(),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    color = Color.White
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = title.uppercase(),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        color = Color.White,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { showDialog = false },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("help_dialog_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Zavřít nápovědu",
+                            tint = OmnisTextLight
+                        )
+                    }
+                }
             },
             text = {
                 Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
@@ -125,6 +151,7 @@ fun OmnisHelpIconButton(
             confirmButton = {
                 Button(
                     onClick = { showDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = tint),
                     shape = RoundedCornerShape(8.dp)
                 ) {
@@ -137,7 +164,8 @@ fun OmnisHelpIconButton(
                         onClick = {
                             showDialog = false
                             onOpenManual()
-                        }
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -152,3 +180,4 @@ fun OmnisHelpIconButton(
         )
     }
 }
+

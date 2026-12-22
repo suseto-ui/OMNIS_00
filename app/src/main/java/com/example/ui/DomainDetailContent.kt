@@ -2,9 +2,12 @@ package com.example.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -26,17 +29,21 @@ fun DomainDetailContent(
     domain: String,
     record: OmnisRecord,
     onOptimize: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClose: (() -> Unit)? = null
 ) {
     Surface(
         color = OmnisBgDark,
         modifier = modifier
             .fillMaxWidth()
+            .navigationBarsPadding()
             .padding(16.dp)
             .testTag("domain_detail_content")
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -44,7 +51,7 @@ fun DomainDetailContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "DETAIL DOMÉNY: ${domain.uppercase()}",
                         color = OmnisCyan,
@@ -57,6 +64,19 @@ fun DomainDetailContent(
                         color = OmnisTextMuted,
                         fontSize = 11.sp
                     )
+                }
+                if (onClose != null) {
+                    IconButton(
+                        onClick = onClose,
+                        modifier = Modifier.testTag("domain_detail_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Zavřít detail domény",
+                            tint = OmnisTextMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
 
@@ -90,6 +110,7 @@ fun DomainDetailContent(
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .testTag("btn_optimize_domain")
             ) {
                 Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = OmnisBgDark, modifier = Modifier.size(18.dp))

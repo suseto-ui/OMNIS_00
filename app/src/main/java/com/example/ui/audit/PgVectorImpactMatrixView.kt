@@ -121,7 +121,7 @@ fun PgVectorImpactMatrixView(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 36.dp),
+            contentPadding = PaddingValues(bottom = 80.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. Hybrid Architecture Status Card
@@ -141,15 +141,17 @@ fun PgVectorImpactMatrixView(
                             fontFamily = FontFamily.Monospace
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        Row(
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.widthIn(min = 140.dp)) {
                                 Text("Room v19 & ElectricSQL:", color = OmnisTextMuted, fontSize = 10.sp)
                                 Text("Šifrovaná Edge & Sync vrstva", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.widthIn(min = 140.dp)) {
                                 Text("PostgreSQL 17 Engine:", color = OmnisTextMuted, fontSize = 10.sp)
                                 Text("64D HNSW + Apache AGE", color = OmnisEmerald, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }

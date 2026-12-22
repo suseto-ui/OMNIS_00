@@ -55,7 +55,9 @@ fun AiLegalHUD(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.clickable { onOpenTensorOversight() }
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clickable { onOpenTensorOversight() }
                 ) {
                     Icon(
                         imageVector = Icons.Default.GppGood,

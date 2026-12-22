@@ -173,13 +173,13 @@ fun SyncStatusComponent(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
-                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -286,17 +286,17 @@ fun SyncStatusComponent(
                 )
             }
 
-            Row(
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = if (isEnglish) "Last successful sync: $lastSuccessTimeStr" else "Poslední úspěšná synchronizace: $lastSuccessTimeStr",
                     color = OmnisTextMuted,
                     fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.weight(1f)
+                    fontFamily = FontFamily.Monospace
                 )
 
                 Row(
@@ -313,6 +313,8 @@ fun SyncStatusComponent(
                             color = statusColor,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
+                            softWrap = false,
+                            maxLines = 1,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }

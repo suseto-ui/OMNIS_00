@@ -50,10 +50,11 @@ fun CompactAuditMatrixGrid(
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             // Header Row
-            Row(
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -85,6 +86,8 @@ fun CompactAuditMatrixGrid(
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp,
+                        softWrap = false,
+                        maxLines = 1,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
@@ -164,9 +167,11 @@ fun CompactAuditMatrixGrid(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                Row(
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     suggestedClarifications.take(3).forEach { clarification ->
                         OutlinedButton(
@@ -176,16 +181,16 @@ fun CompactAuditMatrixGrid(
                                 contentColor = primaryColor
                             ),
                             border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.6f)),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             shape = RoundedCornerShape(6.dp),
                             modifier = Modifier
-                                .weight(1f)
+                                .widthIn(min = 104.dp)
                                 .heightIn(min = 48.dp)
                                 .testTag("matrix_chip_${clarification.take(8)}")
                         ) {
                             Text(
                                 text = clarification,
-                                fontSize = 9.sp,
+                                fontSize = 9.5.sp,
                                 fontFamily = FontFamily.Monospace,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis

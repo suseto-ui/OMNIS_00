@@ -40,6 +40,7 @@ import kotlinx.coroutines.launch
 /**
  * Interaktivní panel kryptografického auditora (HMAC-SHA256 Hash-Chain) pro směrnici NIS2 a nový zákon o kybernetické bezpečnosti (ZoKB).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Nis2AuditPanel(
     modifier: Modifier = Modifier
@@ -98,10 +99,10 @@ fun Nis2AuditPanel(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(
@@ -152,16 +153,17 @@ fun Nis2AuditPanel(
                 }
 
                 // Metriky shody a sankčního rizika
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     // Shoda
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = OmnisBgDark,
                         border = BorderStroke(1.dp, OmnisBorderDark),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.widthIn(min = 136.dp)
                     ) {
                         Column(modifier = Modifier.padding(8.dp)) {
                             Text("INDEX SHODY (NIS2)", color = OmnisTextMuted, fontSize = 8.5.sp, fontFamily = FontFamily.Monospace)
@@ -180,7 +182,7 @@ fun Nis2AuditPanel(
                         shape = RoundedCornerShape(8.dp),
                         color = OmnisBgDark,
                         border = BorderStroke(1.dp, if (currentRisk > 0.40f) Color.Red.copy(alpha = 0.6f) else OmnisBorderDark),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.widthIn(min = 136.dp)
                     ) {
                         Column(modifier = Modifier.padding(8.dp)) {
                             Text("SANKČNÍ RIZIKO", color = OmnisTextMuted, fontSize = 8.5.sp, fontFamily = FontFamily.Monospace)
@@ -210,9 +212,10 @@ fun Nis2AuditPanel(
         }
 
         // 2. Tlačítková akční lišta
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Button(
                 onClick = {
@@ -228,11 +231,14 @@ fun Nis2AuditPanel(
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan),
                 shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_generate_zk_cert")
+                modifier = Modifier
+                    .widthIn(min = 148.dp)
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_generate_zk_cert")
             ) {
                 Icon(Icons.Default.Lock, contentDescription = null, tint = Color.Black, modifier = Modifier.size(14.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Generovat Audit Hash", color = Color.Black, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                Text("Generovat Audit Hash", color = Color.Black, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
             }
 
             OutlinedButton(
@@ -245,11 +251,14 @@ fun Nis2AuditPanel(
                 },
                 border = BorderStroke(1.dp, OmnisViolet),
                 shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_copy_audit_report")
+                modifier = Modifier
+                    .widthIn(min = 140.dp)
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_copy_audit_report")
             ) {
                 Icon(Icons.Default.ContentCopy, contentDescription = null, tint = OmnisViolet, modifier = Modifier.size(14.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Kopírovat Zprávu", color = OmnisViolet, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                Text("Kopírovat Zprávu", color = OmnisViolet, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
             }
         }
 
@@ -371,8 +380,11 @@ fun Nis2AuditPanel(
         )
 
         LazyColumn(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(bottom = 32.dp),
+            modifier = Modifier
+                .weight(1f)
+                .navigationBarsPadding()
+                .imePadding(),
+            contentPadding = PaddingValues(bottom = 64.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             items(pillars, key = { it.id }) { pillar ->
@@ -383,6 +395,7 @@ fun Nis2AuditPanel(
                     border = BorderStroke(0.5.dp, if (pillar.score < 0.6f) Color.Red.copy(alpha = 0.4f) else OmnisBorderDark),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
                         .clickable { expandedPillarId = if (isExpanded) null else pillar.id }
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {

@@ -47,6 +47,7 @@ data class DimensionDetail(
  * Umožňuje běžným uživatelům sledovat celkový stav v čistém 8-úhelníku,
  * a na jedno klepnutí si postupně rozbalovat jednotlivé dimenze a telemetrii.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AdaptiveOctagonDashboard(
     values: Map<String, Float>,
@@ -180,12 +181,16 @@ fun AdaptiveOctagonDashboard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Hlavička s celkovým stavem a přepínačem rozbalení
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.align(Alignment.CenterVertically)
+                ) {
                     Box(
                         modifier = Modifier
                             .size(28.dp)
@@ -220,7 +225,9 @@ fun AdaptiveOctagonDashboard(
                 TextButton(
                     onClick = { expandAll = !expandAll },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    modifier = Modifier.heightIn(min = 48.dp)
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("octagon_expand_all_button")
                 ) {
                     Text(
                         text = if (expandAll) "Sbalit vše" else "Rozbalit vše",
@@ -283,12 +290,12 @@ fun AdaptiveOctagonDashboard(
                 border = BorderStroke(1.dp, OmnisBorderDark),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
+                FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     // Stres σ
                     Column {
@@ -351,9 +358,10 @@ fun AdaptiveOctagonDashboard(
                 fontFamily = FontFamily.Monospace
             )
 
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 dimensions.forEach { dim ->
                     val isOpened = expandAll || expandedDimension == dim.code
@@ -362,17 +370,24 @@ fun AdaptiveOctagonDashboard(
                             expandedDimension = if (expandedDimension == dim.code) null else dim.code
                             onDimensionClick?.invoke(dim.code)
                         },
-                        shape = RoundedCornerShape(4.dp),
+                        shape = RoundedCornerShape(6.dp),
                         color = if (isOpened) dim.color.copy(alpha = 0.25f) else OmnisBgDark,
                         border = BorderStroke(1.dp, if (isOpened) dim.color else OmnisBorderDark),
-                        modifier = Modifier.weight(1f).height(30.dp)
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .widthIn(min = 64.dp)
+                            .heightIn(min = 48.dp)
+                            .testTag("octagon_dim_chip_${dim.code}")
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
                             Text(
                                 text = dim.code,
                                 color = if (isOpened) dim.color else Color.White,
                                 fontWeight = if (isOpened) FontWeight.Bold else FontWeight.Normal,
-                                fontSize = 9.sp,
+                                fontSize = 10.sp,
                                 fontFamily = FontFamily.Monospace
                             )
                         }
@@ -395,6 +410,7 @@ fun AdaptiveOctagonDashboard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DimensionDetailCard(dimension: DimensionDetail) {
     Surface(
@@ -409,10 +425,10 @@ private fun DimensionDetailCard(dimension: DimensionDetail) {
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box(

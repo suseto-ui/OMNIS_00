@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -31,6 +32,7 @@ import com.example.ui.theme.*
  * Panel historie pro Multi-Agentní Arénu O.M.N.I.S.
  * Umožňuje procházet předchozí souboje, načítat je zpět do arény a porovnávat jejich 8D grafy.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ArenaHistoryPanel(
     historyList: List<ArenaDebateResult>,
@@ -65,9 +67,9 @@ fun ArenaHistoryPanel(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Header
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
                 horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -140,9 +142,16 @@ fun ArenaHistoryPanel(
 
                         IconButton(
                             onClick = { selectedForComparisonA = null },
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("arena_history_clear_compare_button")
                         ) {
-                            Icon(imageVector = Icons.Default.Close, contentDescription = "Cancel", tint = Color.White)
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Zrušit výběr porovnání",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 }
@@ -212,14 +221,14 @@ fun ArenaHistoryPanel(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 // Agents & Consensus Metrics
-                                Row(
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Text(
                                             text = debate.agentA.name,
@@ -264,10 +273,10 @@ fun ArenaHistoryPanel(
                                 )
 
                                 // ZK Hash & Divergence Row
-                                Row(
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
                                         text = "AUDIT-HASH: ${debate.zkCommitmentHash}",
@@ -286,16 +295,19 @@ fun ArenaHistoryPanel(
                                 HorizontalDivider(color = OmnisBorderDark.copy(alpha = 0.5f))
 
                                 // Action Buttons: Load Debate vs Compare
-                                Row(
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Button(
                                         onClick = { onLoadDebate(debate) },
                                         colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan, contentColor = Color.Black),
                                         shape = RoundedCornerShape(6.dp),
-                                        modifier = Modifier.weight(1f).height(32.dp),
-                                        contentPadding = PaddingValues(horizontal = 8.dp)
+                                        modifier = Modifier
+                                            .widthIn(min = 132.dp)
+                                            .heightIn(min = 48.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                                     ) {
                                         Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(14.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
@@ -303,7 +315,9 @@ fun ArenaHistoryPanel(
                                             text = "NAČÍST DO ARÉNY",
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
-                                            fontFamily = FontFamily.Monospace
+                                            fontFamily = FontFamily.Monospace,
+                                            softWrap = false,
+                                            maxLines = 1
                                         )
                                     }
 
@@ -322,8 +336,10 @@ fun ArenaHistoryPanel(
                                             if (isFirstSelected) OmnisEmerald else OmnisBorderDark
                                         ),
                                         shape = RoundedCornerShape(6.dp),
-                                        modifier = Modifier.weight(1f).height(32.dp),
-                                        contentPadding = PaddingValues(horizontal = 8.dp)
+                                        modifier = Modifier
+                                            .widthIn(min = 132.dp)
+                                            .heightIn(min = 48.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Filled.CompareArrows,
@@ -336,7 +352,9 @@ fun ArenaHistoryPanel(
                                             text = if (isFirstSelected) "VYBRÁNO JAKO 1." else "POROVNAT GRAF",
                                             color = if (isFirstSelected) OmnisEmerald else Color.White,
                                             fontSize = 10.sp,
-                                            fontFamily = FontFamily.Monospace
+                                            fontFamily = FontFamily.Monospace,
+                                            softWrap = false,
+                                            maxLines = 1
                                         )
                                     }
                                 }

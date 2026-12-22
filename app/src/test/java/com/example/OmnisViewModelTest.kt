@@ -109,4 +109,61 @@ class OmnisViewModelTest {
         viewModel.setTab(OmnisTab.ADMIN)
         assertEquals(OmnisTab.ADMIN, viewModel.activeTab.value)
     }
+
+    @Test
+    fun `test LIFO tab backstack popTab and canNavigateBack transitions`() {
+        com.example.auth.OmnisAuthService.setRoleForTesting(com.example.auth.UserRole.ADMIN_OPERATOR)
+        assertEquals(OmnisTab.CHAT, viewModel.activeTab.value)
+        assertEquals(false, viewModel.canNavigateBack.value)
+
+        viewModel.setTab(OmnisTab.GOALS)
+        viewModel.setTab(OmnisTab.ARTIFACTS)
+        viewModel.setTab(OmnisTab.ADMIN)
+        assertEquals(true, viewModel.canNavigateBack.value)
+        assertEquals(OmnisTab.ADMIN, viewModel.activeTab.value)
+
+        assertEquals(true, viewModel.popTab())
+        assertEquals(OmnisTab.ARTIFACTS, viewModel.activeTab.value)
+        assertEquals(true, viewModel.canNavigateBack.value)
+
+        assertEquals(true, viewModel.popTab())
+        assertEquals(OmnisTab.GOALS, viewModel.activeTab.value)
+        assertEquals(true, viewModel.canNavigateBack.value)
+
+        assertEquals(true, viewModel.popTab())
+        assertEquals(OmnisTab.CHAT, viewModel.activeTab.value)
+        assertEquals(false, viewModel.canNavigateBack.value)
+
+        assertEquals(false, viewModel.popTab())
+        assertEquals(OmnisTab.CHAT, viewModel.activeTab.value)
+    }
+
+    @Test
+    fun `test switchToUserPreview strips admin tabs from backstack and resets active admin tab`() {
+        com.example.auth.OmnisAuthService.setRoleForTesting(com.example.auth.UserRole.ADMIN_OPERATOR)
+        viewModel.setTab(OmnisTab.GOALS)
+        viewModel.setTab(OmnisTab.MATRIX)
+        viewModel.setTab(OmnisTab.ADMIN)
+        assertEquals(OmnisTab.ADMIN, viewModel.activeTab.value)
+
+        assertEquals(true, viewModel.switchToUserPreview())
+        assertEquals(OmnisTab.CHAT, viewModel.activeTab.value)
+        assertEquals(true, viewModel.canNavigateBack.value)
+
+        // Popping from CHAT after stripping MATRIX/ADMIN should return to GOALS, never MATRIX
+        assertEquals(true, viewModel.popTab())
+        assertEquals(OmnisTab.GOALS, viewModel.activeTab.value)
+    }
+
+    @Test
+    fun `test logout clears backstack and resets active tab to CHAT`() {
+        com.example.auth.OmnisAuthService.setRoleForTesting(com.example.auth.UserRole.STANDARD_USER)
+        viewModel.setTab(OmnisTab.GOALS)
+        viewModel.setTab(OmnisTab.SETTINGS)
+        assertEquals(true, viewModel.canNavigateBack.value)
+
+        viewModel.logout()
+        assertEquals(OmnisTab.CHAT, viewModel.activeTab.value)
+        assertEquals(false, viewModel.canNavigateBack.value)
+    }
 }

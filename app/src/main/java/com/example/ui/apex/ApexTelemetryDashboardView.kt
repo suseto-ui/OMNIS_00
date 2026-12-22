@@ -66,7 +66,7 @@ fun ApexTelemetryDashboardView(
             .background(OmnisBgDark)
             .navigationBarsPadding()
             .testTag("apex_telemetry_dashboard"),
-        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 36.dp),
+        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 80.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Header & Responsive KPI Grid
@@ -85,8 +85,7 @@ fun ApexTelemetryDashboardView(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth(0.70f)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Speed,
@@ -94,7 +93,7 @@ fun ApexTelemetryDashboardView(
                                 tint = OmnisCyan,
                                 modifier = Modifier.size(26.dp)
                             )
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column {
                                 Text(
                                     text = "APEX TELEMETRIE & PRODUKČNÍ PANEL",
                                     color = Color.White,

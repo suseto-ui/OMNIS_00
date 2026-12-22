@@ -35,6 +35,7 @@ private val AkgeBgDark = Color(0xFF0B111E)
 private val AkgeCardBg = Color(0xFF131D2E)
 private val AkgeBorderDark = Color(0xFF1E2D42)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AkgeKernelStatusCard(
     modifier: Modifier = Modifier
@@ -134,9 +135,10 @@ fun AkgeKernelStatusCard(
 
             // Summary Metrics Bar
             Spacer(modifier = Modifier.height(10.dp))
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 MetricPill(
                     label = "Euler χ",
@@ -244,12 +246,16 @@ fun AkgeKernelStatusCard(
                         color = AkgeBgDark
                     ) {
                         Column(modifier = Modifier.padding(8.dp)) {
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.align(Alignment.CenterVertically)
+                                ) {
                                     Icon(
                                         imageVector = Icons.Default.Shield,
                                         contentDescription = null,
@@ -265,24 +271,30 @@ fun AkgeKernelStatusCard(
                                     )
                                 }
                                 Surface(
-                                    shape = RoundedCornerShape(3.dp),
-                                    color = if (stabilizerState.isAutonomousTriggerEnabled) AkgeGreen.copy(alpha = 0.2f) else AkgeBorderDark
+                                    onClick = {
+                                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                        com.example.engine.AkgeAutonomousStabilizer.setAutonomousTriggerEnabled(!stabilizerState.isAutonomousTriggerEnabled)
+                                    },
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (stabilizerState.isAutonomousTriggerEnabled) AkgeGreen.copy(alpha = 0.2f) else AkgeBorderDark,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("akge_stabilizer_auto_toggle")
                                 ) {
-                                    Text(
-                                        text = if (stabilizerState.isAutonomousTriggerEnabled) "AUTO-ON" else "AUTO-OFF",
-                                        fontSize = 8.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (stabilizerState.isAutonomousTriggerEnabled) AkgeGreen else Color.Gray,
-                                        softWrap = false,
-                                        maxLines = 1,
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .clickable {
-                                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                                com.example.engine.AkgeAutonomousStabilizer.setAutonomousTriggerEnabled(!stabilizerState.isAutonomousTriggerEnabled)
-                                            }
-                                            .padding(horizontal = 6.dp, vertical = 4.dp)
-                                    )
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = if (stabilizerState.isAutonomousTriggerEnabled) "AUTO-ON" else "AUTO-OFF",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (stabilizerState.isAutonomousTriggerEnabled) AkgeGreen else Color.Gray,
+                                            softWrap = false,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                             }
 
@@ -314,9 +326,10 @@ fun AkgeKernelStatusCard(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     // Simulation Action Buttons
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
                             onClick = {
@@ -324,17 +337,17 @@ fun AkgeKernelStatusCard(
                                 AkgeTensorKernel.injectCascadeStress(listOf("SYS", "SEC", "LAW"))
                             },
                             modifier = Modifier
-                                .weight(1f)
+                                .widthIn(min = 112.dp)
                                 .heightIn(min = 48.dp)
                                 .testTag("akge_simulate_stress_button"),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = AkgeAmber),
                             border = BorderStroke(1.dp, AkgeAmber.copy(alpha = 0.6f)),
                             shape = RoundedCornerShape(6.dp),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                         ) {
                             Icon(Icons.Default.Warning, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Simulovat pnutí", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Simulovat pnutí", fontSize = 10.5.sp)
                         }
 
                         Button(
@@ -348,16 +361,16 @@ fun AkgeKernelStatusCard(
                                 }
                             },
                             modifier = Modifier
-                                .weight(1f)
+                                .widthIn(min = 112.dp)
                                 .heightIn(min = 48.dp)
                                 .testTag("akge_stabilize_button"),
                             colors = ButtonDefaults.buttonColors(containerColor = AkgeGreen, contentColor = Color.Black),
                             shape = RoundedCornerShape(6.dp),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                         ) {
                             Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Stabilizovat", fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Stabilizovat", fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                         }
 
                         Button(
@@ -366,16 +379,16 @@ fun AkgeKernelStatusCard(
                                 AkgeTensorKernel.resetToEquilibrium()
                             },
                             modifier = Modifier
-                                .weight(1f)
+                                .widthIn(min = 112.dp)
                                 .heightIn(min = 48.dp)
                                 .testTag("akge_reset_equilibrium_button"),
                             colors = ButtonDefaults.buttonColors(containerColor = AkgeCyan, contentColor = Color.Black),
                             shape = RoundedCornerShape(6.dp),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Rovnováha", fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Rovnováha", fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

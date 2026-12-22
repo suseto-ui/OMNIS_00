@@ -1,8 +1,11 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
@@ -10,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -28,14 +32,39 @@ fun RobustnessGuardModal(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Default.Error, contentDescription = null, tint = Color(0xFFEF4444)) },
         title = {
-            Text(
-                text = "Kognitivní selhání detekováno",
-                color = Color.White,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Kognitivní selhání detekováno",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("robustness_modal_close_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Zavřít dialog",
+                        tint = OmnisTextMuted
+                    )
+                }
+            }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 260.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
                     text = "Systém O.M.N.I.S. zaznamenal chybu v toku zpracování:",
                     color = OmnisTextLight,
@@ -52,6 +81,9 @@ fun RobustnessGuardModal(
         confirmButton = {
             Button(
                 onClick = onSelfRepair,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("robustness_modal_repair_button"),
                 colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan)
             ) {
                 Icon(Icons.Default.Refresh, contentDescription = null, tint = Color.Black)
@@ -60,7 +92,12 @@ fun RobustnessGuardModal(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("robustness_modal_dismiss_button")
+            ) {
                 Text("Zavřít", color = OmnisTextMuted)
             }
         },
@@ -68,3 +105,4 @@ fun RobustnessGuardModal(
         tonalElevation = 16.dp
     )
 }
+

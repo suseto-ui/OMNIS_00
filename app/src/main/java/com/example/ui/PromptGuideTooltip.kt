@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.*
@@ -65,7 +66,7 @@ fun PromptGuideTooltip(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier.weight(1f)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Lightbulb,
@@ -79,21 +80,20 @@ fun PromptGuideTooltip(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
                     IconButton(
                         onClick = { isDismissedBySession = true },
-                        modifier = Modifier
-                            .size(24.dp)
-                            .testTag("btn_close_prompt_guide_tooltip")
+                        modifier = Modifier.testTag("btn_close_prompt_guide_tooltip")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Zavřít nápovědu",
                             tint = OmnisTextMuted,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -132,11 +132,12 @@ fun PromptGuideTooltip(
                     Text(
                         text = "Vypnout v nastavení",
                         color = OmnisTextMuted,
-                        fontSize = 9.sp,
+                        fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .clickable { onDisableInSettings() }
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
                             .testTag("btn_disable_prompt_guide_settings")
                     )
                 }

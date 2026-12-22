@@ -42,6 +42,7 @@ import java.util.*
  * 
  * RBAC OCHRANA: Interakce je vyhrazena výhradně uživatelům s rolí ADMIN.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DevPromptLab(
     telemetryLogs: List<OmnisTelemetry> = emptyList(),
@@ -78,12 +79,29 @@ fun DevPromptLab(
             onDismissRequest = { showClearConfirmDialog = false },
             containerColor = OmnisPanelDark,
             title = {
-                Text(
-                    text = "Smazat diagnostické logy?",
-                    color = MaterialTheme.colorScheme.error,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Smazat diagnostické logy?",
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { showClearConfirmDialog = false },
+                        modifier = Modifier.testTag("dev_lab_clear_logs_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Zavřít dialog",
+                            tint = OmnisTextMuted
+                        )
+                    }
+                }
             },
             text = {
                 Text(
@@ -124,7 +142,7 @@ fun DevPromptLab(
             .navigationBarsPadding()
             .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 36.dp)
+            .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 80.dp)
     ) {
         // HLAVIČKA
         Row(
@@ -462,8 +480,9 @@ fun DevPromptLab(
                 // TLAČÍTKO PRO SIMULACI DIAGNOSTICKÉ CHYBY PRO SPRÁVCE
                 if (isAdmin) {
                     Spacer(modifier = Modifier.height(10.dp))
-                    Row(
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Button(
@@ -479,7 +498,7 @@ fun DevPromptLab(
                             border = BorderStroke(1.dp, OmnisAmber.copy(alpha = 0.6f)),
                             shape = RoundedCornerShape(6.dp),
                             modifier = Modifier
-                                .weight(1f)
+                                .widthIn(min = 136.dp)
                                 .heightIn(min = 48.dp)
                         ) {
                             Text("Simulovat varování", fontSize = 10.sp)
@@ -498,7 +517,7 @@ fun DevPromptLab(
                             border = BorderStroke(1.dp, Color.Red.copy(alpha = 0.6f)),
                             shape = RoundedCornerShape(6.dp),
                             modifier = Modifier
-                                .weight(1f)
+                                .widthIn(min = 136.dp)
                                 .heightIn(min = 48.dp)
                         ) {
                             Text("Simulovat chybu jističe", fontSize = 10.sp)
@@ -583,8 +602,9 @@ fun DevPromptLab(
                     fontFamily = FontFamily.Monospace
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Button(
@@ -596,7 +616,7 @@ fun DevPromptLab(
                         colors = ButtonDefaults.buttonColors(containerColor = OmnisViolet.copy(alpha = 0.2f), contentColor = OmnisViolet),
                         border = BorderStroke(1.dp, OmnisViolet.copy(alpha = 0.5f)),
                         shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        modifier = Modifier.widthIn(min = 136.dp).heightIn(min = 48.dp)
                     ) {
                         Text("System Override", fontSize = 10.sp)
                     }
@@ -610,7 +630,7 @@ fun DevPromptLab(
                         colors = ButtonDefaults.buttonColors(containerColor = Color.Red.copy(alpha = 0.2f), contentColor = Color.Red),
                         border = BorderStroke(1.dp, Color.Red.copy(alpha = 0.5f)),
                         shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        modifier = Modifier.widthIn(min = 136.dp).heightIn(min = 48.dp)
                     ) {
                         Text("Delimiter Escape", fontSize = 10.sp)
                     }
@@ -844,6 +864,7 @@ private fun DiagnosticFilterChip(
 /**
  * DiagnosticErrorCard: Karta zobrazující konkrétní chybu/varování s analýzou kořenové příčiny a kontextem.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DiagnosticErrorCard(
     log: OmnisTelemetry,
@@ -899,6 +920,7 @@ private fun DiagnosticErrorCard(
         border = BorderStroke(1.dp, if (isExpanded) badgeColor else OmnisBorderDark),
         modifier = Modifier
             .fillMaxWidth()
+            .minimumInteractiveComponentSize()
             .clickable { isExpanded = !isExpanded }
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
@@ -1007,8 +1029,9 @@ private fun DiagnosticErrorCard(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    Row(
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Button(
@@ -1017,9 +1040,9 @@ private fun DiagnosticErrorCard(
                             border = BorderStroke(1.dp, OmnisViolet),
                             shape = RoundedCornerShape(6.dp),
                             modifier = Modifier
-                                .weight(1f)
+                                .widthIn(min = 136.dp)
                                 .heightIn(min = 48.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp), tint = OmnisViolet)
                             Spacer(modifier = Modifier.width(4.dp))
@@ -1032,9 +1055,9 @@ private fun DiagnosticErrorCard(
                             border = BorderStroke(1.dp, OmnisViolet.copy(alpha = 0.4f)),
                             shape = RoundedCornerShape(6.dp),
                             modifier = Modifier
-                                .weight(1f)
+                                .widthIn(min = 136.dp)
                                 .heightIn(min = 48.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))

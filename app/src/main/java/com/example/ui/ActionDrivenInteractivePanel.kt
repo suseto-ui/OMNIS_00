@@ -64,6 +64,8 @@ fun ActionDrivenInteractivePanel(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .heightIn(min = 48.dp)
                     .clickable { isExpanded = !isExpanded },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -114,7 +116,7 @@ fun ActionDrivenInteractivePanel(
 
                 IconButton(
                     onClick = { isExpanded = !isExpanded },
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.testTag("action_panel_toggle_button")
                 ) {
                     Icon(
                         imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
@@ -178,7 +180,7 @@ fun ActionDrivenInteractivePanel(
                                 onValueChange = { targetEngine = it },
                                 label = { Text("DB Engine / Target", fontSize = 10.sp) },
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth().height(50.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                                 textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = Color.White),
                                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = OmnisCyan, unfocusedBorderColor = OmnisBorderDark)
                             )
@@ -189,7 +191,7 @@ fun ActionDrivenInteractivePanel(
                                 onValueChange = { networkInterface = it },
                                 label = { Text("Network Interface", fontSize = 10.sp) },
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth().height(50.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                                 textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = Color.White),
                                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = OmnisCyan, unfocusedBorderColor = OmnisBorderDark)
                             )
@@ -284,7 +286,7 @@ fun ActionDrivenInteractivePanel(
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(40.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("action_execute_button")
                     ) {
                         if (isActionExecuting) {
@@ -311,21 +313,24 @@ fun ActionChip(
     onClick: () -> Unit
 ) {
     Surface(
+        onClick = onClick,
         shape = RoundedCornerShape(8.dp),
         color = if (isSelected) OmnisCyan.copy(alpha = 0.2f) else OmnisBgDark,
         border = androidx.compose.foundation.BorderStroke(1.dp, if (isSelected) OmnisCyan else OmnisBorderDark),
-        modifier = Modifier.clickable(onClick = onClick)
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 48.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = if (isSelected) OmnisCyan else OmnisTextMuted,
-                modifier = Modifier.size(14.dp)
+                modifier = Modifier.size(16.dp)
             )
             Text(
                 text = label,

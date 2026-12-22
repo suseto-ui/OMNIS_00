@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -40,6 +41,7 @@ import com.example.ui.guide.OmnisHelpIconButton
 import com.example.ui.theme.*
 import kotlinx.serialization.json.Json
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GoalTrackerView(
     goals: List<OmnisGoal>,
@@ -89,10 +91,10 @@ fun GoalTrackerView(
             .testTag("goal_tracker_root")
     ) {
         // Hlavička
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.Flag, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(22.dp))
@@ -127,7 +129,10 @@ fun GoalTrackerView(
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     showCreateDialog = true
-                }
+                },
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("goal_add_button")
             ) {
                 Box(
                     modifier = Modifier
@@ -145,14 +150,15 @@ fun GoalTrackerView(
         Spacer(modifier = Modifier.height(10.dp))
 
         // Souhrnné metriky
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            GoalMetricCard("CELKEM", goals.size.toString(), OmnisCyan, Modifier.weight(1f))
-            GoalMetricCard("AKTIVNÍ", activeCount.toString(), OmnisAmber, Modifier.weight(1f))
-            GoalMetricCard("HOTOVO", completedCount.toString(), OmnisEmerald, Modifier.weight(1f))
-            GoalMetricCard("PRŮMĚR", "$avgProgress%", if (avgProgress > 75) OmnisEmerald else OmnisCyan, Modifier.weight(1f))
+            GoalMetricCard("CELKEM", goals.size.toString(), OmnisCyan, Modifier.widthIn(min = 74.dp))
+            GoalMetricCard("AKTIVNÍ", activeCount.toString(), OmnisAmber, Modifier.widthIn(min = 74.dp))
+            GoalMetricCard("HOTOVO", completedCount.toString(), OmnisEmerald, Modifier.widthIn(min = 74.dp))
+            GoalMetricCard("PRŮMĚR", "$avgProgress%", if (avgProgress > 75) OmnisEmerald else OmnisCyan, Modifier.widthIn(min = 74.dp))
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -181,7 +187,7 @@ fun GoalTrackerView(
             shape = RoundedCornerShape(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp)
+                .heightIn(min = 48.dp)
         )
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -192,7 +198,7 @@ fun GoalTrackerView(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             filters.forEach { filter ->
                 val isSelected = selectedFilter == filter
@@ -204,31 +210,37 @@ fun GoalTrackerView(
                 }
 
                 Surface(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        selectedFilter = filter
+                    },
                     shape = RoundedCornerShape(6.dp),
                     color = if (isSelected) chipColor.copy(alpha = 0.2f) else OmnisPanelDark,
                     border = BorderStroke(1.dp, if (isSelected) chipColor else OmnisBorderDark),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            selectedFilter = filter
-                        }
+                        .heightIn(min = 48.dp)
                 ) {
-                    Text(
-                        text = when (filter) {
-                            "ALL" -> "VŠECHNY"
-                            "ACTIVE" -> "AKTIVNÍ"
-                            "COMPLETED" -> "DOKONČENÉ"
-                            "HIGH_PRIO" -> "VYSOKÁ PRIORITA"
-                            else -> filter
-                        },
-                        color = if (isSelected) chipColor else OmnisTextMuted,
-                        fontSize = 9.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = when (filter) {
+                                "ALL" -> "VŠECHNY"
+                                "ACTIVE" -> "AKTIVNÍ"
+                                "COMPLETED" -> "DOKONČENÉ"
+                                "HIGH_PRIO" -> "VYSOKÁ PRIORITA"
+                                else -> filter
+                            },
+                            color = if (isSelected) chipColor else OmnisTextMuted,
+                            fontSize = 10.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            fontFamily = FontFamily.Monospace,
+                            softWrap = false,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
@@ -315,6 +327,7 @@ private fun GoalMetricCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GoalCard(
     goal: OmnisGoal,
@@ -457,11 +470,10 @@ fun GoalCard(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     // Akční tlačítka pro kognitivní operace s cílem
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         // Konzultace v chatu
                         if (onSendToChat != null) {
@@ -485,14 +497,14 @@ fun GoalCard(
                                 },
                                 shape = RoundedCornerShape(6.dp),
                                 border = BorderStroke(0.5.dp, OmnisViolet),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .height(28.dp)
+                                    .heightIn(min = 48.dp)
                             ) {
-                                Icon(Icons.Default.Psychology, contentDescription = null, tint = OmnisViolet, modifier = Modifier.size(12.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Konzultovat", color = OmnisViolet, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                Icon(Icons.Default.Psychology, contentDescription = null, tint = OmnisViolet, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Konzultovat", color = OmnisViolet, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                             }
                         }
 
@@ -529,14 +541,14 @@ fun GoalCard(
                                 },
                                 shape = RoundedCornerShape(6.dp),
                                 border = BorderStroke(0.5.dp, OmnisEmerald),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .height(28.dp)
+                                    .heightIn(min = 48.dp)
                             ) {
-                                Icon(Icons.Default.BookmarkAdd, contentDescription = null, tint = OmnisEmerald, modifier = Modifier.size(12.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Uložit do artefaktů", color = OmnisEmerald, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                Icon(Icons.Default.BookmarkAdd, contentDescription = null, tint = OmnisEmerald, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Uložit do artefaktů", color = OmnisEmerald, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                             }
                         }
 
@@ -562,14 +574,14 @@ fun GoalCard(
                             },
                             shape = RoundedCornerShape(6.dp),
                             border = BorderStroke(0.5.dp, OmnisCyan),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .height(28.dp)
+                                .heightIn(min = 48.dp)
                         ) {
-                            Icon(Icons.Default.Share, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(12.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Sdílet", color = OmnisCyan, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Default.Share, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Sdílet", color = OmnisCyan, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                         }
 
                         // Kopírování do schránky
@@ -589,14 +601,14 @@ fun GoalCard(
                             },
                             shape = RoundedCornerShape(6.dp),
                             border = BorderStroke(0.5.dp, OmnisBorderDark),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .height(28.dp)
+                                .heightIn(min = 48.dp)
                         ) {
-                            Icon(Icons.Default.ContentCopy, contentDescription = null, tint = OmnisTextMuted, modifier = Modifier.size(12.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Kopírovat", color = OmnisTextMuted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, tint = OmnisTextMuted, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Kopírovat", color = OmnisTextMuted, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -701,13 +713,35 @@ fun CreateGoalDialog(
         titleContentColor = Color.White,
         textContentColor = OmnisTextMuted,
         title = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Default.Flag, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(20.dp))
-                Text("Definovat novou vizi", fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.Flag, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(20.dp))
+                    Text("Definovat novou vizi", fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("goal_create_close_button")
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = OmnisTextMuted)
+                }
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
                 Text(
                     "O.M.N.I.S. automaticky dekonstruuje zadání na strukturované úkoly.",
                     color = OmnisTextMuted,
@@ -759,7 +793,8 @@ fun CreateGoalDialog(
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan, contentColor = Color.Black),
-                shape = RoundedCornerShape(6.dp)
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier.heightIn(min = 48.dp)
             ) {
                 Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(14.dp))
                 Spacer(modifier = Modifier.width(4.dp))
@@ -767,7 +802,10 @@ fun CreateGoalDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
                 Text("Zrušit", color = OmnisTextMuted, fontSize = 11.sp)
             }
         }

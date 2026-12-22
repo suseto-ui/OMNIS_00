@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -218,17 +219,19 @@ fun PendingApprovalScreen(
                     }
                 }
 
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = OmnisPanelDark,
                     border = BorderStroke(1.dp, OmnisBorderDark),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
+                    androidx.compose.foundation.layout.FlowRow(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         tabTitles.forEachIndexed { index, title ->
                             val isSelected = selectedTab == index
@@ -243,12 +246,13 @@ fun PendingApprovalScreen(
                                 border = if (isSelected) BorderStroke(1.dp, OmnisCyan) else null,
                                 onClick = { selectedTab = index },
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .widthIn(min = 96.dp)
+                                    .heightIn(min = 48.dp)
                                     .minimumInteractiveComponentSize()
                                     .testTag(tag)
                             ) {
                                 Box(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
@@ -256,7 +260,7 @@ fun PendingApprovalScreen(
                                         color = if (isSelected) Color.White else OmnisTextMuted,
                                         fontSize = 11.sp,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        maxLines = 1
+                                        maxLines = 2
                                     )
                                 }
                             }

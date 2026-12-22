@@ -34,7 +34,7 @@ import com.example.ui.common.PanelUiState
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ProductionAuditView(
     onPruneOldData: () -> Unit = {},
@@ -241,9 +241,10 @@ fun ProductionAuditView(
                                 Spacer(modifier = Modifier.height(14.dp))
 
                                 auditReport?.let { report ->
-                                    Row(
+                                    FlowRow(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         SystemStatChip("Testů celkem", "${report.totalChecks}")
                                         SystemStatChip("Úspěšných", "${report.passedChecks}", OmnisEmerald)
@@ -254,9 +255,10 @@ fun ProductionAuditView(
 
                                 Spacer(modifier = Modifier.height(14.dp))
 
-                                Row(
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Button(
                                         onClick = {
@@ -269,17 +271,17 @@ fun ProductionAuditView(
                                         enabled = !isRunningAudit,
                                         colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan, contentColor = Color.Black),
                                         modifier = Modifier
-                                            .weight(1f)
+                                            .widthIn(min = 148.dp)
                                             .heightIn(min = 48.dp)
                                     ) {
                                         if (isRunningAudit) {
                                             CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.Black, strokeWidth = 2.dp)
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("AUDITUJI...", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                                            Text("AUDITUJI...", fontFamily = FontFamily.Monospace, fontSize = 11.sp, maxLines = 1, softWrap = false)
                                         } else {
                                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("PŘEZKOUMAT SYSTÉM", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                            Text("PŘEZKOUMAT SYSTÉM", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1, softWrap = false)
                                         }
                                     }
 
@@ -288,12 +290,12 @@ fun ProductionAuditView(
                                         colors = ButtonDefaults.outlinedButtonColors(contentColor = OmnisEmerald),
                                         border = androidx.compose.foundation.BorderStroke(1.dp, OmnisEmerald.copy(alpha = 0.6f)),
                                         modifier = Modifier
-                                            .weight(1f)
+                                            .widthIn(min = 148.dp)
                                             .heightIn(min = 48.dp)
                                     ) {
                                         Icon(Icons.Default.CleaningServices, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text(com.example.ui.localization.OmnisStrings.auditPruneDb(), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                        Text(com.example.ui.localization.OmnisStrings.auditPruneDb(), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1, softWrap = false)
                                     }
                                 }
                             }
@@ -312,12 +314,15 @@ fun ProductionAuditView(
                             modifier = Modifier.fillMaxWidth().testTag("akge_8d_telemetry_card")
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
-                                Row(
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
                                         Surface(
                                             color = OmnisCyan.copy(alpha = 0.15f),
                                             border = BorderStroke(1.dp, OmnisCyan),
@@ -357,17 +362,18 @@ fun ProductionAuditView(
                                 Spacer(modifier = Modifier.height(10.dp))
 
                                 // 4 Pokročilé Metriky
-                                Row(
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Surface(
                                         color = OmnisBgDark,
                                         shape = RoundedCornerShape(6.dp),
                                         border = BorderStroke(0.5.dp, OmnisBorderDark),
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.widthIn(min = 110.dp)
                                     ) {
-                                        Column(modifier = Modifier.padding(6.dp)) {
+                                        Column(modifier = Modifier.padding(8.dp)) {
                                             Text("ENTANGLEMENT", fontSize = 7.5.sp, color = OmnisTextLight, fontFamily = FontFamily.Monospace)
                                             Text("${(adv.quantumEntanglementIndex * 100).toInt()}%", fontSize = 11.sp, color = OmnisCyan, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                                         }
@@ -376,9 +382,9 @@ fun ProductionAuditView(
                                         color = OmnisBgDark,
                                         shape = RoundedCornerShape(6.dp),
                                         border = BorderStroke(0.5.dp, OmnisBorderDark),
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.widthIn(min = 110.dp)
                                     ) {
-                                        Column(modifier = Modifier.padding(6.dp)) {
+                                        Column(modifier = Modifier.padding(8.dp)) {
                                             Text("LATENCY DRIFT", fontSize = 7.5.sp, color = OmnisTextLight, fontFamily = FontFamily.Monospace)
                                             Text("+${adv.latencyDriftMs} ms", fontSize = 11.sp, color = if (adv.latencyDriftMs > 50) Color(0xFFF59E0B) else OmnisEmerald, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                                         }
@@ -387,9 +393,9 @@ fun ProductionAuditView(
                                         color = OmnisBgDark,
                                         shape = RoundedCornerShape(6.dp),
                                         border = BorderStroke(0.5.dp, OmnisBorderDark),
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.widthIn(min = 110.dp)
                                     ) {
-                                        Column(modifier = Modifier.padding(6.dp)) {
+                                        Column(modifier = Modifier.padding(8.dp)) {
                                             Text("SELF-HEALING", fontSize = 7.5.sp, color = OmnisTextLight, fontFamily = FontFamily.Monospace)
                                             Text("${(adv.selfHealingConfidence * 100).toInt()}%", fontSize = 11.sp, color = OmnisEmerald, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                                         }
@@ -398,9 +404,9 @@ fun ProductionAuditView(
                                         color = OmnisBgDark,
                                         shape = RoundedCornerShape(6.dp),
                                         border = BorderStroke(0.5.dp, OmnisBorderDark),
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.widthIn(min = 110.dp)
                                     ) {
-                                        Column(modifier = Modifier.padding(6.dp)) {
+                                        Column(modifier = Modifier.padding(8.dp)) {
                                             Text("ANOMALY", fontSize = 7.5.sp, color = OmnisTextLight, fontFamily = FontFamily.Monospace)
                                             Text("${(adv.cognitiveAnomalyScore * 100).toInt()}%", fontSize = 11.sp, color = if (adv.cognitiveAnomalyScore > 0.3) Color(0xFFEF4444) else OmnisEmerald, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                                         }
@@ -557,10 +563,11 @@ private fun AuditItemCard(check: AuditCheckItem) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {

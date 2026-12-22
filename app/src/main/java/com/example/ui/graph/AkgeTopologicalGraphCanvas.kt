@@ -11,8 +11,10 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
@@ -524,12 +526,16 @@ fun AkgeTopologicalGraphCanvas(
                             .padding(10.dp)
                             .testTag("bridge_inspector_card")
                     ) {
-                        Row(
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 Icon(Icons.AutoMirrored.Filled.CompareArrows, contentDescription = null, tint = GraphViolet, modifier = Modifier.size(16.dp))
                                 Column {
                                     Text(
@@ -548,18 +554,36 @@ fun AkgeTopologicalGraphCanvas(
                                 }
                             }
 
-                            Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = if (bridge.isCritical) GraphRed.copy(alpha = 0.2f) else GraphGreen.copy(alpha = 0.2f),
-                                border = BorderStroke(0.5.dp, if (bridge.isCritical) GraphRed else GraphGreen)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Text(
-                                    text = if (bridge.isCritical) "TENZE: ${com.example.ui.common.OmnisCzechFormatter.decimal(bridge.tension, 2)}" else "STABILNÍ MOST",
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (bridge.isCritical) GraphRed else GraphGreen,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = if (bridge.isCritical) GraphRed.copy(alpha = 0.2f) else GraphGreen.copy(alpha = 0.2f),
+                                    border = BorderStroke(0.5.dp, if (bridge.isCritical) GraphRed else GraphGreen)
+                                ) {
+                                    Text(
+                                        text = if (bridge.isCritical) "TENZE: ${com.example.ui.common.OmnisCzechFormatter.decimal(bridge.tension, 2)}" else "STABILNÍ MOST",
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (bridge.isCritical) GraphRed else GraphGreen,
+                                        softWrap = false,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { selectedBridge = null },
+                                    modifier = Modifier.testTag("bridge_inspector_close_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Zavřít detail mostu",
+                                        tint = Color.LightGray,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
 
@@ -581,9 +605,11 @@ fun AkgeTopologicalGraphCanvas(
                         Spacer(modifier = Modifier.height(8.dp))
 
                         // Bridge Actions
-                        Row(
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Button(
                                 onClick = {
@@ -600,14 +626,16 @@ fun AkgeTopologicalGraphCanvas(
                                     )
                                     selectedBridge = null
                                 },
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                modifier = Modifier
+                                    .widthIn(min = 140.dp)
+                                    .heightIn(min = 48.dp),
                                 shape = RoundedCornerShape(6.dp),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = GraphViolet, contentColor = Color.White)
                             ) {
                                 Icon(Icons.Default.Balance, contentDescription = null, modifier = Modifier.size(14.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Vyrovnat tenzi mostu", fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                Text("Vyrovnat tenzi mostu", fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             }
 
                             if (onNavigateToDialectics != null) {
@@ -616,15 +644,17 @@ fun AkgeTopologicalGraphCanvas(
                                         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                         onNavigateToDialectics("Kauzální harmonizace kognitivního mostu mezi ${bridge.sourceDomain} a ${bridge.targetDomain}")
                                     },
-                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                    modifier = Modifier
+                                        .widthIn(min = 140.dp)
+                                        .heightIn(min = 48.dp),
                                     shape = RoundedCornerShape(6.dp),
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = GraphCyan),
                                     border = BorderStroke(0.5.dp, GraphCyan)
                                 ) {
                                     Icon(Icons.Default.Psychology, contentDescription = null, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Dialektická debata", fontSize = 9.5.sp)
+                                    Text("Dialektická debata", fontSize = 10.sp)
                                 }
                             }
                         }
@@ -658,12 +688,16 @@ fun AkgeTopologicalGraphCanvas(
                             .border(BorderStroke(1.dp, GraphCyan.copy(alpha = 0.4f)), RoundedCornerShape(8.dp))
                             .padding(10.dp)
                     ) {
-                        Row(
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 Icon(Icons.Default.Adjust, contentDescription = null, tint = GraphCyan, modifier = Modifier.size(16.dp))
                                 Column {
                                     Text(
@@ -681,18 +715,36 @@ fun AkgeTopologicalGraphCanvas(
                                 }
                             }
 
-                            Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = if (weight < 0.5f) GraphRed.copy(alpha = 0.2f) else GraphGreen.copy(alpha = 0.2f),
-                                border = BorderStroke(0.5.dp, if (weight < 0.5f) GraphRed else GraphGreen)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Text(
-                                    text = "Váha: ${com.example.ui.common.OmnisCzechFormatter.decimal(weight, 2)}",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (weight < 0.5f) GraphRed else GraphGreen,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = if (weight < 0.5f) GraphRed.copy(alpha = 0.2f) else GraphGreen.copy(alpha = 0.2f),
+                                    border = BorderStroke(0.5.dp, if (weight < 0.5f) GraphRed else GraphGreen)
+                                ) {
+                                    Text(
+                                        text = "Váha: ${com.example.ui.common.OmnisCzechFormatter.decimal(weight, 2)}",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (weight < 0.5f) GraphRed else GraphGreen,
+                                        softWrap = false,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { selectedDomainCode = null },
+                                    modifier = Modifier.testTag("node_inspector_close_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Zavřít detail uzlu",
+                                        tint = Color.LightGray,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
 
@@ -730,22 +782,26 @@ fun AkgeTopologicalGraphCanvas(
                         Spacer(modifier = Modifier.height(10.dp))
 
                         // Actions for selected domain
-                        Row(
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             OutlinedButton(
                                 onClick = {
                                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                     AkgeTensorKernel.updateDomainWeight(code, (weight + 0.10f).coerceAtMost(1.0f))
                                 },
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                modifier = Modifier
+                                    .widthIn(min = 96.dp)
+                                    .heightIn(min = 48.dp),
                                 shape = RoundedCornerShape(6.dp),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = GraphGreen),
                                 border = BorderStroke(0.5.dp, GraphGreen.copy(alpha = 0.7f))
                             ) {
-                                Text("+0,10 Zesílit", fontSize = 9.5.sp)
+                                Text("+0,10 Zesílit", fontSize = 10.sp)
                             }
 
                             OutlinedButton(
@@ -753,13 +809,15 @@ fun AkgeTopologicalGraphCanvas(
                                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                     AkgeTensorKernel.updateDomainWeight(code, (weight - 0.10f).coerceAtLeast(0.05f))
                                 },
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                modifier = Modifier
+                                    .widthIn(min = 96.dp)
+                                    .heightIn(min = 48.dp),
                                 shape = RoundedCornerShape(6.dp),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = GraphAmber),
                                 border = BorderStroke(0.5.dp, GraphAmber.copy(alpha = 0.7f))
                             ) {
-                                Text("-0,10 Oslabit", fontSize = 9.5.sp)
+                                Text("-0,10 Oslabit", fontSize = 10.sp)
                             }
 
                             if (onNavigateToDialectics != null) {
@@ -768,14 +826,16 @@ fun AkgeTopologicalGraphCanvas(
                                         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                         onNavigateToDialectics("Dialektická analýza a harmonizace domény $code")
                                     },
-                                    modifier = Modifier.weight(1.3f).heightIn(min = 48.dp),
+                                    modifier = Modifier
+                                        .widthIn(min = 112.dp)
+                                        .heightIn(min = 48.dp),
                                     shape = RoundedCornerShape(6.dp),
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = GraphCyan, contentColor = Color.Black)
                                 ) {
                                     Icon(Icons.AutoMirrored.Filled.CompareArrows, contentDescription = null, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(3.dp))
-                                    Text("Dialektika", fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                    Text("Dialektika", fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -798,10 +858,11 @@ fun AkgeTopologicalGraphCanvas(
                             .padding(8.dp)
                     ) {
                         // ZK Commitment Tag & Anchoring
-                        Row(
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 text = "[AKGE-8D: 100% UKOTVENO]",
@@ -905,21 +966,23 @@ fun AkgeTopologicalGraphCanvas(
                         @OptIn(ExperimentalLayoutApi::class)
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             OutlinedButton(
                                 onClick = {
                                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                     AkgeTensorKernel.injectCascadeStress(listOf("SEC", "SYS"))
                                 },
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                modifier = Modifier
+                                    .widthIn(min = 104.dp)
+                                    .heightIn(min = 48.dp),
                                 shape = RoundedCornerShape(6.dp),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = GraphRed),
                                 border = BorderStroke(0.5.dp, GraphRed.copy(alpha = 0.7f))
                             ) {
-                                Text("Test kaskády", fontSize = 9.5.sp)
+                                Text("Test kaskády", fontSize = 10.sp)
                             }
 
                             OutlinedButton(
@@ -927,13 +990,15 @@ fun AkgeTopologicalGraphCanvas(
                                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                     AkgeTensorKernel.updateDomainWeights(emptyMap())
                                 },
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                modifier = Modifier
+                                    .widthIn(min = 104.dp)
+                                    .heightIn(min = 48.dp),
                                 shape = RoundedCornerShape(6.dp),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = GraphCyan),
                                 border = BorderStroke(0.5.dp, GraphCyan.copy(alpha = 0.7f))
                             ) {
-                                Text("Difúze pole", fontSize = 9.5.sp)
+                                Text("Difúze pole", fontSize = 10.sp)
                             }
 
                             OutlinedButton(
@@ -941,13 +1006,15 @@ fun AkgeTopologicalGraphCanvas(
                                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                     AkgeTensorKernel.resetToEquilibrium()
                                 },
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                modifier = Modifier
+                                    .widthIn(min = 100.dp)
+                                    .heightIn(min = 48.dp),
                                 shape = RoundedCornerShape(6.dp),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = GraphGreen),
                                 border = BorderStroke(0.5.dp, GraphGreen.copy(alpha = 0.7f))
                             ) {
-                                Text("Rovnováha", fontSize = 9.5.sp)
+                                Text("Rovnováha", fontSize = 10.sp)
                             }
 
                             Button(
@@ -955,12 +1022,14 @@ fun AkgeTopologicalGraphCanvas(
                                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                     showProofOfNecessityModal = true
                                 },
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                modifier = Modifier
+                                    .widthIn(min = 96.dp)
+                                    .heightIn(min = 48.dp),
                                 shape = RoundedCornerShape(6.dp),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = GraphViolet, contentColor = Color.White)
                             ) {
-                                Text("PoN Log", fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                Text("PoN Log", fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -1000,15 +1069,38 @@ fun AkgeTopologicalGraphCanvas(
         AlertDialog(
             onDismissRequest = { showProofOfNecessityModal = false },
             title = {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Default.Security, contentDescription = null, tint = GraphViolet)
-                    Text("Důkaz nutnosti (Proof of Necessity)", fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Default.Security, contentDescription = null, tint = GraphViolet)
+                        Text("Důkaz nutnosti (Proof of Necessity)", fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    }
+                    IconButton(
+                        onClick = { showProofOfNecessityModal = false },
+                        modifier = Modifier.testTag("pon_modal_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Zavřít PoN dialog",
+                            tint = Color.LightGray,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             },
             text = {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState())
                         .background(GraphBg, RoundedCornerShape(6.dp))
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1059,7 +1151,8 @@ fun AkgeTopologicalGraphCanvas(
             confirmButton = {
                 Button(
                     onClick = { showProofOfNecessityModal = false },
-                    colors = ButtonDefaults.buttonColors(containerColor = GraphCyan, contentColor = Color.Black)
+                    colors = ButtonDefaults.buttonColors(containerColor = GraphCyan, contentColor = Color.Black),
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text("Zavřít", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }

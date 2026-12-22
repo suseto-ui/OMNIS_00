@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -396,12 +397,12 @@ fun OctagonDashboard(
                         }
 
                         if (activeViewMode == "RADAR" && pastTensorValues != null) {
-                            Row(
+                            FlowRow(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(top = 4.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Box(modifier = Modifier.size(8.dp).background(OmnisViolet, CircleShape))
@@ -409,7 +410,8 @@ fun OctagonDashboard(
                                 }
                                 TextButton(
                                     onClick = { showGhostPastOverlay = !showGhostPastOverlay },
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
                                     Text(
                                         if (showGhostPastOverlay) "Skrýt delta obrys" else "Zobrazit delta obrys",
@@ -499,10 +501,10 @@ fun OctagonDashboard(
                                 .padding(vertical = 4.dp)
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
-                                Row(
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Icon(
@@ -587,19 +589,20 @@ fun OctagonDashboard(
                                     else -> systemicAnalysis.bottleneckDomain.take(6)
                                 }
 
-                                Row(
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    Column(modifier = Modifier.widthIn(min = 96.dp)) {
                                         Text("Harmonický průměr", color = OmnisTextMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text("${(systemicAnalysis.harmonicMean * 100).toInt()}%", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                                     }
-                                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Column(modifier = Modifier.widthIn(min = 96.dp)) {
                                         Text("Aritmetický průměr", color = OmnisTextMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text("${(systemicAnalysis.arithmeticMean * 100).toInt()}%", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                                     }
-                                    Column(modifier = Modifier.weight(1.2f), horizontalAlignment = Alignment.End) {
+                                    Column(modifier = Modifier.widthIn(min = 96.dp)) {
                                         Text("Úzké hrdlo (Min)", color = if (systemicAnalysis.isCriticalFailure) OmnisRed else OmnisTextMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(
                                             "$shortBottleneck (${(systemicAnalysis.bottleneckValue * 100).toInt()}%)",
@@ -814,15 +817,16 @@ fun OctagonDashboard(
                                 Spacer(modifier = Modifier.height(8.dp))
 
                                 // Relations Row (Synergies vs Frictions)
-                                Row(
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    Column(modifier = Modifier.widthIn(min = 120.dp)) {
                                         Text("Synergie (+):", color = OmnisEmerald, fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
                                         Text(selectedSynergies, color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                                     }
-                                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                                    Column(modifier = Modifier.widthIn(min = 120.dp)) {
                                         Text("Frikce (-):", color = OmnisRed, fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
                                         Text(selectedFrictions, color = OmnisTextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                                     }
@@ -1054,7 +1058,7 @@ fun OctagonDashboard(
                     item {
                     SuggestionChip(
                         onClick = { onSimChange(0.95f, 0.20f, 0.45f, 0.40f, 0.90f, 0.98f, 0.50f, 0.35f) },
-                        label = { Text("Max Sec / Nízký rozpočet", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                        label = { Text("Max Sec / Nízký rozpočet", fontSize = 11.sp, fontFamily = FontFamily.Monospace, softWrap = false, maxLines = 1) },
                         colors = SuggestionChipDefaults.suggestionChipColors(
                             containerColor = OmnisRed.copy(alpha = 0.15f),
                             labelColor = OmnisRed
@@ -1062,11 +1066,12 @@ fun OctagonDashboard(
                         border = SuggestionChipDefaults.suggestionChipBorder(
                             enabled = true,
                             borderColor = OmnisRed.copy(alpha = 0.5f)
-                        )
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                     SuggestionChip(
                         onClick = { onSimChange(0.85f, 0.65f, 0.80f, 0.95f, 0.70f, 0.60f, 0.75f, 0.85f) },
-                        label = { Text("Regenerativní Škálování", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                        label = { Text("Regenerativní Škálování", fontSize = 11.sp, fontFamily = FontFamily.Monospace, softWrap = false, maxLines = 1) },
                         colors = SuggestionChipDefaults.suggestionChipColors(
                             containerColor = OmnisEmerald.copy(alpha = 0.15f),
                             labelColor = OmnisEmerald
@@ -1074,11 +1079,12 @@ fun OctagonDashboard(
                         border = SuggestionChipDefaults.suggestionChipBorder(
                             enabled = true,
                             borderColor = OmnisEmerald.copy(alpha = 0.5f)
-                        )
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                     SuggestionChip(
                         onClick = { onSimChange(0.90f, 0.92f, 0.55f, 0.30f, 0.65f, 0.70f, 0.80f, 0.40f) },
-                        label = { Text("Hyper-Econ / Průmysl", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                        label = { Text("Hyper-Econ / Průmysl", fontSize = 11.sp, fontFamily = FontFamily.Monospace, softWrap = false, maxLines = 1) },
                         colors = SuggestionChipDefaults.suggestionChipColors(
                             containerColor = OmnisAmber.copy(alpha = 0.15f),
                             labelColor = OmnisAmber
@@ -1086,7 +1092,8 @@ fun OctagonDashboard(
                         border = SuggestionChipDefaults.suggestionChipBorder(
                             enabled = true,
                             borderColor = OmnisAmber.copy(alpha = 0.5f)
-                        )
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                     SuggestionChip(
                         onClick = {
@@ -1126,7 +1133,7 @@ fun OctagonDashboard(
                             }
                         },
                         icon = { Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(14.dp), tint = OmnisCyan) },
-                        label = { Text("Auto-Harmonizace", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                        label = { Text("Auto-Harmonizace", fontSize = 11.sp, fontFamily = FontFamily.Monospace, softWrap = false, maxLines = 1) },
                         colors = SuggestionChipDefaults.suggestionChipColors(
                             containerColor = OmnisCyan.copy(alpha = 0.15f),
                             labelColor = OmnisCyan
@@ -1134,7 +1141,8 @@ fun OctagonDashboard(
                         border = SuggestionChipDefaults.suggestionChipBorder(
                             enabled = true,
                             borderColor = OmnisCyan.copy(alpha = 0.5f)
-                        )
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                     SuggestionChip(
                         onClick = {
@@ -1152,7 +1160,7 @@ fun OctagonDashboard(
                             Toast.makeText(context, "Simulace: Kybernetický Útok / Kritická Infrastruktura", Toast.LENGTH_SHORT).show()
                         },
                         icon = { Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(14.dp), tint = OmnisRed) },
-                        label = { Text("Zátěž: Kybernetický Útok", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                        label = { Text("Zátěž: Kybernetický Útok", fontSize = 11.sp, fontFamily = FontFamily.Monospace, softWrap = false, maxLines = 1) },
                         colors = SuggestionChipDefaults.suggestionChipColors(
                             containerColor = OmnisRed.copy(alpha = 0.15f),
                             labelColor = OmnisRed
@@ -1160,7 +1168,8 @@ fun OctagonDashboard(
                         border = SuggestionChipDefaults.suggestionChipBorder(
                             enabled = true,
                             borderColor = OmnisRed.copy(alpha = 0.5f)
-                        )
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                     SuggestionChip(
                         onClick = {
@@ -1252,7 +1261,7 @@ fun OctagonDashboard(
                                 tint = OmnisViolet
                             )
                         },
-                        label = { Text(if (preset1Saved) "Slot α (Načíst)" else "Slot α (Uložit)", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                        label = { Text(if (preset1Saved) "Slot α (Načíst)" else "Slot α (Uložit)", fontSize = 11.sp, fontFamily = FontFamily.Monospace, softWrap = false, maxLines = 1) },
                         colors = SuggestionChipDefaults.suggestionChipColors(
                             containerColor = OmnisViolet.copy(alpha = 0.15f),
                             labelColor = OmnisViolet
@@ -1260,7 +1269,8 @@ fun OctagonDashboard(
                         border = SuggestionChipDefaults.suggestionChipBorder(
                             enabled = true,
                             borderColor = OmnisViolet.copy(alpha = 0.5f)
-                        )
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                     // Custom Preset Slot 2
                     SuggestionChip(
@@ -1308,7 +1318,7 @@ fun OctagonDashboard(
                                 tint = OmnisCyan
                             )
                         },
-                        label = { Text(if (preset2Saved) "Slot β (Načíst)" else "Slot β (Uložit)", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                        label = { Text(if (preset2Saved) "Slot β (Načíst)" else "Slot β (Uložit)", fontSize = 11.sp, fontFamily = FontFamily.Monospace, softWrap = false, maxLines = 1) },
                         colors = SuggestionChipDefaults.suggestionChipColors(
                             containerColor = OmnisCyan.copy(alpha = 0.15f),
                             labelColor = OmnisCyan
@@ -1316,7 +1326,8 @@ fun OctagonDashboard(
                         border = SuggestionChipDefaults.suggestionChipBorder(
                             enabled = true,
                             borderColor = OmnisCyan.copy(alpha = 0.5f)
-                        )
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                     SuggestionChip(
                         onClick = {
@@ -1339,7 +1350,7 @@ fun OctagonDashboard(
                             Toast.makeText(context, "8D Tenzor zkopírován do schránky (JSON)", Toast.LENGTH_SHORT).show()
                         },
                         icon = { Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp), tint = OmnisViolet) },
-                        label = { Text("Export JSON", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                        label = { Text("Export JSON", fontSize = 11.sp, fontFamily = FontFamily.Monospace, softWrap = false, maxLines = 1) },
                         colors = SuggestionChipDefaults.suggestionChipColors(
                             containerColor = OmnisViolet.copy(alpha = 0.15f),
                             labelColor = OmnisViolet
@@ -1347,7 +1358,8 @@ fun OctagonDashboard(
                         border = SuggestionChipDefaults.suggestionChipBorder(
                             enabled = true,
                             borderColor = OmnisViolet.copy(alpha = 0.5f)
-                        )
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                     SuggestionChip(
                         onClick = {
@@ -1377,7 +1389,7 @@ fun OctagonDashboard(
                             Toast.makeText(context, "Auditní zpráva zkopírována do schránky (Markdown)", Toast.LENGTH_LONG).show()
                         },
                         icon = { Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(14.dp), tint = OmnisEmerald) },
-                        label = { Text("Export Audit Report", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                        label = { Text("Export Audit Report", fontSize = 11.sp, fontFamily = FontFamily.Monospace, softWrap = false, maxLines = 1) },
                         colors = SuggestionChipDefaults.suggestionChipColors(
                             containerColor = OmnisEmerald.copy(alpha = 0.15f),
                             labelColor = OmnisEmerald
@@ -1385,7 +1397,8 @@ fun OctagonDashboard(
                         border = SuggestionChipDefaults.suggestionChipBorder(
                             enabled = true,
                             borderColor = OmnisEmerald.copy(alpha = 0.5f)
-                        )
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                     SuggestionChip(
                         onClick = {
@@ -1394,7 +1407,7 @@ fun OctagonDashboard(
                             showImportDialog = true
                         },
                         icon = { Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(14.dp), tint = OmnisCyan) },
-                        label = { Text("Import JSON", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                        label = { Text("Import JSON", fontSize = 11.sp, fontFamily = FontFamily.Monospace, softWrap = false, maxLines = 1) },
                         colors = SuggestionChipDefaults.suggestionChipColors(
                             containerColor = OmnisCyan.copy(alpha = 0.15f),
                             labelColor = OmnisCyan
@@ -1402,7 +1415,8 @@ fun OctagonDashboard(
                         border = SuggestionChipDefaults.suggestionChipBorder(
                             enabled = true,
                             borderColor = OmnisCyan.copy(alpha = 0.5f)
-                        )
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                     // Historical Playback / Step-Through
                     if (assistantRecords.isNotEmpty()) {
@@ -1442,7 +1456,7 @@ fun OctagonDashboard(
                                     tint = OmnisAmber
                                 )
                             },
-                            label = { Text(if (isPlayingHistory) "Přehrávání (${playbackIndex + 1}/${assistantRecords.size})" else "Přehrát Historii", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                            label = { Text(if (isPlayingHistory) "Přehrávání (${playbackIndex + 1}/${assistantRecords.size})" else "Přehrát Historii", fontSize = 11.sp, fontFamily = FontFamily.Monospace, softWrap = false, maxLines = 1) },
                             colors = SuggestionChipDefaults.suggestionChipColors(
                                 containerColor = OmnisAmber.copy(alpha = 0.15f),
                                 labelColor = OmnisAmber
@@ -1450,7 +1464,8 @@ fun OctagonDashboard(
                             border = SuggestionChipDefaults.suggestionChipBorder(
                                 enabled = true,
                                 borderColor = OmnisAmber.copy(alpha = 0.5f)
-                            )
+                            ),
+                            modifier = Modifier.heightIn(min = 48.dp)
                         )
                         SuggestionChip(
                             onClick = {
@@ -1816,9 +1831,10 @@ fun OctagonDashboard(
                                 modifier = Modifier.padding(top = 4.dp)
                             )
                             // Mini 8D indicators
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.padding(top = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 OMNIS_8D_DIMENSIONS.take(4).forEach { dim ->
                                     val v = dim.getter(record)
@@ -1910,13 +1926,35 @@ fun OctagonDashboard(
         AlertDialog(
             onDismissRequest = { showImportDialog = false },
             title = {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.Download, contentDescription = null, tint = OmnisCyan)
-                    Text("Import 8D Tenzoru", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null, tint = OmnisCyan)
+                        Text("Import 8D Tenzoru", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    }
+                    IconButton(
+                        onClick = { showImportDialog = false },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("import_json_close_button")
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = OmnisTextMuted, modifier = Modifier.size(18.dp))
+                    }
                 }
             },
             text = {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
                     Text(
                         text = "Vložte JSON definici 8D parametrů (nebo načtěte ze schránky):",
                         color = OmnisTextMuted,
@@ -1928,7 +1966,7 @@ fun OctagonDashboard(
                         onValueChange = { importJsonText = it },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(160.dp)
+                            .heightIn(min = 160.dp)
                             .testTag("import_json_input"),
                         textStyle = androidx.compose.ui.text.TextStyle(
                             color = Color.White,
@@ -1967,13 +2005,17 @@ fun OctagonDashboard(
                             Toast.makeText(context, "Chyba formátu JSON: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan)
+                    colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan),
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text("Aplikovat tenzor", color = Color.Black, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showImportDialog = false }) {
+                TextButton(
+                    onClick = { showImportDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
                     Text("Zrušit", color = OmnisTextMuted)
                 }
             },
@@ -2002,7 +2044,14 @@ fun ComparisonModal(
             color = OmnisPanelDark,
             border = androidx.compose.foundation.BorderStroke(1.dp, OmnisViolet)
         ) {
-            Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(16.dp)
+            ) {
                 // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2159,7 +2208,9 @@ fun ComparisonModal(
                     Spacer(modifier = Modifier.height(12.dp))
                     Button(
                         onClick = onDismiss,
-                        modifier = Modifier.align(Alignment.End),
+                        modifier = Modifier
+                            .align(Alignment.End)
+                            .heightIn(min = 48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = OmnisViolet)
                     ) {
                         Text("Zavřít syntézu", color = Color.White, fontWeight = FontWeight.Bold)
@@ -2495,7 +2546,10 @@ fun OctagonFrictionView(
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             if (isFriction && onCreateCompensatoryGoal != null) {
                                 Button(
                                     onClick = {

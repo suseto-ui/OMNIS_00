@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.sp
 import com.example.action.OrchestrationManager
 import com.example.ui.theme.*
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AdminOrchestrationCard(
     isBatchingEnabled: Boolean,
@@ -32,10 +33,10 @@ fun AdminOrchestrationCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Default.SettingsSuggest, contentDescription = null, tint = OmnisEmerald, modifier = Modifier.size(18.dp))

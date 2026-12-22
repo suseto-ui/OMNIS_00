@@ -4,9 +4,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +55,7 @@ import com.example.ui.theme.OmnisPanelDark
 import com.example.ui.theme.OmnisTextMuted
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AdminPendingUsersSection() {
     val coroutineScope = rememberCoroutineScope()
@@ -103,25 +107,30 @@ fun AdminPendingUsersSection() {
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Default.PersonAdd, contentDescription = null, tint = OmnisCyan)
-                Text(
-                    text = if (isEnglish) "PENDING ACCOUNT REQUESTS" else "ŽÁDOSTI O REGISTRACI ÚČTŮ",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    fontFamily = FontFamily.Monospace
-                )
-                Spacer(modifier = Modifier.weight(1f))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.PersonAdd, contentDescription = null, tint = OmnisCyan)
+                    Text(
+                        text = if (isEnglish) "PENDING ACCOUNT REQUESTS" else "ŽÁDOSTI O REGISTRACI ÚČTŮ",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
                 Button(
                     onClick = { loadPending() },
                     enabled = !isLoading,
                     colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan.copy(alpha = 0.2f)),
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 48.dp)
                         .testTag("pending_refresh_button")
                 ) {
                     Text(if (isEnglish) "Refresh" else "Obnovit", color = OmnisCyan, fontSize = 11.sp)

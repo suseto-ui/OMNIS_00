@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Shield
@@ -140,20 +141,38 @@ fun PermissionsOnboardingView(
     rationaleTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { rationaleTarget = null },
-            title = { Text(text = target.title) },
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(text = target.title, modifier = Modifier.weight(1f))
+                    IconButton(
+                        onClick = { rationaleTarget = null },
+                        modifier = Modifier.testTag("perm_rationale_close_button")
+                    ) {
+                        Icon(imageVector = Icons.Default.Close, contentDescription = "Zavřít dialog")
+                    }
+                }
+            },
             text = { Text(text = target.description) },
             confirmButton = {
                 TextButton(
                     onClick = {
                         rationaleTarget = null
                         launchPermission(target.permissionKey)
-                    }
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text("Povolit")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { rationaleTarget = null }) {
+                TextButton(
+                    onClick = { rationaleTarget = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
                     Text("Zrušit")
                 }
             }
@@ -163,20 +182,38 @@ fun PermissionsOnboardingView(
     settingsTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { settingsTarget = null },
-            title = { Text(text = "Oprávnění trvale zamítnuto") },
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(text = "Oprávnění trvale zamítnuto", modifier = Modifier.weight(1f))
+                    IconButton(
+                        onClick = { settingsTarget = null },
+                        modifier = Modifier.testTag("perm_settings_close_button")
+                    ) {
+                        Icon(imageVector = Icons.Default.Close, contentDescription = "Zavřít dialog")
+                    }
+                }
+            },
             text = { Text(text = "Pro funkci \"${target.title}\" povolte oprávnění v systémovém nastavení aplikace.") },
             confirmButton = {
                 TextButton(
                     onClick = {
                         settingsTarget = null
                         openAppSettings(context)
-                    }
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text("Otevřít nastavení")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { settingsTarget = null }) {
+                TextButton(
+                    onClick = { settingsTarget = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
                     Text("Zavřít")
                 }
             }
@@ -187,6 +224,8 @@ fun PermissionsOnboardingView(
         modifier = modifier
             .fillMaxSize()
             .background(OmnisBgDark)
+            .navigationBarsPadding()
+            .imePadding()
             .padding(16.dp)
             .testTag("permissions_installer_container")
     ) {
@@ -284,14 +323,15 @@ fun PermissionsOnboardingView(
         ) {
             Row(
                 modifier = Modifier.padding(10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = SystemPermissionManager.getBatteryOptimizationStatus(context),
                     color = OmnisTextMuted,
                     fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.weight(1f)
                 )
                 Surface(
                     shape = RoundedCornerShape(4.dp),

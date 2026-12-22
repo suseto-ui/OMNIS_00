@@ -26,6 +26,7 @@ import com.example.data.MemoryFragment
 import com.example.memory.MemoryRetrievalEngine
 import com.example.ui.theme.*
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AdminMemoryCard(
     fragments: List<MemoryFragment>,
@@ -59,10 +60,10 @@ fun AdminMemoryCard(
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             // Hlavička s akcemi
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Default.Memory, contentDescription = null, tint = OmnisEmerald, modifier = Modifier.size(18.dp))
@@ -75,7 +76,10 @@ fun AdminMemoryCard(
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     // Tlačítko pro export JSON-LD
                     if (fragments.isNotEmpty()) {
                         OutlinedButton(
@@ -85,14 +89,14 @@ fun AdminMemoryCard(
                                 clipboardManager.setText(AnnotatedString(jsonLd))
                                 Toast.makeText(context, "Knowledge Graph (JSON-LD) zkopírován do schránky", Toast.LENGTH_SHORT).show()
                             },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             shape = RoundedCornerShape(6.dp),
                             border = BorderStroke(1.dp, OmnisCyan.copy(alpha = 0.6f)),
-                            modifier = Modifier.height(28.dp)
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
-                            Icon(Icons.Default.Share, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(11.dp))
+                            Icon(Icons.Default.Share, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("JSON-LD", color = OmnisCyan, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                            Text("JSON-LD", color = OmnisCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -104,14 +108,14 @@ fun AdminMemoryCard(
                         },
                         enabled = !isConsolidating,
                         colors = ButtonDefaults.buttonColors(containerColor = OmnisEmerald),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier.height(28.dp)
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         if (isConsolidating) {
-                            CircularProgressIndicator(modifier = Modifier.size(12.dp), color = Color.Black, strokeWidth = 2.dp)
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), color = Color.Black, strokeWidth = 2.dp)
                         } else {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(12.dp))
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("KONSOLIDOVAT", fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
@@ -130,8 +134,8 @@ fun AdminMemoryCard(
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = OmnisTextMuted, modifier = Modifier.size(14.dp)) },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(20.dp)) {
-                                Icon(Icons.Default.Close, contentDescription = "Vymazat", tint = OmnisTextMuted, modifier = Modifier.size(12.dp))
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = "Vymazat", tint = OmnisTextMuted, modifier = Modifier.size(16.dp))
                             }
                         }
                     },
@@ -146,7 +150,7 @@ fun AdminMemoryCard(
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .heightIn(min = 56.dp)
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -186,6 +190,7 @@ fun AdminMemoryCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MemoryFragmentItem(fragment: MemoryFragment, onDelete: () -> Unit) {
     val haptic = LocalHapticFeedback.current
@@ -197,13 +202,14 @@ fun MemoryFragmentItem(fragment: MemoryFragment, onDelete: () -> Unit) {
         border = BorderStroke(1.dp, OmnisBorderDark),
         modifier = Modifier
             .fillMaxWidth()
+            .minimumInteractiveComponentSize()
             .clickable { isExpanded = !isExpanded }
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -217,10 +223,9 @@ fun MemoryFragmentItem(fragment: MemoryFragment, onDelete: () -> Unit) {
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onDelete()
-                    },
-                    modifier = Modifier.size(24.dp)
+                    }
                 ) {
-                    Icon(Icons.Default.Delete, contentDescription = "Smazat fragment", tint = Color.Red.copy(alpha = 0.6f), modifier = Modifier.size(14.dp))
+                    Icon(Icons.Default.Delete, contentDescription = "Smazat fragment", tint = Color.Red.copy(alpha = 0.75f), modifier = Modifier.size(18.dp))
                 }
             }
             
@@ -236,9 +241,9 @@ fun MemoryFragmentItem(fragment: MemoryFragment, onDelete: () -> Unit) {
             
             Spacer(modifier = Modifier.height(6.dp))
             
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Surface(color = Color.White.copy(alpha = 0.1f), shape = RoundedCornerShape(4.dp)) {
                     Text("Rec: ${fragment.sourceRecordCount}", color = Color.White, fontSize = 8.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))

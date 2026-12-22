@@ -56,6 +56,7 @@ import kotlin.math.sin
  * Umožňuje grafovou chirurgii, řízení intervencí, analýzu kontrafaktuálů
  * a export do artefaktů / cílů / kognitivního chatu.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CausalSimulatorView(
     baselineRecord: OmnisRecord?,
@@ -95,8 +96,9 @@ fun CausalSimulatorView(
             .fillMaxSize()
             .background(OmnisBgDark)
             .navigationBarsPadding()
+            .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 36.dp),
+            .padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 80.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Hlavička obrazovky
@@ -607,6 +609,7 @@ private fun CausalGraphCanvas(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun InterventionControlConsole(
     selectedNode: CausalNode,
@@ -625,10 +628,10 @@ private fun InterventionControlConsole(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
@@ -710,6 +713,7 @@ private fun InterventionControlConsole(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CounterfactualAnalyticsCard(
     results: List<NodeInterventionResult>,
@@ -725,10 +729,10 @@ private fun CounterfactualAnalyticsCard(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
                     text = "KONTRAFAKTUÁLNÍ DELTA DOPADŮ",
@@ -761,14 +765,15 @@ private fun CounterfactualAnalyticsCard(
                     border = BorderStroke(0.5.dp, if (res.isDirectlyIntervened) Color.Red.copy(alpha = 0.4f) else OmnisBorderDark),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
                         .clickable { onSelectNode(res.nodeId) }
                 ) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Box(
@@ -778,7 +783,7 @@ private fun CounterfactualAnalyticsCard(
                                     .background(res.color)
                             )
                             Column {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
                                         text = res.nodeId,
                                         color = Color.White,
@@ -831,6 +836,7 @@ private fun CounterfactualAnalyticsCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ActionDispatchPanel(
     simulationState: CausalSimulationState,
@@ -856,9 +862,10 @@ private fun ActionDispatchPanel(
                 fontFamily = FontFamily.Monospace
             )
 
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // Uložit do Artefaktů
                 Button(
@@ -869,12 +876,12 @@ private fun ActionDispatchPanel(
                     ),
                     shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(1.dp, OmnisCyan),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.widthIn(min = 104.dp).heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.Default.Inventory2, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Artefakt", fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                    Text("Artefakt", fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
                 }
 
                 // Vytvořit Cíl
@@ -886,12 +893,12 @@ private fun ActionDispatchPanel(
                     ),
                     shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(1.dp, OmnisAmber),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.widthIn(min = 104.dp).heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.Default.Flag, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Tvořit Cíl", fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                    Text("Tvořit Cíl", fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
                 }
 
                 // Odeslat do Chatu
@@ -903,12 +910,12 @@ private fun ActionDispatchPanel(
                     ),
                     shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(1.dp, OmnisViolet),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.widthIn(min = 112.dp).heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Chat Rozbor", fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                    Text("Chat Rozbor", fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
                 }
             }
         }
@@ -944,6 +951,7 @@ private fun generateCounterfactualChatPrompt(state: CausalSimulationState): Stri
     return "Proveď rigorózní kognitivní rozbor kauzální intervence Judea Pearl: [$interventions]. Výsledné delty v 8D matici: [$deltas]. Odhadni dopady 2. a 3. řádu na celkovou stabilitu systému a navrhni mitigace."
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CsrGraphPercolationCard(
     simulationState: CausalSimulationState
@@ -1009,15 +1017,16 @@ private fun CsrGraphPercolationCard(
             }
 
             // Statické řádky
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = OmnisBgDark,
                     border = BorderStroke(1.dp, OmnisBorderDark),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.widthIn(min = 96.dp)
                 ) {
                     Column(modifier = Modifier.padding(8.dp)) {
                         Text("Perkolační skóre (p)", color = OmnisTextMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
@@ -1035,7 +1044,7 @@ private fun CsrGraphPercolationCard(
                     shape = RoundedCornerShape(8.dp),
                     color = OmnisBgDark,
                     border = BorderStroke(1.dp, OmnisBorderDark),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.widthIn(min = 96.dp)
                 ) {
                     Column(modifier = Modifier.padding(8.dp)) {
                         Text("Práh perkolace (p꜀)", color = OmnisTextMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
@@ -1053,7 +1062,7 @@ private fun CsrGraphPercolationCard(
                     shape = RoundedCornerShape(8.dp),
                     color = OmnisBgDark,
                     border = BorderStroke(1.dp, OmnisBorderDark),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.widthIn(min = 96.dp)
                 ) {
                     Column(modifier = Modifier.padding(8.dp)) {
                         Text("Uzly / Hrany CSR", color = OmnisTextMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)

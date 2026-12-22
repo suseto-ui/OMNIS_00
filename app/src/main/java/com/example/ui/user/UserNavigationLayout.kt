@@ -32,6 +32,7 @@ fun UserNavigationLayout(
     modifier: Modifier = Modifier
 ) {
     val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
+    val canNavigateBack by viewModel.canNavigateBack.collectAsStateWithLifecycle()
     val userExperienceMode by viewModel.userExperienceMode.collectAsStateWithLifecycle()
     val isEcoModeEnabled by viewModel.isEcoModeEnabled.collectAsStateWithLifecycle()
     val records by viewModel.records.collectAsStateWithLifecycle()
@@ -237,7 +238,9 @@ fun UserNavigationLayout(
                     },
                     onHelpClick = { showSmartHelp = true },
                     onLogoutClick = { viewModel.logout() },
-                    onTabSelected = { viewModel.setTab(it) }
+                    onTabSelected = { viewModel.setTab(it) },
+                    canNavigateBack = canNavigateBack || activeTab != OmnisTab.CHAT,
+                    onBackClick = { viewModel.popTab() }
                 )
             },
             bottomBar = {

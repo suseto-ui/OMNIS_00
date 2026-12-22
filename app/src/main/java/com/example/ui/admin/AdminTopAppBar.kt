@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.CloudDone
@@ -69,6 +70,8 @@ fun AdminTopAppBar(
     onLogoutClick: () -> Unit = {},
     onTabSelected: (OmnisTab) -> Unit = {},
     onOpenAdminSection: (String) -> Unit = {},
+    canNavigateBack: Boolean = activeTab != OmnisTab.CHAT,
+    onBackClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val currentLang by AppLocaleManager.currentLanguage.collectAsStateWithLifecycle()
@@ -88,17 +91,33 @@ fun AdminTopAppBar(
                     titleContentColor = Color.White
                 ),
                 navigationIcon = {
-                    IconButton(
-                        onClick = onMenuClick,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("admin_topbar_menu_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Menu,
-                            contentDescription = if (currentLang == AppLanguage.EN) "Open admin menu" else "Otevřít administrátorskou nabídku",
-                            tint = OmnisAmber
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = onMenuClick,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("admin_topbar_menu_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Menu,
+                                contentDescription = if (currentLang == AppLanguage.EN) "Open admin menu" else "Otevřít administrátorskou nabídku",
+                                tint = OmnisAmber
+                            )
+                        }
+                        if (canNavigateBack) {
+                            IconButton(
+                                onClick = onBackClick,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("admin_topbar_back_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = if (currentLang == AppLanguage.EN) "Navigate back" else "Zpět na předchozí obrazovku",
+                                    tint = OmnisAmber
+                                )
+                            }
+                        }
                     }
                 },
                 title = {

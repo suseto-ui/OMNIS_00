@@ -279,9 +279,10 @@ fun AdminDbHealthCard(
             Spacer(modifier = Modifier.height(14.dp))
 
             // Interactive Actions: Live Sync Now + Test Connection (min 48.dp touch targets)
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
                     onClick = onSyncNow,
@@ -289,10 +290,10 @@ fun AdminDbHealthCard(
                     colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
-                        .weight(1.2f)
+                        .widthIn(min = 160.dp)
                         .heightIn(min = 48.dp)
                         .testTag("btn_live_cloudsql_sync"),
-                    contentPadding = PaddingValues(horizontal = 10.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Sync,
@@ -326,10 +327,10 @@ fun AdminDbHealthCard(
                     border = BorderStroke(1.dp, OmnisBorderDark),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
-                        .weight(1f)
+                        .widthIn(min = 128.dp)
                         .heightIn(min = 48.dp)
                         .testTag("btn_test_cloudsql_conn"),
-                    contentPadding = PaddingValues(horizontal = 8.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.NetworkCheck,
@@ -528,9 +529,10 @@ fun AdminSqlCipherAndAuthCard(
                 fontFamily = FontFamily.Monospace
             )
 
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // Test 1: S platným tokenem
                 OutlinedButton(
@@ -538,15 +540,15 @@ fun AdminSqlCipherAndAuthCard(
                     border = BorderStroke(1.dp, OmnisEmerald),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
-                        .weight(1f)
+                        .widthIn(min = 104.dp)
                         .heightIn(min = 48.dp)
                         .testTag("btn_test_with_jwt"),
-                    contentPadding = PaddingValues(horizontal = 4.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp)
                 ) {
                     Text(
                         text = if (isEnglish) "VALID JWT" else "S PLATNÝM JWT",
                         color = OmnisEmerald,
-                        fontSize = 9.sp,
+                        fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
                     )
@@ -559,15 +561,15 @@ fun AdminSqlCipherAndAuthCard(
                     border = BorderStroke(1.dp, Color(0xFFFF5252)),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
-                        .weight(1f)
+                        .widthIn(min = 104.dp)
                         .heightIn(min = 48.dp)
                         .testTag("btn_test_without_jwt"),
-                    contentPadding = PaddingValues(horizontal = 4.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp)
                 ) {
                     Text(
                         text = if (isEnglish) "NO JWT (401)" else "BEZ JWT (401)",
                         color = Color(0xFFFF5252),
-                        fontSize = 9.sp,
+                        fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
                     )
@@ -579,15 +581,15 @@ fun AdminSqlCipherAndAuthCard(
                     border = BorderStroke(1.dp, OmnisAmber),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
-                        .weight(1f)
+                        .widthIn(min = 104.dp)
                         .heightIn(min = 48.dp)
                         .testTag("btn_test_admin_jwt"),
-                    contentPadding = PaddingValues(horizontal = 4.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp)
                 ) {
                     Text(
                         text = if (isEnglish) "ADMIN ROUTE" else "ADMIN TRASA",
                         color = OmnisAmber,
-                        fontSize = 9.sp,
+                        fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
                     )

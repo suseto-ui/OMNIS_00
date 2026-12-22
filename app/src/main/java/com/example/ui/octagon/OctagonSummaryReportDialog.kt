@@ -61,6 +61,7 @@ data class DimensionAuditItem(
  * Interactive Dialog displaying a comprehensive Summary Report of all 8 dimensions
  * in the O.M.N.I.S. Impact Matrix and their correlation with the current project status.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OctagonSummaryReportDialog(
     simSys: Float,
@@ -233,6 +234,9 @@ fun OctagonSummaryReportDialog(
     ) {
         Surface(
             modifier = Modifier
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
                 .fillMaxWidth(0.96f)
                 .fillMaxHeight(0.92f)
                 .testTag("octagon_summary_report_dialog"),
@@ -249,7 +253,8 @@ fun OctagonSummaryReportDialog(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
                         Box(
                             modifier = Modifier
@@ -285,7 +290,7 @@ fun OctagonSummaryReportDialog(
                     IconButton(
                         onClick = onDismiss,
                         modifier = Modifier
-                            .size(32.dp)
+                            .minimumInteractiveComponentSize()
                             .testTag("btn_close_summary_report")
                     ) {
                         Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = OmnisTextMuted)
@@ -295,33 +300,34 @@ fun OctagonSummaryReportDialog(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 // KPI Header Cards Row
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     MetricChip(
                         title = "Harmonie",
                         value = "${(composite * 100).toInt()}%",
                         color = OmnisEmerald,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.widthIn(min = 76.dp)
                     )
                     MetricChip(
                         title = "Odolnost",
                         value = "${(systemicAnalysis.systemicResilience * 100).toInt()}%",
                         color = if (systemicAnalysis.systemicResilience < 0.45f) OmnisRed else OmnisCyan,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.widthIn(min = 76.dp)
                     )
                     MetricChip(
                         title = "Úzké hrdlo",
                         value = "${systemicAnalysis.bottleneckDomain} ${(systemicAnalysis.bottleneckValue * 100).toInt()}%",
                         color = if (systemicAnalysis.isCriticalFailure) OmnisRed else OmnisAmber,
-                        modifier = Modifier.weight(1.2f)
+                        modifier = Modifier.widthIn(min = 92.dp)
                     )
                     MetricChip(
                         title = "Pákový bod",
                         value = systemicAnalysis.leverageDomain,
                         color = OmnisViolet,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.widthIn(min = 76.dp)
                     )
                 }
 
@@ -339,6 +345,7 @@ fun OctagonSummaryReportDialog(
                     Tab(
                         selected = selectedTab == 0,
                         onClick = { selectedTab = 0 },
+                        modifier = Modifier.heightIn(min = 48.dp),
                         text = {
                             Text(
                                 "1. Stav projektu",
@@ -351,6 +358,7 @@ fun OctagonSummaryReportDialog(
                     Tab(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
+                        modifier = Modifier.heightIn(min = 48.dp),
                         text = {
                             Text(
                                 "2. 8D Dimenze",
@@ -363,6 +371,7 @@ fun OctagonSummaryReportDialog(
                     Tab(
                         selected = selectedTab == 2,
                         onClick = { selectedTab = 2 },
+                        modifier = Modifier.heightIn(min = 48.dp),
                         text = {
                             Text(
                                 "3. Korelace & Páka",
@@ -403,10 +412,10 @@ fun OctagonSummaryReportDialog(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 // Bottom Action Buttons
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     // Copy Markdown
                     OutlinedButton(
@@ -417,8 +426,11 @@ fun OctagonSummaryReportDialog(
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = OmnisCyan),
                         border = androidx.compose.foundation.BorderStroke(1.dp, OmnisCyan),
                         shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier.weight(1f).testTag("btn_copy_summary_report")
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .widthIn(min = 108.dp)
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_copy_summary_report")
                     ) {
                         Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(4.dp))
@@ -445,8 +457,11 @@ fun OctagonSummaryReportDialog(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = OmnisEmerald),
                         shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier.weight(1.3f).testTag("btn_apply_summary_intervention")
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .widthIn(min = 136.dp)
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_apply_summary_intervention")
                     ) {
                         Icon(Icons.Default.AutoFixHigh, contentDescription = null, tint = Color.Black, modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(4.dp))
@@ -458,8 +473,10 @@ fun OctagonSummaryReportDialog(
                         onClick = onDismiss,
                         colors = ButtonDefaults.buttonColors(containerColor = OmnisBorderDark),
                         shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier.testTag("btn_close_report_modal")
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_close_report_modal")
                     ) {
                         Text("Zavřít", color = Color.White, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
                     }

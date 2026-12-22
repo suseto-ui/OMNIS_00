@@ -3,9 +3,12 @@ package com.example.ui.beginner
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -81,6 +84,7 @@ private val guideSteps = listOf(
 /**
  * Uživatelsky přívětivý průvodce krok za krokem pro začínající uživatele.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BeginnerGuideDialog(
     onDismiss: () -> Unit,
@@ -97,13 +101,47 @@ fun BeginnerGuideDialog(
             border = androidx.compose.foundation.BorderStroke(1.dp, step.color.copy(alpha = 0.6f)),
             modifier = modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .navigationBarsPadding()
+                .padding(12.dp)
                 .testTag("beginner_guide_dialog")
         ) {
             Column(
-                modifier = Modifier.padding(20.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (currentLang == AppLanguage.EN) {
+                            "STEP ${currentStepIndex + 1} OF ${guideSteps.size}"
+                        } else {
+                            "KROK ${currentStepIndex + 1} Z ${guideSteps.size}"
+                        },
+                        color = step.color,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("beginner_guide_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = if (currentLang == AppLanguage.EN) "Close guide" else "Zavřít průvodce",
+                            tint = OmnisTextLight,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
                 // Ikona kroku
                 Box(
                     modifier = Modifier
@@ -173,35 +211,48 @@ fun BeginnerGuideDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-                // Indikátor teček (kroků)
+                // Klikací indikátor teček (48.dp touch target)
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     guideSteps.forEachIndexed { idx, s ->
                         val isCurrent = idx == currentStepIndex
                         Box(
                             modifier = Modifier
-                                .size(if (isCurrent) 10.dp else 7.dp)
+                                .minimumInteractiveComponentSize()
                                 .clip(CircleShape)
-                                .background(if (isCurrent) s.color else OmnisBorderDark)
-                        )
+                                .clickable { currentStepIndex = idx }
+                                .padding(horizontal = 6.dp, vertical = 6.dp)
+                                .testTag("beginner_guide_step_dot_$idx"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(if (isCurrent) 12.dp else 8.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isCurrent) s.color else OmnisBorderDark)
+                            )
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-                // Tlačítka navigace
-                Row(
+                // Tlačítka navigace (FlowRow + 48.dp výška)
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (currentStepIndex > 0) {
                         OutlinedButton(
                             onClick = { currentStepIndex-- },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("beginner_guide_back_button"),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = OmnisTextLight),
                             border = androidx.compose.foundation.BorderStroke(1.dp, OmnisBorderDark),
                             shape = RoundedCornerShape(8.dp)
@@ -211,7 +262,12 @@ fun BeginnerGuideDialog(
                             Text(if (currentLang == AppLanguage.EN) "Back" else "Zpět", fontSize = 11.sp)
                         }
                     } else {
-                        TextButton(onClick = onDismiss) {
+                        TextButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("beginner_guide_skip_button")
+                        ) {
                             Text(if (currentLang == AppLanguage.EN) "Skip" else "Přeskočit", color = OmnisTextMuted, fontSize = 11.sp)
                         }
                     }
@@ -219,6 +275,9 @@ fun BeginnerGuideDialog(
                     if (currentStepIndex < guideSteps.size - 1) {
                         Button(
                             onClick = { currentStepIndex++ },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("beginner_guide_next_button"),
                             colors = ButtonDefaults.buttonColors(containerColor = step.color, contentColor = Color.Black),
                             shape = RoundedCornerShape(8.dp)
                         ) {
@@ -229,6 +288,9 @@ fun BeginnerGuideDialog(
                     } else {
                         Button(
                             onClick = onDismiss,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("beginner_guide_finish_button"),
                             colors = ButtonDefaults.buttonColors(containerColor = OmnisEmerald, contentColor = Color.Black),
                             shape = RoundedCornerShape(8.dp)
                         ) {
@@ -240,3 +302,4 @@ fun BeginnerGuideDialog(
         }
     }
 }
+

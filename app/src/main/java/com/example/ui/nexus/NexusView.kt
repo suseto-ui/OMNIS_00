@@ -26,6 +26,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -36,6 +37,7 @@ import com.example.agent.AgentRegistry
 import com.example.agent.NexusOrchestrator
 import com.example.ui.theme.*
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NexusView(
     query: String,
@@ -60,16 +62,28 @@ fun NexusView(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(OmnisBgDark).padding(14.dp).navigationBarsPadding()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(OmnisBgDark)
+            .navigationBarsPadding()
+            .imePadding()
+            .padding(14.dp)
+            .testTag("nexus_view_root")
+    ) {
         // Header
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.widthIn(min = 200.dp)
+            ) {
                 Icon(Icons.Default.Hub, contentDescription = null, tint = OmnisEmerald, modifier = Modifier.size(22.dp))
-                Column {
+                Column(modifier = Modifier.weight(1f, fill = false)) {
                     Text("KOGNITIVNÍ NEXUS", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace)
                     Text("Multi-agentní kolaborace a sémantický dialog", color = OmnisTextMuted, fontSize = 10.sp)
                 }
@@ -92,7 +106,8 @@ fun NexusView(
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         NexusOrchestrator.clearHistory()
                         Toast.makeText(context, "Historie Nexusu vymazána", Toast.LENGTH_SHORT).show()
-                    }
+                    },
+                    modifier = Modifier.testTag("nexus_clear_history_button")
                 ) {
                     Icon(Icons.Default.DeleteSweep, contentDescription = "Vymazat Nexus", tint = Color.Red.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
                 }
@@ -104,45 +119,43 @@ fun NexusView(
         // Agent Selection Rail
         Text("ZAPOJENÍ AGENTI V SYSTÉMU:", color = OmnisCyan, fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
         Spacer(modifier = Modifier.height(4.dp))
-        Column(
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+        FlowRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            AgentRegistry.agents.filter { it.id != "omnis_core" }.chunked(4).forEach { rowAgents ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    rowAgents.forEach { agent ->
-                        val isSelected = selectedAgentIds.contains(agent.id)
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isSelected) agent.color.copy(alpha = 0.2f) else OmnisPanelDark,
-                            border = BorderStroke(1.dp, if (isSelected) agent.color else OmnisBorderDark),
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    selectedAgentIds = if (isSelected) selectedAgentIds - agent.id else selectedAgentIds + agent.id
-                                }
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Box(modifier = Modifier.size(16.dp).background(agent.color, CircleShape))
-                                Spacer(modifier = Modifier.height(3.dp))
-                                Text(
-                                    agent.name.split("-")[0],
-                                    color = if (isSelected) Color.White else OmnisTextMuted,
-                                    fontSize = 8.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                            }
+            AgentRegistry.agents.filter { it.id != "omnis_core" }.forEach { agent ->
+                val isSelected = selectedAgentIds.contains(agent.id)
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (isSelected) agent.color.copy(alpha = 0.2f) else OmnisPanelDark,
+                    border = BorderStroke(1.dp, if (isSelected) agent.color else OmnisBorderDark),
+                    modifier = Modifier
+                        .widthIn(min = 76.dp)
+                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            selectedAgentIds = if (isSelected) selectedAgentIds - agent.id else selectedAgentIds + agent.id
                         }
+                ) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Box(modifier = Modifier.size(16.dp).background(agent.color, CircleShape))
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            agent.name.split("-")[0],
+                            color = if (isSelected) Color.White else OmnisTextMuted,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
                     }
                 }
             }
@@ -151,9 +164,10 @@ fun NexusView(
         // Akční lišta Nexusu, pokud máme výsledky
         if (history.isNotEmpty() && !isProcessing) {
             Spacer(modifier = Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (onSaveArtifact != null) {
                     OutlinedButton(
@@ -180,14 +194,12 @@ fun NexusView(
                         },
                         shape = RoundedCornerShape(6.dp),
                         border = BorderStroke(0.5.dp, OmnisEmerald),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .height(26.dp)
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Icon(Icons.Default.BookmarkAdd, contentDescription = null, tint = OmnisEmerald, modifier = Modifier.size(11.dp))
+                        Icon(Icons.Default.BookmarkAdd, contentDescription = null, tint = OmnisEmerald, modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Uložit syntézu", color = OmnisEmerald, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text("Uložit syntézu", color = OmnisEmerald, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -202,14 +214,12 @@ fun NexusView(
                         },
                         shape = RoundedCornerShape(6.dp),
                         border = BorderStroke(0.5.dp, OmnisCyan),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .height(26.dp)
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Icon(Icons.Default.Flag, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(11.dp))
+                        Icon(Icons.Default.Flag, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Vytvořit cíl", color = OmnisCyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text("Vytvořit cíl", color = OmnisCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -233,14 +243,12 @@ fun NexusView(
                     },
                     shape = RoundedCornerShape(6.dp),
                     border = BorderStroke(0.5.dp, OmnisCyan),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .height(26.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Icon(Icons.Default.Share, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(11.dp))
+                    Icon(Icons.Default.Share, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Sdílet", color = OmnisCyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text("Sdílet", color = OmnisCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
 
                 OutlinedButton(
@@ -255,14 +263,12 @@ fun NexusView(
                     },
                     shape = RoundedCornerShape(6.dp),
                     border = BorderStroke(0.5.dp, OmnisBorderDark),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .height(26.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = null, tint = OmnisTextMuted, modifier = Modifier.size(11.dp))
+                    Icon(Icons.Default.ContentCopy, contentDescription = null, tint = OmnisTextMuted, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Kopírovat", color = OmnisTextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text("Kopírovat", color = OmnisTextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

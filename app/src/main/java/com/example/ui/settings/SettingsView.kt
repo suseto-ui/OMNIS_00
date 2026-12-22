@@ -39,6 +39,7 @@ import com.example.ui.speech.VoiceGender
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsView(
     userExperienceMode: UserExperienceMode,
@@ -246,21 +247,24 @@ fun SettingsView(
                         fontWeight = FontWeight.Medium
                     )
                     Spacer(modifier = Modifier.height(6.dp))
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         VoiceGender.values().forEach { g ->
                             val isSelected = voiceGender == g
                             Button(
                                 onClick = { SpeechSettingsManager.setVoiceGender(context, g) },
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                modifier = Modifier
+                                    .widthIn(min = 96.dp)
+                                    .heightIn(min = 48.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = if (isSelected) OmnisCyan else OmnisBgDark,
                                     contentColor = if (isSelected) Color.Black else Color.White
                                 ),
                                 shape = RoundedCornerShape(6.dp),
-                                contentPadding = PaddingValues(0.dp)
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                             ) {
                                 Text(
                                     text = if (isEnglish) g.labelEn else g.labelCs,
@@ -343,9 +347,10 @@ fun SettingsView(
                     fontSize = 12.sp
                 )
 
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     AppLanguage.values().forEach { lang ->
                         val isSelected = currentLang == lang
@@ -362,12 +367,13 @@ fun SettingsView(
                                 1.dp,
                                 if (isSelected) OmnisAmber else OmnisBorderDark
                             ),
-                            modifier = Modifier.weight(1f).height(48.dp)
+                            modifier = Modifier
+                                .widthIn(min = 136.dp)
+                                .heightIn(min = 48.dp)
                         ) {
                             Row(
                                 modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 12.dp),
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center
                             ) {
@@ -646,14 +652,14 @@ fun SettingsView(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.widthIn(min = 180.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.AdminPanelSettings,
@@ -701,9 +707,10 @@ fun SettingsView(
                     HorizontalDivider(color = OmnisBorderDark, thickness = 1.dp)
 
                     // Režim sekvence klíčů: AUTO vs MANUAL
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
                             onClick = {
@@ -733,7 +740,7 @@ fun SettingsView(
                             ),
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
-                                .weight(1f)
+                                .widthIn(min = 136.dp)
                                 .heightIn(min = 48.dp)
                                 .testTag("settings_admin_mode_auto")
                         ) {
@@ -774,7 +781,7 @@ fun SettingsView(
                             ),
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
-                                .weight(1f)
+                                .widthIn(min = 136.dp)
                                 .heightIn(min = 48.dp)
                                 .testTag("settings_admin_mode_manual")
                         ) {
@@ -787,16 +794,17 @@ fun SettingsView(
                     }
 
                     // Výběr slotu klíče (3-klíčová sekvence + AUTO + Další klíč)
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
                             text = if (isEnglish) "Active Key Slot:" else "Výběr klíče v sekvenci:",
                             color = OmnisCyan,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.align(Alignment.CenterVertically)
                         )
                         OutlinedButton(
                             onClick = {
@@ -1415,9 +1423,10 @@ fun SettingsView(
                     }
                 }
 
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Button(
                         onClick = {
@@ -1437,7 +1446,10 @@ fun SettingsView(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan),
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("export_backup_button")
+                        modifier = Modifier
+                            .widthIn(min = 136.dp)
+                            .heightIn(min = 48.dp)
+                            .testTag("export_backup_button")
                     ) {
                         Icon(imageVector = Icons.Default.FileDownload, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
@@ -1459,7 +1471,10 @@ fun SettingsView(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = OmnisEmerald),
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("import_backup_button")
+                        modifier = Modifier
+                            .widthIn(min = 136.dp)
+                            .heightIn(min = 48.dp)
+                            .testTag("import_backup_button")
                     ) {
                         Icon(imageVector = Icons.Default.FileUpload, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))

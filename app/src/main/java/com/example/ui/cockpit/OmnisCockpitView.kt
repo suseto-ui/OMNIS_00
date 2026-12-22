@@ -68,6 +68,8 @@ fun OmnisCockpitView(
 
     var showCreateGoalDialog by remember { mutableStateOf(false) }
     var quickPromptText by remember { mutableStateOf("") }
+    var isHeroVisible by remember { mutableStateOf(true) }
+    var isHeroActionsExpanded by remember { mutableStateOf(false) }
 
     if (showCreateGoalDialog && onCreateGoal != null) {
         CreateGoalDialog(
@@ -200,11 +202,11 @@ fun OmnisCockpitView(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Akce + Nové vlákno a odkaz Dialektická aréna
-        Row(
+        // Akce + Nové vlákno a odkaz Dialektická aréna (FlowRow proti přetečení)
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Button(
                 onClick = {
@@ -215,7 +217,7 @@ fun OmnisCockpitView(
                 colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan, contentColor = Color.Black),
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier
-                    .weight(1f)
+                    .widthIn(min = 148.dp)
                     .heightIn(min = 48.dp)
                     .testTag("cockpit_new_thread_button")
             ) {
@@ -225,7 +227,9 @@ fun OmnisCockpitView(
                     text = "+ Nové vlákno",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
 
@@ -238,7 +242,7 @@ fun OmnisCockpitView(
                 border = BorderStroke(1.dp, OmnisViolet.copy(alpha = 0.7f)),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = OmnisViolet),
                 modifier = Modifier
-                    .weight(1f)
+                    .widthIn(min = 148.dp)
                     .heightIn(min = 48.dp)
                     .testTag("cockpit_dialectic_arena_link")
             ) {
@@ -248,58 +252,176 @@ fun OmnisCockpitView(
                     text = "Dialektická aréna",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Sci-Fi Hero Banner Card
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(130.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .testTag("hero_banner_card"),
-            colors = CardDefaults.cardColors(containerColor = OmnisCardDark),
-            border = BorderStroke(1.dp, OmnisCyan.copy(alpha = 0.4f))
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_omnis_hero_banner),
-                    contentDescription = "O.M.N.I.S. 8D Hero Banner",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            androidx.compose.ui.graphics.Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color(0xDD0B0F19))
-                            )
+        // Sci-Fi Hero Banner Card (interaktivní, rozbalitelná a bezpečně zavíratelná)
+        if (isHeroVisible) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        isHeroActionsExpanded = !isHeroActionsExpanded
+                    }
+                    .testTag("hero_banner_card"),
+                colors = CardDefaults.cardColors(containerColor = OmnisCardDark),
+                border = BorderStroke(1.dp, OmnisCyan.copy(alpha = 0.4f))
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 144.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_omnis_hero_banner),
+                            contentDescription = "O.M.N.I.S. 8D Hero Banner",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.matchParentSize()
                         )
-                )
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(12.dp)
-                ) {
-                    Text(
-                        text = "AKGE-8D COGNITIVE INTELLIGENCE",
-                        color = OmnisCyan,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontFamily = FontFamily.Monospace
-                    )
-                    Text(
-                        text = "Multidisciplinární autonomní rozhodování v reálném čase",
-                        color = Color.White.copy(alpha = 0.9f),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .background(
+                                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                                        colors = listOf(Color(0x550B0F19), Color(0xEE0B0F19))
+                                    )
+                                )
+                        )
+                        IconButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                isHeroVisible = false
+                            },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(4.dp)
+                                .minimumInteractiveComponentSize()
+                                .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                                .testTag("hero_banner_close_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Skrýt Hero kartu",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 52.dp, top = 48.dp, bottom = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "AKGE-8D COGNITIVE INTELLIGENCE",
+                                color = OmnisCyan,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Text(
+                                text = "Multidisciplinární autonomní rozhodování v reálném čase",
+                                color = Color.White.copy(alpha = 0.92f),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = if (isHeroActionsExpanded) {
+                                    "Skrýt rychlé akce ▲"
+                                } else {
+                                    "Klepnutím vyberte modul nebo akci ▼"
+                                },
+                                color = OmnisCyan.copy(alpha = 0.85f),
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(visible = isHeroActionsExpanded) {
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(OmnisPanelDark)
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onTabSwitch(matrixTargetTab)
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan, contentColor = Color.Black),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("hero_open_matrix_button")
+                            ) {
+                                Text("Otevřít 8D Matici", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onTabSwitch(OmnisTab.CHAT)
+                                },
+                                border = BorderStroke(1.dp, OmnisCyan.copy(alpha = 0.6f)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = OmnisCyan),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("hero_open_chat_button")
+                            ) {
+                                Text("Přejít do Chatu", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onTabSwitch(OmnisTab.SCENARIOS)
+                                },
+                                border = BorderStroke(1.dp, OmnisViolet.copy(alpha = 0.6f)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = OmnisViolet),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("hero_open_scenarios_button")
+                            ) {
+                                Text("Scénáře do(X)", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                 }
+            }
+        } else {
+            OutlinedButton(
+                onClick = { isHeroVisible = true },
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, OmnisCyan.copy(alpha = 0.45f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = OmnisCyan),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("hero_banner_restore_button")
+            ) {
+                Icon(Icons.Default.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Zobrazit AKGE-8D Hero kartu",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
             }
         }
 

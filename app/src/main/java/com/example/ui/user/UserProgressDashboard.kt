@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -48,6 +49,7 @@ fun UserProgressDashboard(viewModel: UserProgressViewModel = viewModel()) {
         modifier = Modifier
             .fillMaxSize()
             .background(OmnisBgDark)
+            .navigationBarsPadding()
             .padding(16.dp)
     ) {
         Surface(
@@ -152,10 +154,11 @@ fun UserProgressDashboard(viewModel: UserProgressViewModel = viewModel()) {
 
         Spacer(modifier = Modifier.height(18.dp))
 
-        Row(
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
                 text = if (isEnglish) {
@@ -180,6 +183,8 @@ fun UserProgressDashboard(viewModel: UserProgressViewModel = viewModel()) {
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
+                    softWrap = false,
+                    maxLines = 1,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                 )
             }
@@ -188,6 +193,7 @@ fun UserProgressDashboard(viewModel: UserProgressViewModel = viewModel()) {
         Spacer(modifier = Modifier.height(10.dp))
 
         LazyColumn(
+            contentPadding = PaddingValues(bottom = 80.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.weight(1f)
         ) {
@@ -195,6 +201,7 @@ fun UserProgressDashboard(viewModel: UserProgressViewModel = viewModel()) {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(10.dp))
                         .clickable {
                             selectedBadge = if (selectedBadge?.id == badge.id) null else badge
@@ -238,7 +245,10 @@ fun UserProgressDashboard(viewModel: UserProgressViewModel = viewModel()) {
                                         color = if (badge.earned) Color.White else OmnisTextMuted,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.5.sp,
-                                        fontFamily = FontFamily.Monospace
+                                        fontFamily = FontFamily.Monospace,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
                                     if (badge.earned) {
                                         Icon(

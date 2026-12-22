@@ -67,6 +67,7 @@ val dimLabels = mapOf(
     "SOC" to "Společenská akceptace"
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ScenarioPlannerView(
     currentRecord: OmnisRecord?,
@@ -179,6 +180,8 @@ fun ScenarioPlannerView(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .navigationBarsPadding()
+                    .imePadding()
                     .verticalScroll(scrollState)
                     .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
@@ -201,10 +204,10 @@ fun ScenarioPlannerView(
 
                 Spacer(modifier = Modifier.height(14.dp))
                 
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
                         "SCÉNÁŘOVÉ FAKTORY (${selectedEvents.size}/${allAvailableEvents.size})",
@@ -212,19 +215,26 @@ fun ScenarioPlannerView(
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.sp,
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.padding(vertical = 8.dp)
                     )
                     if (selectedEvents.isNotEmpty()) {
-                        Text(
-                            "Zrušit výběr",
-                            color = OmnisTextMuted,
-                            fontSize = 9.sp,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.clickable { 
+                        TextButton(
+                            onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                selectedEvents = emptySet() 
-                            }
-                        )
+                                selectedEvents = emptySet()
+                            },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("scenario_clear_selection_button")
+                        ) {
+                            Text(
+                                "Zrušit výběr",
+                                color = OmnisTextMuted,
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
                     }
                 }
 
@@ -332,13 +342,14 @@ private fun HeaderSection(
 
         IconButton(
             onClick = onAddCustomEvent,
-            modifier = Modifier.size(32.dp)
+            modifier = Modifier.testTag("scenario_add_custom_button")
         ) {
             Icon(Icons.Default.AddCircleOutline, contentDescription = "Vlastní scénář", tint = OmnisCyan, modifier = Modifier.size(22.dp))
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SimulationControls(
     steps: Int,
@@ -350,40 +361,47 @@ private fun SimulationControls(
         border = BorderStroke(1.dp, OmnisBorderDark),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
+        FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
                 "HORIZONT KROKŮ:",
                 color = OmnisTextMuted,
-                fontSize = 9.sp,
+                fontSize = 9.5.sp,
                 fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.padding(vertical = 12.dp)
             )
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(10, 20, 50).forEach { stepOption ->
                     val isSelected = steps == stepOption
                     Surface(
-                        shape = RoundedCornerShape(4.dp),
+                        shape = RoundedCornerShape(6.dp),
                         color = if (isSelected) OmnisCyan.copy(alpha = 0.2f) else Color.Transparent,
                         border = BorderStroke(0.5.dp, if (isSelected) OmnisCyan else OmnisBorderDark),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
+                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(6.dp))
                             .clickable { onStepsChange(stepOption) }
                     ) {
-                        Text(
-                            text = "${stepOption}x",
-                            color = if (isSelected) OmnisCyan else OmnisTextMuted,
-                            fontSize = 9.5.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = "${stepOption}x",
+                                color = if (isSelected) OmnisCyan else OmnisTextMuted,
+                                fontSize = 10.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
                     }
                 }
             }
@@ -447,6 +465,7 @@ private fun EventCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProjectionSection(
     forecast: List<ForecastPoint>,
@@ -464,22 +483,23 @@ private fun ProjectionSection(
     var isSynthesisExpanded by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
                 "PROJEKCE 8D MATICE V ČASE",
                 color = OmnisCyan,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.padding(vertical = 10.dp)
             )
             if (forecast.isNotEmpty() && selectedEvents.isNotEmpty()) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
                     // Konzultovat v chatu
                     if (onSendToChat != null) {
@@ -501,9 +521,9 @@ private fun ProjectionSection(
                                 }
                                 onSendToChat(prompt)
                             },
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.testTag("scenario_send_to_chat_button")
                         ) {
-                            Icon(Icons.Default.Psychology, contentDescription = "Konzultovat v chatu", tint = OmnisViolet, modifier = Modifier.size(15.dp))
+                            Icon(Icons.Default.Psychology, contentDescription = "Konzultovat v chatu", tint = OmnisViolet, modifier = Modifier.size(18.dp))
                         }
                     }
 
@@ -557,9 +577,9 @@ private fun ProjectionSection(
                                 )
                                 Toast.makeText(context, "Projekce uložena do artefaktů", Toast.LENGTH_SHORT).show()
                             },
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.testTag("scenario_save_artifact_button")
                         ) {
-                            Icon(Icons.Default.BookmarkAdd, contentDescription = "Uložit jako artefakt", tint = OmnisEmerald, modifier = Modifier.size(15.dp))
+                            Icon(Icons.Default.BookmarkAdd, contentDescription = "Uložit jako artefakt", tint = OmnisEmerald, modifier = Modifier.size(18.dp))
                         }
                     }
 
@@ -586,9 +606,9 @@ private fun ProjectionSection(
                                 onCreateGoal(goalTitle, goalDesc)
                                 Toast.makeText(context, "Vytvořen autonomní mitigační cíl", Toast.LENGTH_SHORT).show()
                             },
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.testTag("scenario_create_goal_button")
                         ) {
-                            Icon(Icons.Default.Flag, contentDescription = "Vytvořit cíl", tint = OmnisAmber, modifier = Modifier.size(15.dp))
+                            Icon(Icons.Default.Flag, contentDescription = "Vytvořit cíl", tint = OmnisAmber, modifier = Modifier.size(18.dp))
                         }
                     }
 
@@ -613,9 +633,9 @@ private fun ProjectionSection(
                             clipboardManager.setText(AnnotatedString(summary))
                             Toast.makeText(context, "Prediktivní report zkopírován", Toast.LENGTH_SHORT).show()
                         },
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.testTag("scenario_copy_report_button")
                     ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = "Kopírovat report", tint = OmnisCyan, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Default.ContentCopy, contentDescription = "Kopírovat report", tint = OmnisCyan, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -636,25 +656,27 @@ private fun ProjectionSection(
                 val tagColor = dimColors[dim] ?: OmnisCyan
 
                 Surface(
-                    shape = RoundedCornerShape(4.dp),
+                    shape = RoundedCornerShape(6.dp),
                     color = if (isSelected) tagColor.copy(alpha = 0.25f) else OmnisPanelDark,
                     border = BorderStroke(0.5.dp, if (isSelected) tagColor else OmnisBorderDark),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
+                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(6.dp))
                         .clickable { onFilterChange(dim) }
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         if (dim != "ALL") {
-                            Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(tagColor))
+                            Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(tagColor))
                         }
                         Text(
                             text = dim,
                             color = if (isSelected) tagColor else OmnisTextMuted,
-                            fontSize = 8.5.sp,
+                            fontSize = 9.5.sp,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                             fontFamily = FontFamily.Monospace
                         )
@@ -695,6 +717,8 @@ private fun ProjectionSection(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 48.dp)
                         .clickable { isSynthesisExpanded = !isSynthesisExpanded },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -866,13 +890,35 @@ fun CustomScenarioDialog(
         titleContentColor = Color.White,
         textContentColor = OmnisTextMuted,
         title = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Default.AddCircleOutline, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(20.dp))
-                Text("Vlastní Scénářová Událost", fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.AddCircleOutline, contentDescription = null, tint = OmnisCyan, modifier = Modifier.size(20.dp))
+                    Text("Vlastní Scénářová Událost", fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("scenario_custom_close_button")
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Zavřít", tint = OmnisTextMuted)
+                }
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -953,6 +999,7 @@ fun CustomScenarioDialog(
                         onConfirm(newEvent)
                     }
                 },
+                modifier = Modifier.heightIn(min = 48.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan, contentColor = Color.Black),
                 shape = RoundedCornerShape(6.dp)
             ) {
@@ -960,7 +1007,10 @@ fun CustomScenarioDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
                 Text("Zrušit", color = OmnisTextMuted, fontSize = 11.sp)
             }
         }

@@ -29,6 +29,7 @@ import com.example.engine.ApexExecutionStep
 import com.example.engine.ApexOrchestratorEngine
 import com.example.ui.theme.*
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ApexOrchestratorView(
     onRunApexQuery: (String) -> Unit = {},
@@ -47,14 +48,15 @@ fun ApexOrchestratorView(
         modifier = modifier
             .fillMaxSize()
             .background(OmnisBgDark)
+            .navigationBarsPadding()
             .padding(16.dp)
             .testTag("apex_orchestrator_container")
     ) {
-        // Header Row
-        Row(
+        // Header FlowRow
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -115,6 +117,7 @@ fun ApexOrchestratorView(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 84.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. Query Scratchpad Input Card
@@ -165,7 +168,7 @@ fun ApexOrchestratorView(
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(40.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("run_apex_execution_button")
                         ) {
                             Icon(
@@ -269,10 +272,10 @@ fun ApexOrchestratorView(
                         .testTag("q_omnis_evaluator_card")
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -327,33 +330,34 @@ fun ApexOrchestratorView(
                         Spacer(modifier = Modifier.height(10.dp))
 
                         // 4 Pillars Progress Grid
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             PillarMetricBox(
                                 label = "RAG Cosine",
                                 score = evalScore.ragCosineScore,
                                 weight = "30%",
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.widthIn(min = 120.dp)
                             )
                             PillarMetricBox(
                                 label = "8D Tensor",
                                 score = evalScore.tensorStabilityScore,
                                 weight = "25%",
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.widthIn(min = 120.dp)
                             )
                             PillarMetricBox(
                                 label = "Impact Matrix",
                                 score = evalScore.impactMatrixScore,
                                 weight = "25%",
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.widthIn(min = 120.dp)
                             )
                             PillarMetricBox(
                                 label = "Zero-Fluff",
                                 score = evalScore.zeroFluffScore,
                                 weight = "20%",
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.widthIn(min = 120.dp)
                             )
                         }
                     }

@@ -245,10 +245,10 @@ fun LiveMemoryGraph(
             Spacer(modifier = Modifier.height(10.dp))
 
             // Legenda a limity
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

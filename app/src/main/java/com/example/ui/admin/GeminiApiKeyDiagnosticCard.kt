@@ -168,12 +168,29 @@ fun GeminiApiKeyDiagnosticCard(
             onDismissRequest = { pendingDeleteSlot = null },
             containerColor = OmnisPanelDark,
             title = {
-                Text(
-                    text = "Odstranit klíč ze Server Vaultu?",
-                    color = MaterialTheme.colorScheme.error,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Odstranit klíč ze Server Vaultu?",
+                        color = MaterialTheme.colorScheme.error,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { pendingDeleteSlot = null },
+                        modifier = Modifier.testTag("vault_delete_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Zavřít dialog",
+                            tint = OmnisTextMuted
+                        )
+                    }
+                }
             },
             text = {
                 Text(
@@ -1548,9 +1565,9 @@ private fun VaultSlotRow(
                 )
             }
             Spacer(modifier = Modifier.height(4.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 TextButton(
@@ -1575,7 +1592,6 @@ private fun VaultSlotRow(
                         fontFamily = FontFamily.Monospace
                     )
                 }
-                Spacer(modifier = Modifier.weight(1f))
                 OutlinedButton(
                     onClick = onDeleteKey,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),

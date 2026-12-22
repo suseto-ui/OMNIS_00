@@ -49,6 +49,7 @@ fun AutonomousDiagnosticView(
         modifier = modifier
             .fillMaxSize()
             .background(OmnisBgDark)
+            .navigationBarsPadding()
             .padding(14.dp)
             .testTag("autonomous_diagnostic_view_root"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -128,9 +129,11 @@ fun AutonomousDiagnosticView(
                     fontFamily = FontFamily.Monospace
                 )
 
-                Row(
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceAround
+                    horizontalArrangement = Arrangement.SpaceAround,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     DiagnosticMetricChip("Euler χ", topoResult.metrics.eulerCharacteristic.toString(), topoResult.metrics.eulerCharacteristic in -4..6)
                     DiagnosticMetricChip("Betti β₁", topoResult.metrics.betti1.toString(), topoResult.metrics.betti1 in 0..7)
@@ -158,16 +161,18 @@ fun AutonomousDiagnosticView(
         }
 
         // 3. Quick Action Buttons
-        Row(
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Button(
                 onClick = { AutonomousRemediationEngine.forceRemediationScan() },
                 colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan),
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier
-                    .weight(1f)
+                    .widthIn(min = 128.dp)
                     .heightIn(min = 48.dp)
                     .testTag("force_remediation_button")
             ) {
@@ -182,7 +187,7 @@ fun AutonomousDiagnosticView(
                 border = BorderStroke(1.dp, OmnisRed),
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier
-                    .weight(1f)
+                    .widthIn(min = 128.dp)
                     .heightIn(min = 48.dp)
                     .testTag("inject_stress_button")
             ) {
@@ -272,10 +277,11 @@ private fun RemediationHistoryItem(record: AutoRemediationRecord) {
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Default.CheckCircle, contentDescription = null, tint = OmnisEmerald, modifier = Modifier.size(14.dp))

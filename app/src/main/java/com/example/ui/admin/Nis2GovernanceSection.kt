@@ -3,6 +3,8 @@ package com.example.ui.admin
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,6 +38,7 @@ import com.example.security.nis2.Nis2RiskGovernanceManager
 import com.example.security.nis2.SecurityEvent
 import com.example.security.nis2.SiemSecurityDispatcher
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Nis2GovernanceSection() {
     val riskSummary by Nis2RiskGovernanceManager.riskSummary.collectAsStateWithLifecycle()
@@ -102,9 +105,10 @@ fun Nis2GovernanceSection() {
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     MetricBadge(label = "OIDC Pokrytí", value = "${riskSummary.oidcMigrationProgressPct.toInt()}%")
                     MetricBadge(label = "Plošné MFA", value = "${riskSummary.mfaEnforcementCoveragePct.toInt()}%")
@@ -135,9 +139,9 @@ fun Nis2GovernanceSection() {
                             .fillMaxWidth()
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(text = asset.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                             Text(text = "${asset.type} • ${asset.securityZone}", fontSize = 12.sp, color = Color.Gray)
                         }
@@ -175,9 +179,9 @@ fun Nis2GovernanceSection() {
                             .fillMaxWidth()
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(text = "${sbom.componentName} (v${sbom.version})", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             Text(text = "Dodavatel: ${sbom.vendorOrSupplier} • ${sbom.license}", fontSize = 11.sp, color = Color.Gray)
                         }

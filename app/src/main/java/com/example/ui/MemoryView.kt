@@ -32,6 +32,7 @@ import java.util.Locale
 /**
  * Zobrazení dlouhodobé paměti a historie kognitivních záznamů s podporou sémantické RAG mezipaměti.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MemoryView(
     records: List<OmnisRecord>,
@@ -81,6 +82,8 @@ fun MemoryView(
         modifier = modifier
             .fillMaxSize()
             .background(OmnisBgDark)
+            .navigationBarsPadding()
+            .imePadding()
             .padding(14.dp)
             .testTag("memory_view")
     ) {
@@ -102,33 +105,38 @@ fun MemoryView(
         Spacer(modifier = Modifier.height(10.dp))
 
         // Sub-tabs Navigation Bar
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             FilterChip(
                 selected = activeTab == 0,
                 onClick = { activeTab = 0 },
-                label = { Text("HISTORIE & RAG HUD", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                label = { Text("HISTORIE & RAG HUD", fontSize = 11.sp, fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1) },
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = OmnisCyan,
                     selectedLabelColor = Color.Black,
                     containerColor = OmnisPanelDark,
                     labelColor = OmnisTextMuted
                 ),
-                modifier = Modifier.testTag("memory_subtab_history")
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("memory_subtab_history")
             )
             FilterChip(
                 selected = activeTab == 1,
                 onClick = { activeTab = 1 },
-                label = { Text("64D VEKTORY & RADAR", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                label = { Text("64D VEKTORY & RADAR", fontSize = 11.sp, fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1) },
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = OmnisEmerald,
                     selectedLabelColor = Color.Black,
                     containerColor = OmnisPanelDark,
                     labelColor = OmnisTextMuted
                 ),
-                modifier = Modifier.testTag("memory_subtab_vectors")
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("memory_subtab_vectors")
             )
         }
 
@@ -197,7 +205,7 @@ fun MemoryView(
                     LazyColumn(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(bottom = 24.dp)
+                        contentPadding = PaddingValues(bottom = 80.dp)
                     ) {
                         items(filteredRecords, key = { it.id }) { record ->
                             Card(
@@ -206,13 +214,14 @@ fun MemoryView(
                                 border = BorderStroke(1.dp, OmnisBorderDark),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
                                     .clickable { onItemClick(record) }
                             ) {
                                 Column(modifier = Modifier.padding(12.dp)) {
-                                    Row(
+                                    FlowRow(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,

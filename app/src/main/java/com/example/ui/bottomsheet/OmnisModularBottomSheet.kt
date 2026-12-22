@@ -819,6 +819,7 @@ private fun SystemIntelligenceModule(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ContractOcrModule(
     isEnglish: Boolean,
@@ -854,7 +855,7 @@ private fun ContractOcrModule(
             label = { Text(if (isEnglish) "Contract, scan, or T&C text" else "Text smlouvy, skenu nebo VOP", fontSize = 11.sp) },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(110.dp),
+                .heightIn(min = 110.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor = Color.White,
                 unfocusedTextColor = Color.White,
@@ -865,9 +866,10 @@ private fun ContractOcrModule(
             )
         )
 
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Button(
                 onClick = {
@@ -882,7 +884,7 @@ private fun ContractOcrModule(
                 shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan.copy(alpha = 0.25f), contentColor = OmnisCyan),
                 modifier = Modifier
-                    .weight(1f)
+                    .widthIn(min = 104.dp)
                     .heightIn(min = 48.dp)
             ) {
                 Text(if (isEnglish) "Clean Noise" else "Vyčistit šum", fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -926,7 +928,7 @@ private fun ContractOcrModule(
                 shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = OmnisViolet.copy(alpha = 0.25f), contentColor = OmnisViolet),
                 modifier = Modifier
-                    .weight(1f)
+                    .widthIn(min = 112.dp)
                     .heightIn(min = 48.dp)
             ) {
                 Text(if (isEnglish) "Verify ID/IBAN" else "Ověřit IČO/IBAN", fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -946,7 +948,7 @@ private fun ContractOcrModule(
                 shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = OmnisEmerald.copy(alpha = 0.25f), contentColor = OmnisEmerald),
                 modifier = Modifier
-                    .weight(1f)
+                    .widthIn(min = 104.dp)
                     .heightIn(min = 48.dp)
             ) {
                 Text(if (isEnglish) "Audit T&C" else "Audit VOP (OZ)", fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -1026,6 +1028,7 @@ private fun ContractOcrModule(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PdfProtocolModule(
     isEnglish: Boolean,
@@ -1065,12 +1068,16 @@ private fun PdfProtocolModule(
             fontFamily = FontFamily.Monospace
         )
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             OutlinedTextField(
                 value = opponentParty,
                 onValueChange = { opponentParty = it },
                 label = { Text(if (isEnglish) "Counterparty (Seller)" else "Protistrana (Prodejce)", fontSize = 10.sp) },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.widthIn(min = 180.dp),
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = Color.White,
@@ -1083,7 +1090,7 @@ private fun PdfProtocolModule(
                 value = claimAmount,
                 onValueChange = { claimAmount = it.filter { ch -> ch.isDigit() || ch == '.' } },
                 label = { Text(if (isEnglish) "Amount (CZK)" else "Částka (Kč)", fontSize = 10.sp) },
-                modifier = Modifier.width(110.dp),
+                modifier = Modifier.widthIn(min = 110.dp),
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = Color.White,
@@ -1094,9 +1101,10 @@ private fun PdfProtocolModule(
             )
         }
 
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             val tabs = if (isEnglish) {
                 listOf("1. Filing (PDF)", "2. Cover Email", "3. Chronology")
@@ -1111,17 +1119,15 @@ private fun PdfProtocolModule(
                     color = if (isSel) OmnisCyan.copy(alpha = 0.2f) else OmnisPanelDark,
                     border = BorderStroke(1.dp, if (isSel) OmnisCyan else OmnisBorderDark),
                     modifier = Modifier
-                        .weight(1f)
+                        .widthIn(min = 104.dp)
                         .heightIn(min = 48.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                         Text(
                             text = title,
                             color = if (isSel) OmnisCyan else OmnisTextMuted,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
@@ -1151,7 +1157,11 @@ private fun PdfProtocolModule(
             }
         }
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Button(
                 onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -1166,7 +1176,7 @@ private fun PdfProtocolModule(
                 shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = OmnisBorderDark),
                 modifier = Modifier
-                    .weight(1f)
+                    .widthIn(min = 96.dp)
                     .heightIn(min = 48.dp)
             ) {
                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
@@ -1195,7 +1205,7 @@ private fun PdfProtocolModule(
                 shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = OmnisViolet),
                 modifier = Modifier
-                    .weight(1f)
+                    .widthIn(min = 104.dp)
                     .heightIn(min = 48.dp)
             ) {
                 Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(14.dp))
@@ -1208,7 +1218,7 @@ private fun PdfProtocolModule(
                 shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = OmnisCyan, contentColor = Color.Black),
                 modifier = Modifier
-                    .weight(1f)
+                    .widthIn(min = 96.dp)
                     .heightIn(min = 48.dp)
             ) {
                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(14.dp))

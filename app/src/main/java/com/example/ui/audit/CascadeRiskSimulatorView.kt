@@ -128,7 +128,7 @@ fun CascadeRiskSimulatorView(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 36.dp),
+            contentPadding = PaddingValues(bottom = 80.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. Dynamic Octagon Tension Canvas Card

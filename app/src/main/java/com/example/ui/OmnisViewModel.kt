@@ -122,7 +122,9 @@ class OmnisViewModel @JvmOverloads constructor(
         com.example.auth.OmnisAuthService.logout(getApplication())
         com.example.config.DynamicRuntimeConfigManager.clearOnLogout()
         _userProfile.value = null
+        tabBackStack.clear()
         activeTab.value = OmnisTab.CHAT
+        updateCanNavigateBack()
         chatFailureState.value = null
         pendingGatewayReview.value = null
         pendingOpenServerVault.value = false
@@ -131,8 +133,21 @@ class OmnisViewModel @JvmOverloads constructor(
 
     fun switchToUserPreview(): Boolean {
         val switched = com.example.auth.OmnisAuthService.setPreviewAsUser(true)
-        if (switched && isAdminOnlyTab(activeTab.value)) {
-            activeTab.value = OmnisTab.CHAT
+        if (switched) {
+            val filtered = tabBackStack.filterNot { isAdminOnlyTab(it) }
+            tabBackStack.clear()
+            filtered.forEach { tab ->
+                if (tabBackStack.lastOrNull() != tab) {
+                    tabBackStack.addLast(tab)
+                }
+            }
+            if (isAdminOnlyTab(activeTab.value)) {
+                activeTab.value = OmnisTab.CHAT
+            }
+            while (tabBackStack.lastOrNull() == activeTab.value) {
+                tabBackStack.removeLast()
+            }
+            updateCanNavigateBack()
         }
         return switched
     }
@@ -175,8 +190,14 @@ class OmnisViewModel @JvmOverloads constructor(
     }
 
     // Navigation & UX Mode
+    private val tabBackStack = ArrayDeque<OmnisTab>()
     val activeTab = MutableStateFlow(OmnisTab.CHAT)
+    val canNavigateBack = MutableStateFlow(false)
     val userExperienceMode = MutableStateFlow(UserExperienceMode.STANDARD)
+
+    private fun updateCanNavigateBack() {
+        canNavigateBack.value = tabBackStack.isNotEmpty() || activeTab.value != OmnisTab.CHAT
+    }
 
     data class ChatFailureState(
         val userMessage: String,
@@ -259,18 +280,48 @@ class OmnisViewModel @JvmOverloads constructor(
     fun setTab(tab: OmnisTab) {
         // PROČ: Použití effectiveRole() blokuje admin routy i během klientského náhledu Switch to User.
         val role = com.example.auth.OmnisAuthService.effectiveRole()
-        if (role == UserRole.STANDARD_USER && isAdminOnlyTab(tab)) {
-            activeTab.value = OmnisTab.CHAT
+        val resolvedTab = if (role == UserRole.STANDARD_USER && isAdminOnlyTab(tab)) {
+            OmnisTab.CHAT
         } else {
-            activeTab.value = tab
+            tab
         }
+        val current = activeTab.value
+        if (resolvedTab == current) {
+            updateCanNavigateBack()
+            return
+        }
+        if (tabBackStack.lastOrNull() != current) {
+            if (tabBackStack.size >= 32) {
+                tabBackStack.removeFirst()
+            }
+            tabBackStack.addLast(current)
+        }
+        activeTab.value = resolvedTab
+        updateCanNavigateBack()
     }
 
     fun popTab(tab: OmnisTab = OmnisTab.CHAT): Boolean {
-        if (activeTab.value != OmnisTab.CHAT) {
-            activeTab.value = OmnisTab.CHAT
+        val role = com.example.auth.OmnisAuthService.effectiveRole()
+        while (tabBackStack.isNotEmpty()) {
+            val previous = tabBackStack.removeLast()
+            val allowed = !(role == UserRole.STANDARD_USER && isAdminOnlyTab(previous))
+            if (allowed && previous != activeTab.value) {
+                activeTab.value = previous
+                updateCanNavigateBack()
+                return true
+            }
+        }
+        val fallbackTab = if (role == UserRole.STANDARD_USER && isAdminOnlyTab(tab)) {
+            OmnisTab.CHAT
+        } else {
+            tab
+        }
+        if (activeTab.value != fallbackTab) {
+            activeTab.value = fallbackTab
+            updateCanNavigateBack()
             return true
         }
+        updateCanNavigateBack()
         return false
     }
 
@@ -418,7 +469,7 @@ class OmnisViewModel @JvmOverloads constructor(
     fun applyShareToChatInput() {
         val payload = _pendingSharePayload.value ?: return
         _pendingSharePayload.value = null
-        activeTab.value = OmnisTab.CHAT
+        setTab(OmnisTab.CHAT)
 
         val draft = buildString {
             payload.subject?.let { appendLine(it) }
@@ -439,7 +490,7 @@ class OmnisViewModel @JvmOverloads constructor(
     fun summarizeSharedPayload() {
         val payload = _pendingSharePayload.value ?: return
         _pendingSharePayload.value = null
-        activeTab.value = OmnisTab.CHAT
+        setTab(OmnisTab.CHAT)
 
         viewModelScope.launch {
             isOcrLoading.value = true
@@ -458,7 +509,7 @@ class OmnisViewModel @JvmOverloads constructor(
     fun extractShareOcrOrPdf() {
         val payload = _pendingSharePayload.value ?: return
         _pendingSharePayload.value = null
-        activeTab.value = OmnisTab.CHAT
+        setTab(OmnisTab.CHAT)
 
         val targetAttachment = payload.attachments.firstOrNull { it.isPdf || it.isImage }
         if (targetAttachment == null) {
@@ -482,7 +533,7 @@ class OmnisViewModel @JvmOverloads constructor(
     fun analyzeSharedRisks() {
         val payload = _pendingSharePayload.value ?: return
         _pendingSharePayload.value = null
-        activeTab.value = OmnisTab.CHAT
+        setTab(OmnisTab.CHAT)
 
         viewModelScope.launch {
             isOcrLoading.value = true
@@ -1173,7 +1224,7 @@ class OmnisViewModel @JvmOverloads constructor(
         activeThreadTitle.value = record.threadTitle
         chatViewModel.activeThreadId.value = record.threadId
         chatViewModel.activeThreadTitle.value = record.threadTitle
-        activeTab.value = OmnisTab.CHAT
+        setTab(OmnisTab.CHAT)
         scrollToId.value = record.id
     }
 
