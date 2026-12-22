@@ -62,7 +62,6 @@ from backend.security.rate_limit_guard import (
     get_inference_timeout_seconds,
     rate_limiter,
     run_with_timeout,
-    validate_model_against_registry,
 )
 
 logging.basicConfig(level=logging.INFO)

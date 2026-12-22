@@ -53,7 +53,7 @@ def _chunk_text(text: str, chunk_size: int = 500, overlap: int = 100) -> List[st
     clean_text = text.strip()
     if len(clean_text) <= chunk_size:
         return [clean_text] if clean_text else []
-    
+
     chunks: List[str] = []
     start = 0
     while start < len(clean_text):
@@ -145,7 +145,7 @@ async def ingest_document_text(
     """Rozdělí text na sémantické bloky a asynchronně je uloží s vektorovým indexem."""
     doc_id = str(uuid.uuid4())
     chunks = _chunk_text(payload.content, payload.chunk_size, payload.chunk_overlap)
-    
+
     if not chunks:
         raise HTTPException(status_code=400, detail="Obsah dokumentu je prázdný.")
 

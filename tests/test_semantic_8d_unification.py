@@ -11,7 +11,6 @@ Ověřuje:
 from __future__ import annotations
 
 import asyncio
-import importlib.util
 import math
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock

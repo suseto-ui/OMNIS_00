@@ -74,7 +74,7 @@ def _calculate_consensus(perspectives: List[AgentPerspective]) -> tuple[float, s
         "MODIFY": 0.35,
         "CHALLENGE": 0.05,
     }
-    
+
     total_weighted_score = 0.0
     total_weights = 0.0
     penalties: List[str] = []

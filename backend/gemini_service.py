@@ -974,11 +974,11 @@ class GeminiCognitiveService:
 
         # Odstranění markdown bloků ```json ... ``` nebo ``` ... ```
         cleaned_text = re.sub(r"```(?:json)?\s*(.*?)\s*```", r"\1", text_content, flags=re.DOTALL).strip()
-        
+
         # Hledání nejširšího JSON objektu pomocí vyvážených složených závorek
         start_idx = cleaned_text.find('{')
         end_idx = cleaned_text.rfind('}')
-        
+
         if start_idx == -1 or end_idx == -1 or end_idx < start_idx:
             # Fallback na původní regex pro jednoduché případy
             match = re.search(r"\{.*\}", cleaned_text, re.DOTALL)
@@ -1087,7 +1087,7 @@ class GeminiCognitiveService:
 
         data["cognitive_process"] = str(data.get("cognitive_process") or "[Hard-Coded Enforcement] Kognitivní řetězec byl automaticky rekonstruován.")
         data["answer"] = str(data.get("answer") or "Chyba struktury: Odpověď nemohla být korektně dekonstruována.")
-        
+
         fups = data.get("follow_up_questions")
         if not isinstance(fups, list):
             fups = [
@@ -1100,7 +1100,7 @@ class GeminiCognitiveService:
         im = data.get("impact_matrix") or {}
         if not isinstance(im, dict):
             im = {}
-        
+
         sys_val = im.get("sys") or im.get("economic_viability") or 0.5
         econ_val = im.get("econ") or im.get("eco_social_regeneration") or 0.5
         psych_val = im.get("psych") or im.get("psychological_acceptability") or 0.5
@@ -1109,7 +1109,7 @@ class GeminiCognitiveService:
         sec_val = im.get("sec") or 0.5
         phys_val = im.get("phys") or 0.5
         soc_val = im.get("soc") or 0.5
-        
+
         def safe_float(v) -> float:
             try:
                 val = float(v)
@@ -1137,11 +1137,11 @@ class GeminiCognitiveService:
         cf = data.get("consequence_forensics") or {}
         if not isinstance(cf, dict):
             cf = {}
-        
+
         vectors = cf.get("identified_vectors") or []
         if not isinstance(vectors, list):
             vectors = []
-        
+
         cleaned_vectors = []
         for v in vectors:
             if isinstance(v, dict):
@@ -1154,7 +1154,7 @@ class GeminiCognitiveService:
                     "cascade_timeline": str(v.get("cascade_timeline") or "T+30_days"),
                     "entropy_impact": safe_float(v.get("entropy_impact") or 0.05)
                 })
-        
+
         if not cleaned_vectors:
             cleaned_vectors.append({
                 "domain": "Všeobecná bezpečnost",

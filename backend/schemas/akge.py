@@ -13,8 +13,6 @@ import logging
 import math
 import os
 import uuid
-
-logger = logging.getLogger("omnis.schemas.akge")
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -22,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from backend.csr_graph import SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS
 
+logger = logging.getLogger("omnis.schemas.akge")
 
 PRIORITY_PROFILES: Dict[str, Dict[str, float]] = {
     "Balanced Core": {

@@ -1,7 +1,7 @@
 from __future__ import annotations
 from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
-from pydantic import BaseModel, Field, EmailStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, EmailStr, field_validator
 
 # ==========================================================
 # User & Auth Schémata
@@ -314,6 +314,27 @@ class QueryRequest(BaseModel):
         return validate_domain_weights_strict(v)
 
 
+OmnisQueryRequest = QueryRequest
+
+
+class OmnisV3ProcessRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    user_input: str = Field(..., min_length=1, max_length=16000)
+    model: Optional[str] = None
+    key_slot: Optional[str] = None
+    experience_mode: Optional[str] = "STANDARD"
+    eco_mode: Optional[bool] = None
+
+    @field_validator("model", "key_slot", "experience_mode", mode="before")
+    @classmethod
+    def _coerce_blank_to_none(cls, v: Any) -> Any:
+        if v is None:
+            return None
+        cleaned = str(v).strip()
+        return cleaned or None
+
+
 class ImpactMatrixScores(BaseModel):
     sys: float = 0.5
     econ: float = 0.5
@@ -501,6 +522,9 @@ class OmnisEntityIngestion(BaseModel):
     omnis_entity_id: str
     fundamental_purpose: str
     epistemic_data_layer: EpistemicDataLayer = Field(default_factory=EpistemicDataLayer)
+
+
+from backend.security.rate_limit_guard import CascadeInferenceRequest
 
 
 
