@@ -86,31 +86,31 @@ object Omnis8dFusionEngine {
         record: OmnisRecord,
         telemetry: OmnisPhysicalTelemetryBridge.PhysicalTelemetrySnapshot
     ): Omnis8dVector {
-        // 1. Sys (Systémové inž.): 60% sémantika LLM + 40% stav paměti RAM a systémového běhu
+        // 1. Sys (Systémová topologie a vazby): 60% sémantika LLM + 40% stav paměti RAM a systémového běhu
         val memoryStability = (1.0f - telemetry.memoryPressure).coerceIn(0.1f, 1.0f)
         val fusedSys = (record.valSys * 0.60f + memoryStability * 0.40f).coerceIn(0.05f, 1.0f)
 
-        // 2. Econ (Ekonomie & Efektivita): 70% sémantika LLM + 30% energetická/datová úspora
+        // 2. Econ (Ekonomika zdrojů a energie): 70% sémantika LLM + 30% energetická/datová úspora
         val energyEfficiency = if (telemetry.isCharging) 0.90f else (telemetry.batteryLevel * 0.85f).coerceIn(0.2f, 0.95f)
         val fusedEcon = (record.valEcon * 0.70f + energyEfficiency * 0.30f).coerceIn(0.05f, 1.0f)
 
-        // 3. Psych (Kognice & Etika): 90% sémantika LLM + 10% stabilita operátora
+        // 3. Psych (Kognitivní a rozhodovací zátěž): 90% sémantika LLM + 10% stabilita operátora
         val fusedPsych = record.valPsych.coerceIn(0.05f, 1.0f)
 
-        // 4. Eco (Ekologie): 50% sémantika LLM + 50% kalkulovaný ekologický vektor z telemetrie
+        // 4. Eco (Udržitelnost a entropie systému): 50% sémantika LLM + 50% kalkulovaný vektor udržitelnosti z telemetrie
         val fusedEco = (record.valEco * 0.50f + telemetry.calculatedEcoVector * 0.50f).coerceIn(0.05f, 1.0f)
 
-        // 5. Law (Právo & Soulad): 90% sémantika LLM + 10% systémová compliance
+        // 5. Law (Pravidla, invarianty a limity): 90% sémantika LLM + 10% systémová compliance
         val fusedLaw = record.valLaw.coerceIn(0.05f, 1.0f)
 
-        // 6. Sec (Zero-Trust): 70% sémantika LLM + 30% síťová bezpečnost (latence + zabezpečení)
+        // 6. Sec (Adversariální odolnost a selhání): 70% sémantika LLM + 30% síťová bezpečnost (latence + zabezpečení)
         val networkSecurityScore = if (telemetry.isWifiConnected) 0.85f else 0.70f
         val fusedSec = (record.valSec * 0.70f + networkSecurityScore * 0.30f).coerceIn(0.05f, 1.0f)
 
-        // 7. Phys (Termodynamika & Zátěž): 40% sémantika LLM + 60% reálná fyzikální zátěž hardwaru
+        // 7. Phys (Fyzická a exekuční realita): 40% sémantika LLM + 60% reálná fyzikální zátěž hardwaru
         val fusedPhys = (record.valPhys * 0.40f + telemetry.calculatedPhysVector * 0.60f).coerceIn(0.05f, 1.0f)
 
-        // 8. Soc (Sociální dopad): 90% sémantika LLM
+        // 8. Soc (Dopad na aktéry a rozhraní): 90% sémantika LLM
         val fusedSoc = record.valSoc.coerceIn(0.05f, 1.0f)
 
         return Omnis8dVector(
@@ -188,14 +188,14 @@ object Omnis8dFusionEngine {
 
         val alerts = mutableListOf<AnomalyAlert>()
         val dimKeys = listOf(
-            Triple("Sys", "Systémové inž.", Color(0xFF60A5FA)),
-            Triple("Econ", "Ekonomie", Color(0xFFFBBF24)),
-            Triple("Psych", "Kognice & Etika", Color(0xFFC084FC)),
-            Triple("Eco", "Ekologie", Color(0xFF34D399)),
-            Triple("Law", "Právo & Soulad", Color(0xFFFB7185)),
-            Triple("Sec", "Zero-Trust", Color(0xFFEF4444)),
-            Triple("Phys", "Termodynamika", Color(0xFFFB923C)),
-            Triple("Soc", "Sociální dopad", Color(0xFFF472B6))
+            Triple("Sys", "Systémová topologie", Color(0xFF60A5FA)),
+            Triple("Econ", "Ekonomika zdrojů", Color(0xFFFBBF24)),
+            Triple("Psych", "Kognitivní zátěž", Color(0xFFC084FC)),
+            Triple("Eco", "Entropie a dluh", Color(0xFF34D399)),
+            Triple("Law", "Pravidla a limity", Color(0xFFFB7185)),
+            Triple("Sec", "Odolnost a selhání", Color(0xFFEF4444)),
+            Triple("Phys", "Exekuční realita", Color(0xFFFB923C)),
+            Triple("Soc", "Dopad na aktéry", Color(0xFFF472B6))
         )
 
         for ((key, name, color) in dimKeys) {
@@ -223,7 +223,7 @@ object Omnis8dFusionEngine {
                     "Eco" -> "Zvýšená energetická stopa. Zařízení není připojeno ke stabilnímu napájení s efektivní sítí."
                     "Law" -> "Možný rozpor s normami nebo bezpečnostními směrnicemi (NIS2/AI Act)."
                     "Sec" -> "Detekováno narušení bezpečnostního perimetru nebo nestabilní síťové spojení."
-                    "Phys" -> "Vysoká teplota zařízení nebo nadměrná latence I/O. Nutná termodynamická stabilizace."
+                    "Phys" -> "Vysoká teplota zařízení nebo nadměrná latence I/O. Nutné snížit exekuční zátěž a hlídat limity API."
                     "Soc" -> "Potenciální polarizační drift výstupu. Proveďte dialektickou harmonizaci."
                     else -> "Doporučeno provést rekalibraci 8D kognitivního tenzoru."
                 }
@@ -251,45 +251,45 @@ object Omnis8dFusionEngine {
      */
     fun evaluateFriction(vector: Omnis8dVector): List<DomainFrictionPair> {
         val pairs = listOf(
-            // 1. Bezpečnost (Sec) vs. Psychologie / Uživatelská přívětivost (Psych)
-            Pair("Sec" to "Zero-Trust", "Psych" to "Kognice & Důvěra") to { v: Omnis8dVector ->
+            // 1. Adversariální odolnost (Sec) vs. Kognitivní zátěž (Psych)
+            Pair("Sec" to "Odolnost a selhání", "Psych" to "Kognitivní zátěž") to { v: Omnis8dVector ->
                 val diff = abs(v.sec - v.psych)
                 val isHighSecLowPsych = v.sec > 0.8f && v.psych < 0.5f
                 val friction = if (isHighSecLowPsych) diff * 1.2f else diff * 0.7f
                 Triple(
                     friction.coerceIn(0f, 1f),
                     if (friction > 0.4f) "TŘENÍ (PŘÍSNÝ PROTOKOL)" else "SYNERGIE",
-                    "Extrémní bezpečnostní restrikce mohou vést k frustraci operátora nebo degradaci UX."
+                    "Extrémní bezpečnostní restrikce mohou zvyšovat kognitivní tření operátora a chybovost."
                 )
             },
-            // 2. Termodynamika/Fyzická zátěž (Phys) vs. Ekologie (Eco)
-            Pair("Phys" to "Termodynamika", "Eco" to "Ekologie") to { v: Omnis8dVector ->
+            // 2. Exekuční realita (Phys) vs. Udržitelnost a entropie (Eco)
+            Pair("Phys" to "Exekuční realita", "Eco" to "Entropie a dluh") to { v: Omnis8dVector ->
                 val diff = abs(v.phys - v.eco)
                 val friction = diff.coerceIn(0f, 1f)
                 Triple(
                     friction,
                     if (friction > 0.35f) "ENERGETICKÁ DIVERGENCE" else "HARMONIE",
-                    "Vysoká zátěž procesoru a baterie zhoršuje celkovou energetickou efektivitu modelu."
+                    "Vysoká zátěž CPU, paměti a I/O urychluje provozní degradaci a zvyšuje technický dluh."
                 )
             },
-            // 3. Systémová modularita (Sys) vs. Ekonomická nákladovost (Econ)
-            Pair("Sys" to "Systémové inž.", "Econ" to "Ekonomie") to { v: Omnis8dVector ->
+            // 3. Systémová topologie (Sys) vs. Ekonomika zdrojů (Econ)
+            Pair("Sys" to "Systémová topologie", "Econ" to "Ekonomika zdrojů") to { v: Omnis8dVector ->
                 val diff = abs(v.sys - v.econ)
                 val friction = (diff * 0.8f).coerceIn(0f, 1f)
                 Triple(
                     friction,
                     if (friction > 0.4f) "STRUKTURÁLNÍ NÁKLADY" else "OPTIMÁLNÍ VÝKON",
-                    "Komplexní modulární pipeline zvyšuje spotřebu zdrojů a režii dotazování."
+                    "Složité vazby a stavové závislosti zvyšují spotřebu tokenů, času i provozní režii."
                 )
             },
-            // 4. Legislativa (Law) vs. Sociální dynamika (Soc)
-            Pair("Law" to "Právo & Soulad", "Soc" to "Sociální dopad") to { v: Omnis8dVector ->
+            // 4. Pravidla a limity (Law) vs. Dopad na aktéry (Soc)
+            Pair("Law" to "Pravidla a limity", "Soc" to "Dopad na aktéry") to { v: Omnis8dVector ->
                 val diff = abs(v.law - v.soc)
                 val friction = diff.coerceIn(0f, 1f)
                 Triple(
                     friction,
-                    if (friction > 0.45f) "REGULAČNÍ ROZPOR" else "SPOLEČENSKÝ KONSENZUS",
-                    "Právní omezení mohou kolidovat s požadavky na dynamickou adaptaci v sociálním kontextu."
+                    if (friction > 0.45f) "REGULAČNÍ ROZPOR" else "SHODA AKTÉRŮ",
+                    "Tvrdé invarianty a SLA mohou kolidovat s očekáváním uživatelů, týmu nebo externích rozhraní."
                 )
             }
         )

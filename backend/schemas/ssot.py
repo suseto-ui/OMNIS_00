@@ -1,5 +1,5 @@
 """
-O.M.N.I.S. Kanonické SSOT datové kontrakty (v4.5.1-GA)
+O.M.N.I.S. Kanonické SSOT datové kontrakty (v4.6.0-GA)
 Poskytuje jednotné enumy, topologické/entropické invarianty, telemetrii kaskády LLM
 a snapshot Server Vaultu pro FastAPI i bez-Pydantic testovací prostředí.
 """
@@ -62,9 +62,19 @@ class EntropyStatus(StrEnum):
     BLOCKED = "BLOCKED"
 
 
+class RetryScope(StrEnum):
+    BURST = "BURST"
+    DAILY_QUOTA = "DAILY_QUOTA"
+
+
 SHANNON_ENTROPY_WARNING_THRESHOLD = 1.90
 SHANNON_ENTROPY_BIFURCATION_LIMIT = 2.08
 STRESS_TENSOR_SIGMA_HARD_LIMIT = 0.85
+RETRY_AFTER_BURST_MIN_SECONDS = 5
+RETRY_AFTER_BURST_MAX_SECONDS = 300
+RETRY_AFTER_DAILY_MIN_SECONDS = 5
+RETRY_AFTER_DAILY_MAX_SECONDS = 86400
+DEFAULT_429_RETRY_AFTER_SECONDS = 15
 
 SLOT_ALIAS_MAP: Dict[str, str] = {
     "GEMINI_API_KEY": "GEMINI_PRIMARY",
@@ -149,6 +159,7 @@ if HAS_PYDANTIC:
         latency_ms: int = Field(ge=0)
         error_code: Optional[str] = None
         error_detail: Optional[str] = None
+        retry_scope: Optional[RetryScope] = None
 
     class TopologyMetrics(BaseModel):
         model_config = ConfigDict(extra="forbid")
@@ -199,12 +210,12 @@ if HAS_PYDANTIC:
         model_config = ConfigDict(extra="forbid")
 
         billing_tier: BillingTier = BillingTier.FREE_TIER
-        active_model_id: str = "gemini-3.5-flash"
+        active_model_id: str = "gemini-3.5-flash-lite"
         estimated_token_value_usd: float = Field(default=0.0, ge=0.0)
         estimated_token_value_czk: float = Field(default=0.0, ge=0.0)
         actual_billed_usd: float = Field(default=0.0, ge=0.0)
         actual_billed_czk: float = Field(default=0.0, ge=0.0)
-        eco_baseline_model: str = "gemini-3.1-pro-preview"
+        eco_baseline_model: str = "gemini-3.8-flash"
         eco_baseline_usd: float = Field(default=0.0, ge=0.0)
         eco_savings_usd: float = Field(default=0.0, ge=0.0)
         eco_savings_czk: float = Field(default=0.0, ge=0.0)
@@ -271,6 +282,7 @@ else:  # pragma: no cover - čistě stdlib ekvivalent pro minimální runtime
         http_status: Optional[int] = None
         error_code: Optional[str] = None
         error_detail: Optional[str] = None
+        retry_scope: Optional[RetryScope] = None
 
         def __post_init__(self) -> None:
             if self.tier_index < 1 or self.latency_ms < 0:
@@ -324,12 +336,12 @@ else:  # pragma: no cover - čistě stdlib ekvivalent pro minimální runtime
     @dataclass
     class BillingCostSnapshot(_StdlibModel):  # type: ignore[no-redef]
         billing_tier: BillingTier = BillingTier.FREE_TIER
-        active_model_id: str = "gemini-3.5-flash"
+        active_model_id: str = "gemini-3.5-flash-lite"
         estimated_token_value_usd: float = 0.0
         estimated_token_value_czk: float = 0.0
         actual_billed_usd: float = 0.0
         actual_billed_czk: float = 0.0
-        eco_baseline_model: str = "gemini-3.1-pro-preview"
+        eco_baseline_model: str = "gemini-3.8-flash"
         eco_baseline_usd: float = 0.0
         eco_savings_usd: float = 0.0
         eco_savings_czk: float = 0.0

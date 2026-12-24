@@ -61,7 +61,7 @@ async def gemini_check(_admin: User = Depends(get_current_admin)) -> dict:
         active_entry = key_pool.get_active_entry()
     except Exception:
         key_pool = None
-        CANONICAL_GEMINI_MODELS = ("gemini-3.5-flash", "gemini-2.5-flash", "gemini-flash-latest", "gemini-3.1-pro-preview")
+        CANONICAL_GEMINI_MODELS = ("gemini-3.5-flash-lite", "gemini-3.8-flash")
         pool_status = []
         sequence_state = {}
         active_entry = None

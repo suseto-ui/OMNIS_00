@@ -9,6 +9,7 @@ import java.security.MessageDigest
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import kotlin.math.abs
+import kotlin.math.ln
 import kotlin.math.max
 
 /**
@@ -107,8 +108,23 @@ data class AkgeKernelSnapshot(
 object AkgeTensorKernel {
 
     val DOMAIN_KEYS = listOf("SYS", "ECON", "PSYCH", "ECO", "LAW", "SEC", "PHYS", "SOC")
+    // Kanonické invarianty v4.6.0-GA (1:1 parita s backend/omnis_pipeline.py a backend/gateway/gatekeeper.py)
+    const val W_MIN_DOMAIN_WEIGHT: Double = 0.04
+    const val PERCOLATION_THRESHOLD_PC: Float = 0.38f
+    const val MAX_SYSTEM_STRESS_SIGMA: Float = 0.85f
+    const val ENTROPY_WARNING_THRESHOLD_NATS: Float = 1.90f
     // Horní sanity cap těsně nad ln(8) ≈ 2.07944 natů proti numerické divergenci / NaN / Inf
     const val SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS: Float = 2.08f
+    val ORTHOGONAL_8D_AXES: Map<String, String> = mapOf(
+        "SYS" to "Systémová topologie a vazby (úzká hrdla, SPOF, zpětnovazební smyčky)",
+        "ECON" to "Ekonomika zdrojů a energie (cena/výkon, tokenová ROI, čas)",
+        "PSYCH" to "Kognitivní a rozhodovací zátěž operátora a lidské chyby",
+        "ECO" to "Udržitelnost a entropie systému (provozní dluh, degradace v čase)",
+        "LAW" to "Pravidla, SLA a tvrdé invarianty (GDPR, EU AI Act; § 2161 odst. 5 OZ jen v CONSUMER_LEGAL)",
+        "SEC" to "Adversariální odolnost a selhání (Red Team, Black Swan)",
+        "PHYS" to "Fyzická a exekuční realita (latence sítě, paměť, WAL, limity API)",
+        "SOC" to "Dopad na aktéry a rozhraní (komunikace, čitelnost, konflikty zájmů)"
+    )
     private val DEFAULT_EDGES = listOf(
         AkgeEdge("SYS", "SEC", 0.85f),
         AkgeEdge("SEC", "LAW", 0.75f),
@@ -301,46 +317,141 @@ object AkgeTensorKernel {
         )
     )
 
+    /**
+     * Normalizuje váhy pro 8 os iterativní projekcí na simplex {w: sum(w) == 1.0, w_d >= wMin},
+     * aby každá osa zachovala garantovaný veto-efekt (1:1 parita s Python _normalize_domain_weights).
+     */
+    fun normalizeDomainWeights(
+        domainWeights: Map<String, Float>? = null,
+        wMin: Double = W_MIN_DOMAIN_WEIGHT
+    ): Map<String, Double> {
+        val nAxes = DOMAIN_KEYS.size
+        val uniform = 1.0 / nAxes
+        if (domainWeights.isNullOrEmpty()) {
+            return DOMAIN_KEYS.associateWith { uniform }
+        }
+        require(wMin * nAxes <= 1.0 + 1e-12) {
+            "Součet minimálních vah wMin * 8 nesmí překročit 1.0."
+        }
+        val ciLookup = domainWeights.entries.associate { (k, v) -> k.trim().uppercase() to v }
+        val rawW = mutableMapOf<String, Double>()
+        for (domain in DOMAIN_KEYS) {
+            val raw = ciLookup[domain]
+            rawW[domain] = if (raw != null && raw.isFinite()) {
+                raw.toDouble().coerceIn(0.0, 1e9)
+            } else {
+                uniform
+            }
+        }
+        val totalRaw = rawW.values.sum()
+        if (totalRaw <= 0.0 || !totalRaw.isFinite()) {
+            return DOMAIN_KEYS.associateWith { uniform }
+        }
+
+        val fixed = mutableMapOf<String, Double>()
+        val remaining = DOMAIN_KEYS.toMutableSet()
+        while (remaining.isNotEmpty()) {
+            val remBudget = 1.0 - fixed.size * wMin
+            val remSum = remaining.sumOf { rawW.getValue(it) }
+            if (remSum <= 0.0) {
+                val even = remBudget / remaining.size
+                for (d in remaining) {
+                    fixed[d] = even
+                }
+                remaining.clear()
+                break
+            }
+            val newlyClamped = remaining.filter { d ->
+                (rawW.getValue(d) / remSum) * remBudget < wMin - 1e-12
+            }
+            if (newlyClamped.isEmpty()) {
+                for (d in remaining) {
+                    fixed[d] = (rawW.getValue(d) / remSum) * remBudget
+                }
+                remaining.clear()
+                break
+            }
+            for (d in newlyClamped) {
+                fixed[d] = wMin
+                remaining.remove(d)
+            }
+        }
+
+        val rounded = DOMAIN_KEYS.associateWith { d ->
+            kotlin.math.round(fixed.getValue(d) * 1_000_000.0) / 1_000_000.0
+        }.toMutableMap()
+        val diff = kotlin.math.round((1.0 - rounded.values.sum()) * 1_000_000.0) / 1_000_000.0
+        if (diff != 0.0) {
+            val maxAxis = DOMAIN_KEYS.maxByOrNull { rounded.getValue(it) } ?: DOMAIN_KEYS.first()
+            rounded[maxAxis] = kotlin.math.round((rounded.getValue(maxAxis) + diff) * 1_000_000.0) / 1_000_000.0
+        }
+        return rounded
+    }
+
+    /**
+     * Shannonova entropie nad normalizovaným 8D vektorem (max. ln(8) ≈ 2.07944 natů).
+     */
+    fun computeNormalized8dEntropy(domainValues: Map<String, Float>): Float {
+        val ciLookup = domainValues.entries.associate { (k, v) -> k.trim().uppercase() to v }
+        val vals = DOMAIN_KEYS.map { d ->
+            val raw = ciLookup[d] ?: 0.5f
+            sanitizeUnitFloat(raw, default = 0.5f, minVal = 0.01f, maxVal = 1.0f).toDouble()
+        }
+        val total = vals.sum().coerceAtLeast(0.001)
+        var entropy = 0.0
+        for (v in vals) {
+            val p = v / total
+            if (p > 0.0) {
+                entropy -= p * ln(p)
+            }
+        }
+        return if (entropy.isFinite() && entropy >= 0.0) entropy.toFloat() else SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS
+    }
+
+    /**
+     * Klasifikace 8D Shannonovy entropie dle SSOT prahů (<1.90 NOMINAL, <2.08 WARNING, >=2.08 BLOCKED).
+     */
+    fun classifyEntropyStatus(entropy: Float): String = when {
+        !entropy.isFinite() || entropy >= SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS -> "BLOCKED"
+        entropy >= ENTROPY_WARNING_THRESHOLD_NATS -> "WARNING"
+        else -> "NOMINAL"
+    }
+
     fun computeWeightedHarmonicMean(
         domainValues: Map<String, Float>,
         priorityProfile: String = "Balanced Core",
         penaltySigma: Float = 0.0f
     ): Float {
         val weights = PRIORITY_PROFILES[priorityProfile] ?: PRIORITY_PROFILES.getValue("Balanced Core")
-        var sumW = 0.0
-        var sumWOverV = 0.0
-        for (domain in DOMAIN_KEYS) {
-            val w = sanitizeUnitFloat(weights[domain] ?: 0.125f, default = 0.125f, minVal = 0.01f, maxVal = 1.0f)
-            val rawV = domainValues[domain] ?: domainValues[domain.lowercase()] ?: 0.5f
-            val v = sanitizeUnitFloat(rawV, default = 0.5f, minVal = 0.01f, maxVal = 1.0f)
-            sumW += w
-            sumWOverV += w / v.toDouble()
-        }
-        val rawHw = if (sumWOverV > 0.0 && sumW.isFinite() && sumWOverV.isFinite()) {
-            (sumW / sumWOverV).toFloat()
-        } else {
-            0.5f
-        }
-        val safePenalty = sanitizeUnitFloat(penaltySigma, default = 0.0f, minVal = 0.0f, maxVal = 1.0f)
-        val hw = sanitizeUnitFloat(rawHw - safePenalty, default = 0.0f, minVal = 0.0f, maxVal = 1.0f)
-        return kotlin.math.round(hw * 10000.0f) / 10000.0f
+        return computeAkge8dHarmonicComposite(
+            domainValues = domainValues,
+            penaltySigma = penaltySigma,
+            domainWeights = weights,
+            wMin = W_MIN_DOMAIN_WEIGHT
+        )
     }
 
     /**
-     * Kanonická AKGE-8D formule: H_w = 8 / sum(1 / max(s_d, 0.01)) - p_sigma,
-     * ořezaná do [0.0, 1.0] až po odečtení penalizace p_sigma (1:1 parita s backend/omnis_pipeline.py).
+     * Kanonická AKGE-8D formule:
+     *   H_w = (1 / sum(w_d / max(min(s_d, 1.0), 0.01))) - p_red_team,
+     * kde sum(w_d) == 1.0 a w_d >= wMin (0.04). Při null vahách používá rovnoměrných 1/8 = 0.125
+     * (1:1 parita s backend/omnis_pipeline.py a backend/gateway/gatekeeper.py).
      */
     fun computeAkge8dHarmonicComposite(
         domainValues: Map<String, Float>,
-        penaltySigma: Float = 0.0f
+        penaltySigma: Float = 0.0f,
+        domainWeights: Map<String, Float>? = null,
+        wMin: Double = W_MIN_DOMAIN_WEIGHT
     ): Float {
-        var inverseSum = 0.0
+        val normWeights = normalizeDomainWeights(domainWeights, wMin = wMin)
+        val ciLookup = domainValues.entries.associate { (k, v) -> k.trim().uppercase() to v }
+        var weightedInverseSum = 0.0
         for (domain in DOMAIN_KEYS) {
-            val rawV = domainValues[domain] ?: domainValues[domain.lowercase()] ?: 0.5f
-            val v = sanitizeUnitFloat(rawV, default = 0.5f, minVal = 0.01f, maxVal = 1.0f)
-            inverseSum += 1.0 / v.toDouble()
+            val rawV = ciLookup[domain] ?: 0.5f
+            val v = sanitizeUnitFloat(rawV, default = 0.5f, minVal = 0.01f, maxVal = 1.0f).toDouble()
+            weightedInverseSum += normWeights.getValue(domain) / v
         }
-        val harmonicMean = 8.0 / inverseSum
+        val harmonicMean = 1.0 / weightedInverseSum
         val safePenalty = sanitizeUnitFloat(penaltySigma, default = 0.0f, minVal = 0.0f, maxVal = 1.0f).toDouble()
         val adjusted = (harmonicMean - safePenalty).coerceIn(0.0, 1.0)
         return (kotlin.math.round(adjusted * 10000.0) / 10000.0).toFloat()

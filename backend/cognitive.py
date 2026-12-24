@@ -432,22 +432,25 @@ async def process_user_query(
     await db.flush()
 
     clean_scores = {
-        "SYS": float(getattr(impact_matrix, "sys", 0.5) or 0.5),
-        "ECON": float(getattr(impact_matrix, "econ", 0.5) or 0.5),
-        "PSYCH": float(getattr(impact_matrix, "psych", 0.5) or 0.5),
-        "ECO": float(getattr(impact_matrix, "eco", 0.5) or 0.5),
-        "LAW": float(getattr(impact_matrix, "law", 0.5) or 0.5),
-        "SEC": float(getattr(impact_matrix, "sec", 0.5) or 0.5),
-        "PHYS": float(getattr(impact_matrix, "phys", 0.5) or 0.5),
-        "SOC": float(getattr(impact_matrix, "soc", 0.5) or 0.5),
+        "SYS": float(getattr(impact_matrix, "sys", 0.5) if getattr(impact_matrix, "sys", None) is not None else 0.5),
+        "ECON": float(getattr(impact_matrix, "econ", 0.5) if getattr(impact_matrix, "econ", None) is not None else 0.5),
+        "PSYCH": float(getattr(impact_matrix, "psych", 0.5) if getattr(impact_matrix, "psych", None) is not None else 0.5),
+        "ECO": float(getattr(impact_matrix, "eco", 0.5) if getattr(impact_matrix, "eco", None) is not None else 0.5),
+        "LAW": float(getattr(impact_matrix, "law", 0.5) if getattr(impact_matrix, "law", None) is not None else 0.5),
+        "SEC": float(getattr(impact_matrix, "sec", 0.5) if getattr(impact_matrix, "sec", None) is not None else 0.5),
+        "PHYS": float(getattr(impact_matrix, "phys", 0.5) if getattr(impact_matrix, "phys", None) is not None else 0.5),
+        "SOC": float(getattr(impact_matrix, "soc", 0.5) if getattr(impact_matrix, "soc", None) is not None else 0.5),
     }
+    sanitized_weights = {d: 0.125 for d in ("SYS", "ECON", "PSYCH", "ECO", "LAW", "SEC", "PHYS", "SOC")}
     try:
         validated_matrix = GatekeeperG1G6.validate_and_sanitize(
             query=request.query,
             domain_scores=clean_scores,
+            domain_weights=request.domain_weights,
             strict_tensor_gates=is_expert,
         )
         clean_scores = validated_matrix.sanitized_domain_scores
+        sanitized_weights = validated_matrix.sanitized_domain_weights
     except GatekeeperChainException as exc:
         if exc.gate_id in ("G1", "G2", "G3", "G4") or is_expert:
             raise HTTPException(
@@ -455,6 +458,10 @@ async def process_user_query(
                 detail={"gate_id": exc.gate_id, "reason": exc.reason, "audit_hash": exc.audit_hash},
             ) from exc
 
+    deep_dive_axes = [
+        d for d in ("SYS", "ECON", "PSYCH", "ECO", "LAW", "SEC", "PHYS", "SOC")
+        if sanitized_weights[d] >= 0.13 or clean_scores[d] < 0.40
+    ]
     metric_record = ImpactMatrixMetric(
         id=str(uuid.uuid4()),
         message_id=str(asst_msg.id),
@@ -462,7 +469,10 @@ async def process_user_query(
         sys=clean_scores["SYS"], econ=clean_scores["ECON"], psych=clean_scores["PSYCH"],
         eco=clean_scores["ECO"], law=clean_scores["LAW"], sec=clean_scores["SEC"],
         phys=clean_scores["PHYS"], soc=clean_scores["SOC"],
-        composite_score=impact_matrix.composite_score, reasoning=impact_matrix.reasoning,
+        composite_score=impact_matrix.composite_score,
+        dimension_weights=sanitized_weights,
+        deep_dive_axes=deep_dive_axes,
+        reasoning=impact_matrix.reasoning,
     )
     db.add(metric_record)
 
@@ -802,14 +812,44 @@ async def process_user_query_stream(
         )
         db.add(asst_msg)
 
+        stream_scores = {
+            "SYS": float(getattr(impact_matrix, "sys", 0.5) if getattr(impact_matrix, "sys", None) is not None else 0.5),
+            "ECON": float(getattr(impact_matrix, "econ", 0.5) if getattr(impact_matrix, "econ", None) is not None else 0.5),
+            "PSYCH": float(getattr(impact_matrix, "psych", 0.5) if getattr(impact_matrix, "psych", None) is not None else 0.5),
+            "ECO": float(getattr(impact_matrix, "eco", 0.5) if getattr(impact_matrix, "eco", None) is not None else 0.5),
+            "LAW": float(getattr(impact_matrix, "law", 0.5) if getattr(impact_matrix, "law", None) is not None else 0.5),
+            "SEC": float(getattr(impact_matrix, "sec", 0.5) if getattr(impact_matrix, "sec", None) is not None else 0.5),
+            "PHYS": float(getattr(impact_matrix, "phys", 0.5) if getattr(impact_matrix, "phys", None) is not None else 0.5),
+            "SOC": float(getattr(impact_matrix, "soc", 0.5) if getattr(impact_matrix, "soc", None) is not None else 0.5),
+        }
+        stream_weights = {d: 0.125 for d in ("SYS", "ECON", "PSYCH", "ECO", "LAW", "SEC", "PHYS", "SOC")}
+        try:
+            stream_gk = GatekeeperG1G6.validate_and_sanitize(
+                query=request.query,
+                domain_scores=stream_scores,
+                domain_weights=request.domain_weights,
+                strict_tensor_gates=False,
+            )
+            stream_scores = stream_gk.sanitized_domain_scores
+            stream_weights = stream_gk.sanitized_domain_weights
+        except GatekeeperChainException as gk_exc:
+            logger.warning("Streaming ImpactMatrixMetric Gatekeeper soft fallback: %s", gk_exc)
+
+        stream_deep_dive = [
+            d for d in ("SYS", "ECON", "PSYCH", "ECO", "LAW", "SEC", "PHYS", "SOC")
+            if stream_weights[d] >= 0.13 or stream_scores[d] < 0.40
+        ]
         metric_record = ImpactMatrixMetric(
             id=str(uuid.uuid4()),
             message_id=asst_msg_id,
             conversation_id=str(conv_id),
-            sys=impact_matrix.sys, econ=impact_matrix.econ, psych=impact_matrix.psych,
-            eco=impact_matrix.eco, law=impact_matrix.law, sec=impact_matrix.sec,
-            phys=impact_matrix.phys, soc=impact_matrix.soc,
-            composite_score=impact_matrix.composite_score, reasoning=impact_matrix.reasoning,
+            sys=stream_scores["SYS"], econ=stream_scores["ECON"], psych=stream_scores["PSYCH"],
+            eco=stream_scores["ECO"], law=stream_scores["LAW"], sec=stream_scores["SEC"],
+            phys=stream_scores["PHYS"], soc=stream_scores["SOC"],
+            composite_score=impact_matrix.composite_score,
+            dimension_weights=stream_weights,
+            deep_dive_axes=stream_deep_dive,
+            reasoning=impact_matrix.reasoning,
         )
         db.add(metric_record)
 

@@ -1,8 +1,8 @@
 """
-O.M.N.I.S. 5-Phase Cognitive Assembly Pipeline (v4.5.0-GA — Semantic 8D Upgrade)
+O.M.N.I.S. 5-Phase Cognitive Assembly Pipeline (v4.6.0-GA — Semantic 8D Upgrade)
 Deterministic, modular implementation of the 5 core functions:
   1. Fáze I: Sémantická dekonstrukce (Semantic Deconstruction & First Principles)
-  2. Fáze II: Transdisciplinární křížení (8 Orthogonal Analytical Axes & Leverage Points)
+  2. Fáze II: 8D ortogonální křížení (8 Orthogonal Analytical Axes & Leverage Points)
   3. Fáze III: Okamžitý akční plán (Immediate Win-Win-Win Action Plan)
   4. Fáze IV: Deterministická exekuce (Deterministic Execution & Concrete Artifacts)
   5. Fáze V: Autopoietická reflexe & Vážená 8D Matice dopadů (Weighted Harmonic Impact Matrix)
@@ -32,6 +32,15 @@ CANONICAL_8D_DOMAINS: Tuple[str, ...] = (
     "PHYS",
     "SOC",
 )
+
+W_MIN_DOMAIN_WEIGHT: float = 0.04
+DEEP_DIVE_WEIGHT_THRESHOLD: float = 0.13
+DEEP_DIVE_RISK_THRESHOLD: float = 0.40
+ENTROPY_WARNING_THRESHOLD_NATS: float = 1.90
+ENTROPY_BLOCKED_THRESHOLD_NATS: float = 2.08
+PERCOLATION_THRESHOLD_PC: float = 0.38
+MAX_SYSTEM_STRESS_SIGMA: float = 0.85
+PROMPT_POLICY_8D_V46_KEY: str = "omnis_8d_orthogonal_v46"
 
 # Sémantické povýšení: 8 univerzálních ortogonálních analytických os
 ORTHOGONAL_8D_DEFINITIONS: Dict[str, str] = {
@@ -135,6 +144,9 @@ class Phase2Result(BaseModel):
     domain_mappings: Dict[str, str]
     leverage_point: str
     nonlinear_synergies: List[str]
+    deep_dive_axes: List[str] = Field(default_factory=list)
+    marginal_axes: List[str] = Field(default_factory=list)
+    marginal_control_lines: Dict[str, str] = Field(default_factory=dict)
 
 
 class Phase3Result(BaseModel):
@@ -289,51 +301,51 @@ def phase_2_transdisciplinary_crossing(
     deep_dive_specs: Dict[str, Tuple[str, str]] = {
         "SYS": (
             "SYS (Systémová topologie a vazby)",
-            f"Diagnóza: Potenciální SPOF a kumulace stavu v jádru '{phase1.core_essence[:50]}'. "
-            "Mechanismus: Neřízená zpětnovazební smyčka mezi moduly šíří chybu kaskádově. "
-            "Opatření: Modularizace na deterministické stavové automaty s jasnými hranicemi.",
+            f"[Diagnóza / Riziko]: Potenciální SPOF a kumulace stavu v jádru '{phase1.core_essence[:50]}' "
+            "-> [Mechanismus]: Neřízená zpětnovazební smyčka mezi moduly šíří chybu kaskádově "
+            "-> [Opatření / Invariant]: Modularizace na deterministické stavové automaty s jasnými hranicemi.",
         ),
         "ECON": (
             "ECON (Ekonomika zdrojů a energie)",
-            "Diagnóza: Riziko neefektivního poměru cena/výkon na token či výpočetní cyklus. "
-            "Mechanismus: Opakované zpracování redundantního kontextu zvyšuje náklady bez přidané hodnoty. "
-            "Opatření: Alokovat hloubku analýzy váženě podle relevance dimenze.",
+            "[Diagnóza / Riziko]: Riziko neefektivního poměru cena/výkon na token či výpočetní cyklus "
+            "-> [Mechanismus]: Opakované zpracování redundantního kontextu zvyšuje náklady bez přidané hodnoty "
+            "-> [Opatření / Invariant]: Alokovat hloubku analýzy váženě podle relevance dimenze.",
         ),
         "PSYCH": (
             "PSYCH (Kognitivní a rozhodovací zátěž)",
-            "Diagnóza: Vysoké tření pro operátora při nejasném nebo příliš zkratkovitém výstupu. "
-            "Mechanismus: Chybějící kauzální kontext vede k chybným rozhodnutím a únavě. "
-            "Opatření: Strukturovat výstup s vysokou sémantickou hustotou (fakta + proč + další krok).",
+            "[Diagnóza / Riziko]: Vysoké tření pro operátora při nejasném nebo příliš zkratkovitém výstupu "
+            "-> [Mechanismus]: Chybějící kauzální kontext vede k chybným rozhodnutím a únavě "
+            "-> [Opatření / Invariant]: Strukturovat výstup s vysokou sémantickou hustotou (fakta + proč + další krok).",
         ),
         "ECO": (
             "ECO (Udržitelnost a entropie systému)",
-            "Diagnóza: Riziko postupné degradace a nárůstu technického/provozního dluhu. "
-            "Mechanismus: Křehká pravidla a duplicitní logika zvyšují cenu každé další úpravy. "
-            "Opatření: Udržovat jediný zdroj pravdy (SSOT) a automaticky čistit nekonzistence.",
+            "[Diagnóza / Riziko]: Riziko postupné degradace a nárůstu technického/provozního dluhu "
+            "-> [Mechanismus]: Křehká pravidla a duplicitní logika zvyšují cenu každé další úpravy "
+            "-> [Opatření / Invariant]: Udržovat jediný zdroj pravdy (SSOT) a automaticky čistit nekonzistence.",
         ),
         "LAW": (
             "LAW (Pravidla, invarianty a limity)",
-            "Diagnóza: Hranice SLA, bezpečnostních norem (GDPR, EU AI Act) nebo smluvních závazků. "
-            "Mechanismus: Jediné porušení tvrdého invariantu zneplatní celý výstup bez ohledu na zbytek. "
-            "Opatření: Veto-efekt ve váženém harmonickém průměru a fail-closed validace.",
+            "[Diagnóza / Riziko]: Hranice SLA, bezpečnostních norem (GDPR, EU AI Act) nebo smluvních závazků "
+            "-> [Mechanismus]: Jediné porušení tvrdého invariantu zneplatní celý výstup bez ohledu na zbytek "
+            "-> [Opatření / Invariant]: Veto-efekt ve váženém harmonickém průměru a fail-closed validace.",
         ),
         "SEC": (
             "SEC (Adversariální odolnost a selhání)",
-            "Diagnóza: Útočná plocha pro prompt injection, manipulaci vah nebo neočekávaný vstup (Black Swan). "
-            "Mechanismus: Míchání bezpečnostních bran s přirozeným jazykem odpovědi oslabuje obojí. "
-            "Opatření: Oddělit Dual-Gate G1–G6 (pojistka) od generování analytického obsahu.",
+            "[Diagnóza / Riziko]: Útočná plocha pro prompt injection, manipulaci vah nebo scénáře Black Swan "
+            "-> [Mechanismus]: Míchání bezpečnostních bran s přirozeným jazykem odpovědi oslabuje obojí "
+            "-> [Opatření / Invariant]: Oddělit Dual-Gate G1–G6 (pojistka) od generování analytického obsahu.",
         ),
         "PHYS": (
             "PHYS (Fyzická a exekuční realita)",
-            "Diagnóza: Tvrdé limity latence sítě, paměti, I/O a časových oken API. "
-            "Mechanismus: Teoreticky čisté řešení selhává při přetížení nebo výpadku spojení (429/503). "
-            "Opatření: Deterministické timeouty, jistič (circuit breaker) a omezení velikosti payloadů.",
+            "[Diagnóza / Riziko]: Tvrdé limity latence sítě, paměti, disku WAL a časových oken API "
+            "-> [Mechanismus]: Teoreticky čisté řešení selhává při přetížení nebo výpadku spojení (429/503) "
+            "-> [Opatření / Invariant]: Deterministické timeouty, jistič (circuit breaker) a omezení velikosti payloadů.",
         ),
         "SOC": (
             "SOC (Dopad na aktéry a rozhraní)",
-            "Diagnóza: Možné nepochopení nebo konflikt zájmů mezi uživatelem, týmem a externím rozhraním. "
-            "Mechanismus: Asymetrie informací při předávání stavu systému navenek. "
-            "Opatření: Explicitně komunikovat míru jistoty, omezení a konkrétní dopad pro každou stranu.",
+            "[Diagnóza / Riziko]: Možné nepochopení nebo konflikt zájmů mezi uživatelem, týmem a externím rozhraním "
+            "-> [Mechanismus]: Asymetrie informací při předávání stavu systému navenek "
+            "-> [Opatření / Invariant]: Explicitně komunikovat míru jistoty, omezení a konkrétní dopad pro každou stranu.",
         ),
     }
     marginal_lines: Dict[str, str] = {
@@ -359,16 +371,23 @@ def phase_2_transdisciplinary_crossing(
             )
             for d in CANONICAL_8D_DOMAINS
         }
-        detected_focal = {
-            d for d in CANONICAL_8D_DOMAINS if norm_w[d] >= 0.13 or norm_s[d] < 0.40
+        focal_axes = {
+            d
+            for d in CANONICAL_8D_DOMAINS
+            if norm_w[d] >= DEEP_DIVE_WEIGHT_THRESHOLD or norm_s[d] < DEEP_DIVE_RISK_THRESHOLD
         }
-        if detected_focal:
-            focal_axes = detected_focal
 
+    deep_dive_axes = [axis for axis in CANONICAL_8D_DOMAINS if axis in focal_axes]
+    marginal_axes = [axis for axis in CANONICAL_8D_DOMAINS if axis not in focal_axes]
+    marginal_control_lines: Dict[str, str] = {}
     domain_mappings: Dict[str, str] = {}
     for axis in CANONICAL_8D_DOMAINS:
         label, full_analysis = deep_dive_specs[axis]
-        domain_mappings[label] = full_analysis if axis in focal_axes else marginal_lines[axis]
+        if axis in focal_axes:
+            domain_mappings[label] = full_analysis
+        else:
+            domain_mappings[label] = marginal_lines[axis]
+            marginal_control_lines[axis] = marginal_lines[axis]
 
     leverage_point = (
         f"Uzlový bod (Leverage Point): Zavedení vážené 8D analytické roviny v doméně {phase1.ontology_domain}. "
@@ -378,7 +397,7 @@ def phase_2_transdisciplinary_crossing(
     synergies = [
         "Synergie SYS + SEC: Striktní oddělení bezpečnostní brány od obsahu eliminuje falešné pády i bezpečnostní mezery.",
         "Synergie ECON + PHYS: Vážená alokace hloubky šetří tokeny a latenci přesně tam, kde to má největší efekt.",
-        "Synergie PSYCH + SOC: Deterministický formát [Diagnóza -> Mechanismus -> Opatření] snižuje chybovost obsluhy.",
+        "Synergie PSYCH + SOC: Deterministický formát [Diagnóza / Riziko] -> [Mechanismus] -> [Opatření / Invariant] snižuje chybovost obsluhy.",
         "Synergie ECO + LAW: Jeden auditovatelný invariant snižuje provozní dluh i regulatorní riziko.",
     ]
 
@@ -395,6 +414,9 @@ def phase_2_transdisciplinary_crossing(
         domain_mappings=domain_mappings,
         leverage_point=leverage_point,
         nonlinear_synergies=synergies,
+        deep_dive_axes=deep_dive_axes,
+        marginal_axes=marginal_axes,
+        marginal_control_lines=marginal_control_lines,
     )
 
 
@@ -569,14 +591,15 @@ def compute_akge8d_harmonic_composite(
     p_sigma: float = 0.0,
     *,
     domain_weights: Optional[Dict[str, Any]] = None,
+    w_min: float = W_MIN_DOMAIN_WEIGHT,
     precision: int = 4,
 ) -> float:
     """
-    Kanonická AKGE-8D formule (vážený harmonický průměr):
-      H_w = 1 / sum(w_d / max(s_d, 0.01)) - p_sigma,
-    kde sum(w_d) == 1.0. Při rovnoměrných vahách (1/8) je 1:1 shodná s původním 8 / sum(1/s_d).
+    Kanonická AKGE-8D formule (vážený harmonický průměr, 1:1 shoda s AkgeTensorKernel.kt):
+      H_w = (1 / sum(w_d / max(min(s_d, 1.0), 0.01))) - p_red_team,
+    kde sum(w_d) == 1.0 a w_d >= w_min (výchozí 0.04).
     """
-    weights = _normalize_domain_weights(domain_weights)
+    weights = _normalize_domain_weights(domain_weights, w_min=w_min)
     ci_scores = {str(k).strip().upper(): v for k, v in (domain_scores or {}).items()}
     weighted_inverse_sum = 0.0
     for d in CANONICAL_8D_DOMAINS:
@@ -673,7 +696,9 @@ def phase_5_impact_matrix_and_reflection(
     norm_weights = _normalize_domain_weights(domain_weights)
     # Osa patří do deep_dive_axes, pokud norm_weights[d] >= 0.13 NEBO s_d < 0.40 (riziková osa)
     deep_dive_axes = [
-        d for d in CANONICAL_8D_DOMAINS if norm_weights[d] >= 0.13 or domain_values[d] < 0.40
+        d
+        for d in CANONICAL_8D_DOMAINS
+        if norm_weights[d] >= DEEP_DIVE_WEIGHT_THRESHOLD or domain_values[d] < DEEP_DIVE_RISK_THRESHOLD
     ]
 
     weighted_inv_sum = sum(norm_weights[d] / max(0.01, min(1.0, domain_values[d])) for d in CANONICAL_8D_DOMAINS)
@@ -683,7 +708,8 @@ def phase_5_impact_matrix_and_reflection(
         domain_values,
         p_sigma=penalty,
         domain_weights=norm_weights,
-        precision=3,
+        w_min=W_MIN_DOMAIN_WEIGHT,
+        precision=4,
     )
 
     deep_axes_label = ", ".join(deep_dive_axes) if deep_dive_axes else "vyvážený profil (0 dominantních/rizikových os)"
@@ -875,10 +901,10 @@ async def assemble_omnis_cognitive_cycle(
         )
 
     matrix_scores = [p5.sys, p5.econ, p5.psych, p5.eco, p5.law, p5.sec, p5.phys, p5.soc]
-    valid_scores = [max(0.01, s) for s in matrix_scores]
+    valid_scores = [max(0.01, min(1.0, s)) for s in matrix_scores]
     total_s = sum(valid_scores)
     probs = [s / total_s for s in valid_scores]
-    system_entropy = -sum(p * math.log(p) for p in probs)
+    system_entropy = -sum(p * math.log(p) for p in probs if p > 0.0)
 
     learned_node_id = None
     from . import database as db_module

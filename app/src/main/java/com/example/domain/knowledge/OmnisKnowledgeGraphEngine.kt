@@ -10,14 +10,14 @@ import kotlin.math.sqrt
  * Reprezentace kognitivní domény v 8D ontologii O.M.N.I.S.
  */
 enum class OmnisDomain(val code: String, val title: String) {
-    SYS("sys", "Systémové inženýrství"),
-    ECON("econ", "Teorie her & Ekonomie"),
-    PSYCH("psych", "Kognitivní vědy & Psychologie"),
-    ECO("eco", "Regenerativní Ekologie"),
-    LAW("law", "Regulace & Právo"),
-    SEC("sec", "Zero-Trust Bezpečnost"),
-    PHYS("phys", "Fyzikální termodynamika"),
-    SOC("soc", "Socio-kulturní dynamika")
+    SYS("sys", "Systémová topologie a vazby"),
+    ECON("econ", "Ekonomika zdrojů a energie"),
+    PSYCH("psych", "Kognitivní a rozhodovací zátěž"),
+    ECO("eco", "Udržitelnost a entropie systému"),
+    LAW("law", "Pravidla, invarianty a limity"),
+    SEC("sec", "Adversariální odolnost a selhání"),
+    PHYS("phys", "Fyzická a exekuční realita"),
+    SOC("soc", "Dopad na aktéry a rozhraní")
 }
 
 /**

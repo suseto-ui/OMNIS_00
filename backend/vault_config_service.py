@@ -230,7 +230,14 @@ DEFAULT_MODELS: List[Dict[str, Any]] = [
 ]
 
 
-DISALLOWED_LEGACY_MODEL_IDS = frozenset({"gemma4:e4b", "gemini-2.5-flash"})
+DISALLOWED_LEGACY_MODEL_IDS = frozenset({
+    "gemma4:e4b",
+    "gemma4_local",
+    "gemini-1.5-flash",
+    "gemini-2.0-flash",
+    "gemini-2.5-flash",
+    "gemini-3.5-flash",
+})
 
 
 def _is_disallowed_model(model_id: str, provider: str, tier: str) -> bool:
@@ -290,6 +297,40 @@ DEFAULT_PROMPT_POLICIES: List[Dict[str, Any]] = [
             "w_min": 0.04,
             "deep_dive_weight_threshold": 0.13,
             "deep_dive_risk_threshold": 0.40,
+        },
+    },
+    {
+        "policy_key": "omnis_8d_orthogonal_v46",
+        "category": "system_prompt",
+        "title": "O.M.N.I.S. v4.6.0-GA — Ortogonální 8D politika & Dual-Gate G1–G6",
+        "min_role": "STANDARD_USER",
+        "content_text": (
+            "Vyhodnoť vstup přes 8 ortogonálních os (SYS, ECON, PSYCH, ECO, LAW, SEC, PHYS, SOC). "
+            "Každá aktivní osa v deep_dive_axes musí dodržet strukturu: "
+            "[Diagnóza / Riziko] -> [Mechanismus] -> [Opatření / Invariant]. "
+            "Okrajové osy odděl do jediného kontrolního řádku bez vaty. "
+            "Ustanovení § 2161 odst. 5 OZ aplikuj výhradně v kontextu DomainContext.CONSUMER_LEGAL. "
+            "Výpočetní invarianty: H_w = (1 / sum(w_d / max(min(s_d, 1.0), 0.01))) - p_red_team, "
+            "w_min = 0.04, sigma < 0.85, S(8D) < 1.90 NOMINAL / < 2.08 WARNING / >= 2.08 BLOCKED, p_c = 0.38."
+        ),
+        "config_json": {
+            "version": "4.6.0-GA",
+            "axes": ["SYS", "ECON", "PSYCH", "ECO", "LAW", "SEC", "PHYS", "SOC"],
+            "deep_dive_contract": [
+                "[Diagnóza / Riziko]",
+                "[Mechanismus]",
+                "[Opatření / Invariant]",
+            ],
+            "marginal_rule": "single_control_line",
+            "w_min": 0.04,
+            "score_clamp": [0.01, 1.0],
+            "deep_dive_weight_threshold": 0.13,
+            "deep_dive_risk_threshold": 0.40,
+            "sigma_max_exclusive": 0.85,
+            "entropy_warning_nats": 1.90,
+            "entropy_blocked_nats": 2.08,
+            "percolation_threshold_pc": 0.38,
+            "consumer_legal_isolation": "DomainContext.CONSUMER_LEGAL",
         },
     },
     {
@@ -487,7 +528,7 @@ DEFAULT_PROMPT_POLICIES: List[Dict[str, Any]] = [
 _DEFAULT_USER_PREFERENCES: Dict[str, Any] = {
     "language": "CS",
     "eco_mode": False,
-    "preferred_model": "gemini-3.5-flash",
+    "preferred_model": "gemini-3.5-flash-lite",
     "experience_mode": "STANDARD",
     "priority_profile": "Balanced Core",
     "custom_domain_weights": {
@@ -1108,13 +1149,14 @@ def build_billing_snapshot(
     fx_source = os.getenv("OMNIS_FX_SOURCE", "ČNB / referenční střed")
     fx_updated = os.getenv("OMNIS_FX_UPDATED_AT", datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00Z"))
 
-    est_usd = round((max(0, prompt_tokens) * 0.00000035) + (max(0, completion_tokens) * 0.00000105), 6)
+    # Konzervativní horní sazba pro gemini-3.8-flash od 1.1.2027 ($1.50 / $7.50 za 1M; cached $0.15)
+    est_usd = round((max(0, prompt_tokens) * 0.00000010) + (max(0, completion_tokens) * 0.00000040), 6)
     est_czk = round(est_usd * fx_rate, 4)
     is_paid = str(billing_tier).upper() == BillingTier.PAID_TIER.value
     actual_usd = est_usd if is_paid else 0.0
     actual_czk = round(actual_usd * fx_rate, 4)
 
-    eco_baseline_usd = round((max(0, prompt_tokens) * 0.00000125) + (max(0, completion_tokens) * 0.00000500), 6)
+    eco_baseline_usd = round((max(0, prompt_tokens) * 0.00000150) + (max(0, completion_tokens) * 0.00000750), 6)
     eco_savings_usd = round(max(0.0, eco_baseline_usd - est_usd), 6)
     eco_savings_czk = round(eco_savings_usd * fx_rate, 4)
 
@@ -1124,7 +1166,7 @@ def build_billing_snapshot(
         "estimated_token_value_czk": est_czk,
         "actual_billed_usd": actual_usd,
         "actual_billed_czk": actual_czk,
-        "eco_baseline_model": "gemini-3.1-pro-preview",
+        "eco_baseline_model": "gemini-3.8-flash",
         "eco_baseline_usd": eco_baseline_usd,
         "eco_savings_usd": eco_savings_usd,
         "eco_savings_czk": eco_savings_czk,

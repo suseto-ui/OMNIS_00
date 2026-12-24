@@ -8,7 +8,14 @@ from backend.database import get_db, is_mock_session, set_pg_rls_context
 from backend.gemini.prompt_engine import PromptEngine
 from backend.latent_causal_engine import LatentCausalEngine, LatentCausalState
 from backend.models import User
-from backend.omnis_pipeline import ORTHOGONAL_8D_DEFINITIONS, assemble_omnis_cognitive_cycle
+from backend.gateway.gatekeeper import classify_entropy_status
+from backend.omnis_pipeline import (
+    ORTHOGONAL_8D_DEFINITIONS,
+    PERCOLATION_THRESHOLD_PC,
+    PROMPT_POLICY_8D_V46_KEY,
+    W_MIN_DOMAIN_WEIGHT,
+    assemble_omnis_cognitive_cycle,
+)
 from backend.risk_forensics import ConsequenceRiskAnalyzer
 from backend.schemas import (
     CoSynthesisRequest,
@@ -76,7 +83,13 @@ async def synthesize_five_phases(
         "composite_score": output.composite_score,
         # Nová pole pro snadný přístup z UI (Android/Web) bez rozbití stávajících klientů
         "deep_dive_axes": p5_serialized.get("deep_dive_axes", []) if isinstance(p5_serialized, dict) else [],
+        "marginal_axes": output.phase2.marginal_axes,
         "dimension_weights": p5_serialized.get("dimension_weights", {}) if isinstance(p5_serialized, dict) else {},
+        "system_entropy": round(output.system_entropy, 6),
+        "entropy_status": classify_entropy_status(output.system_entropy),
+        "w_min": W_MIN_DOMAIN_WEIGHT,
+        "percolation_threshold_pc": PERCOLATION_THRESHOLD_PC,
+        "prompt_policy_key": PROMPT_POLICY_8D_V46_KEY,
         "orthogonal_definitions": ORTHOGONAL_8D_DEFINITIONS,
     }
 
@@ -126,7 +139,7 @@ async def co_synthesize_input(
                 f"{raw_query}\n"
                 f"[Požadavek: Proveď hluboký ponor napříč 8 ortogonálními osami "
                 f"(SYS, ECON, PSYCH, ECO, LAW, SEC, PHYS, SOC) pro doménu {domain}. "
-                f"Každý aktivní řez musí dodržet strukturu: Diagnóza -> Mechanismus -> Opatření / Invariant. "
+                f"Každý aktivní řez musí dodržet strukturu: [Diagnóza / Riziko] -> [Mechanismus] -> [Opatření / Invariant]. "
                 f"Nevymýšlej nesouvisející obory; okrajové osy shrň jedním ostrým kontrolním řádkem.]"
             ),
         },

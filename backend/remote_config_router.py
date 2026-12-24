@@ -388,9 +388,12 @@ def _raise_providers_unavailable(
     )
     cascade_state = str((last_cascade_res or {}).get("cascade_state") or "OPEN")
     tier_attempts = (last_cascade_res or {}).get("tier_attempts") or []
+    retry_scope = (last_cascade_res or {}).get("retry_scope")
     headers: Dict[str, str] = {}
     if retry_after > 0:
         headers["Retry-After"] = str(retry_after)
+    if retry_scope:
+        headers["X-Omnis-Retry-Scope"] = str(retry_scope)
     raise HTTPException(
         status_code=http_status,
         headers=headers or None,
@@ -399,6 +402,7 @@ def _raise_providers_unavailable(
             "user_message": user_msg,
             "message": user_msg,
             "retry_after_seconds": retry_after,
+            "retry_scope": retry_scope,
             "cascade_state": cascade_state,
             "tier_attempts": tier_attempts,
             "provider_summary": (last_cascade_res or {}).get("provider_summary") or (
@@ -416,8 +420,6 @@ def _gemini_model_candidates(effective_model: Optional[str]) -> Optional[List[st
             effective_model,
             "gemini-3.8-flash",
             "gemini-3.5-flash-lite",
-            "gemini-flash-latest",
-            "gemini-3.1-pro-preview",
         ]
         deduped = list(dict.fromkeys(raw_candidates))
         unavailable = getattr(get_llm_cascade(), "unavailable_models", set()) or set()

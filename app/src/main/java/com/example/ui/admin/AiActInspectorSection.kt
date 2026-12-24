@@ -107,7 +107,7 @@ fun AiActInspectorSection() {
                     OutlinedButton(
                         onClick = {
                             val generated = "Architektonické tenzory a kognitivní uzly systému OMNIS splňují normu EU AI Act 2026."
-                            val watermarked = AiSteganographyEngine.embedWatermark(generated, "gemini-3.1-pro-preview")
+                            val watermarked = AiSteganographyEngine.embedWatermark(generated, "gemini-3.8-flash")
                             inputText = watermarked
                             watermarkedSample = watermarked
                             analysisReport = AiOriginDetector.analyzeContent(watermarked)

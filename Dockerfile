@@ -60,12 +60,12 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=35s --retries=3 \
   CMD python3 -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.getenv(\"PORT\", \"8000\")}/readyz', timeout=3)" || exit 1
 
-# Dynamické navázání na PORT proměnnou prostředí (1 worker + 4 thready, bez Gunicorn control socketu v /nonexistent)
+# Dynamické navázání na PORT proměnnou prostředí (4 workery dimenzované podle vCPU + 4 thready, sdílený PG17 state)
 CMD CTL_FLAG=""; \
   if gunicorn --help 2>&1 | grep -q -- "--no-control-socket"; then CTL_FLAG="--no-control-socket"; fi; \
   exec gunicorn -k uvicorn.workers.UvicornWorker backend.main:app \
   --bind 0.0.0.0:${PORT:-8000} \
-  --workers 1 \
+  --workers 4 \
   --threads 4 \
   --timeout 60 \
   --graceful-timeout 30 \

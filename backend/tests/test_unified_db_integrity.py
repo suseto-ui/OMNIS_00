@@ -320,6 +320,9 @@ class TestUnifiedDatabaseIntegrity(unittest.TestCase):
                 "0002_schema_variable_parity.py",
                 "0003_vault_telemetry_and_slot_aliases.py",
                 "0004_iam_users_sessions_quotas.py",
+                "0005_orthogonal_8d_weights_and_deep_dive.py",
+                "0006_rate_limit_and_breaker.py",
+                "0007_dual_space_hybrid_rag.py",
             ],
         )
 
@@ -471,7 +474,7 @@ class TestUnifiedDatabaseIntegrity(unittest.TestCase):
 
         dockerfile_text = (self.ROOT / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("gunicorn -k uvicorn.workers.UvicornWorker backend.main:app", dockerfile_text)
-        self.assertIn("--workers 1", dockerfile_text)
+        self.assertIn("--workers 4", dockerfile_text)
         self.assertIn("--threads 4", dockerfile_text)
         self.assertIn("--no-control-socket", dockerfile_text)
         self.assertIn("HOME=/run/omnis", dockerfile_text)

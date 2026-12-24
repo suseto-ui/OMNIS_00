@@ -20,6 +20,9 @@ from backend.token_service import token_telemetry_service
 from .dev import track_token_usage
 from .omnis_pipeline import (
     ORTHOGONAL_8D_DEFINITIONS,
+    PERCOLATION_THRESHOLD_PC,
+    PROMPT_POLICY_8D_V46_KEY,
+    W_MIN_DOMAIN_WEIGHT,
     assemble_omnis_cognitive_cycle,
     validate_domain_weights_strict,
 )
@@ -80,6 +83,7 @@ async def process_query(
         user=current_user,
         estimated_input_tokens=prompt_tokens,
         scope="inference",
+        db=db,
     )
     persistent_headers: dict[str, str] = {}
     if not is_mock_session(db):
@@ -163,7 +167,13 @@ async def process_query(
         "cognitive_process": result.cognitive_process,
         "impact_matrix": impact_matrix,
         "deep_dive_axes": impact_matrix.get("deep_dive_axes", []),
+        "marginal_axes": result.phase2.marginal_axes,
         "dimension_weights": gk_out.sanitized_domain_weights,
+        "shannon_entropy": gk_out.shannon_entropy,
+        "entropy_status": gk_out.entropy_status,
+        "w_min": W_MIN_DOMAIN_WEIGHT,
+        "percolation_threshold_pc": PERCOLATION_THRESHOLD_PC,
+        "prompt_policy_key": PROMPT_POLICY_8D_V46_KEY,
         "orthogonal_definitions": ORTHOGONAL_8D_DEFINITIONS,
         "consequence_forensics": asdict(result.risk_forensics) if result.risk_forensics else None,
         "follow_up_questions": result.follow_up_questions,

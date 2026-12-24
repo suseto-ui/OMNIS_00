@@ -180,14 +180,14 @@ CREATE INDEX IF NOT EXISTS ix_causal_edges_source_target
     ON public.causal_edges (source_code, target_code);
 
 INSERT INTO public.causal_nodes (code, label, baseline_weight) VALUES
-    ('SYS', 'Systems Intelligence', 0.85),
-    ('ECON', 'Macro & Token Economics', 0.72),
-    ('PSYCH', 'Cognitive & Behavioral', 0.65),
-    ('ECO', 'Ecological & Energy', 0.58),
-    ('LAW', 'EU AI Act / NIS2 / ISO 42001', 0.90),
-    ('SEC', 'Zero-Trust Security / NIST 800-207', 0.92),
-    ('PHYS', 'Physical Hardware & Latency', 0.80),
-    ('SOC', 'Societal Impact & Governance', 0.70)
+    ('SYS', 'Systémová topologie a vazby', 0.85),
+    ('ECON', 'Ekonomika zdrojů a energie', 0.72),
+    ('PSYCH', 'Kognitivní a rozhodovací zátěž', 0.65),
+    ('ECO', 'Udržitelnost a entropie systému', 0.58),
+    ('LAW', 'Pravidla, invarianty a limity', 0.90),
+    ('SEC', 'Adversariální odolnost a selhání', 0.92),
+    ('PHYS', 'Fyzická a exekuční realita', 0.80),
+    ('SOC', 'Dopad na aktéry a rozhraní', 0.70)
 ON CONFLICT (code) DO NOTHING;
 
 INSERT INTO public.causal_edges (source_code, target_code, weight, mechanism) VALUES

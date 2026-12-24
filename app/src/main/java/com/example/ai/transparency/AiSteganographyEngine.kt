@@ -20,7 +20,7 @@ object AiSteganographyEngine {
      */
     fun embedWatermark(
         plainText: String,
-        modelName: String = "gemini-3.1-pro-preview",
+        modelName: String = "gemini-3.8-flash",
         timestamp: Long = System.currentTimeMillis()
     ): String {
         if (plainText.isBlank()) return plainText

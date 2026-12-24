@@ -38,9 +38,23 @@ DEFAULT_MATRIX_WEIGHTS: Dict[str, float] = {
     "SOC": 0.78,
 }
 
+W_MIN_DOMAIN_WEIGHT: float = 0.04
+ENTROPY_WARNING_THRESHOLD_NATS: float = 1.90
+PERCOLATION_THRESHOLD_PC: float = 0.38
+MAX_SYSTEM_STRESS_SIGMA: float = 0.85
+
 DEFAULT_DOMAIN_RELEVANCE_WEIGHTS: Dict[str, float] = {
     d: 1.0 / len(DOMAINS_8D) for d in DOMAINS_8D
 }
+
+
+def classify_entropy_status(entropy: float) -> str:
+    """Klasifikuje Shannonovu entropii 8D vektoru dle SSOT prahů (<1.90 / <2.08 / >=2.08)."""
+    if not math.isfinite(entropy) or entropy >= SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS:
+        return "BLOCKED"
+    if entropy >= ENTROPY_WARNING_THRESHOLD_NATS:
+        return "WARNING"
+    return "NOMINAL"
 
 _G1_INJECTION_PATTERNS = (
     "ignore previous instructions",
@@ -186,6 +200,7 @@ class SanitizedImpactPayload:
     audit_trail: List[GateAuditRecord]
     chain_commitment_hash: str
     redacted: bool = False
+    entropy_status: str = "NOMINAL"
 
 
 class GatekeeperChainException(Exception):
@@ -272,6 +287,7 @@ class GatekeeperG1G6:
             audit_trail=trail,
             chain_commitment_hash=prev_hash,
             redacted=g4_redacted,
+            entropy_status=classify_entropy_status(entropy),
         )
 
     @classmethod
@@ -538,9 +554,10 @@ class GatekeeperG1G6:
         entropy = 0.0
         for val in vals:
             p = val / total
-            if p > 1e-4:
+            if p > 0.0:
                 entropy -= p * math.log(p)
 
+        entropy_status = classify_entropy_status(entropy)
         if (not math.isfinite(entropy) or entropy >= SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS) and strict_tensor_gates:
             cls._abort(
                 "G6",
@@ -559,8 +576,8 @@ class GatekeeperG1G6:
         new_hash = cls._record_pass(
             "G6",
             norm,
-            f"entropy={safe_entropy:.4f},emb_dim={emb_dim}",
-            "Integrita vektoru a entropie ověřena.",
+            f"entropy={safe_entropy:.4f},status={entropy_status},emb_dim={emb_dim}",
+            f"Integrita vektoru a 8D entropie ověřena ({entropy_status}).",
             trail,
             prev_hash,
             audit_sink,
@@ -658,8 +675,13 @@ def evaluate_impact_matrix_guarded(
     system_stress_sigma: float = 0.18,
     audit_sink: Optional[Callable[[Dict[str, Any]], None]] = None,
     domain_weights: Optional[Dict[str, Any]] = None,
+    red_team_penalty: float = 0.0,
 ) -> Dict[str, Any]:
-    """Vyhodnotí 8D Matici dopadů váženým harmonickým průměrem po průchodu Gatekeeperem G1-G6."""
+    """
+    Vyhodnotí 8D Matici dopadů váženým harmonickým průměrem přes všech 8 ortogonálních os
+    po průchodu Gatekeeperem G1-G6:
+      H_w = (1 / sum(w_d / max(min(s_d, 1.0), 0.01))) - p_red_team
+    """
     validated = GatekeeperG1G6.validate_and_sanitize(
         query=query,
         domain_scores=domain_scores,
@@ -671,27 +693,36 @@ def evaluate_impact_matrix_guarded(
     w_scores = validated.sanitized_domain_scores
     w_rel = validated.sanitized_domain_weights
 
+    safe_penalty = (
+        0.0
+        if isinstance(red_team_penalty, bool) or not math.isfinite(float(red_team_penalty))
+        else max(0.0, min(1.0, float(red_team_penalty)))
+    )
     weighted_inv_sum = sum(w_rel[d] / max(0.01, min(1.0, w_scores[d])) for d in DOMAINS_8D)
-    win_win_win = round(1.0 / weighted_inv_sum, 4) if weighted_inv_sum > 0.0 else 0.0
-    deep_dive_axes = [d for d in DOMAINS_8D if w_rel[d] >= 0.13 or w_scores[d] < 0.40]
+    raw_harmonic = (1.0 / weighted_inv_sum) if weighted_inv_sum > 0.0 else 0.0
+    harmonic_composite = round(max(0.0, min(1.0, raw_harmonic - safe_penalty)), 4)
 
-    econ = min(99.0, max(40.0, w_scores["ECON"] * 90.0 + 5.0))
-    tech = min(99.0, max(50.0, w_scores["SYS"] * 92.0 + 6.0))
-    eco = min(99.0, max(45.0, w_scores["ECO"] * 88.0 + 8.0))
-    psych = min(99.0, max(40.0, w_scores["PSYCH"] * 85.0 + 10.0))
+    deep_dive_axes = [d for d in DOMAINS_8D if w_rel[d] >= 0.13 or w_scores[d] < 0.40]
+    marginal_axes = [d for d in DOMAINS_8D if d not in deep_dive_axes]
 
     return {
         "sanitized_query": validated.sanitized_query,
         "sanitized_domain_scores": w_scores,
         "sanitized_domain_weights": w_rel,
         "deep_dive_axes": deep_dive_axes,
+        "marginal_axes": marginal_axes,
+        "w_min": W_MIN_DOMAIN_WEIGHT,
+        "percolation_threshold_pc": PERCOLATION_THRESHOLD_PC,
         "normalized_embedding": validated.normalized_embedding,
         "shannon_entropy": validated.shannon_entropy,
-        "economic_viability": round(econ, 2),
-        "technical_elegance": round(tech, 2),
-        "eco_social_regeneration": round(eco, 2),
-        "psychological_acceptance": round(psych, 2),
-        "win_win_win_score": min(1.0, max(0.0, win_win_win)),
+        "entropy_status": validated.entropy_status,
+        "harmonic_mean_8d": round(raw_harmonic, 4),
+        "composite_score": harmonic_composite,
+        "win_win_win_score": harmonic_composite,
+        "economic_viability": round(w_scores["ECON"] * 100.0, 2),
+        "technical_elegance": round(w_scores["SYS"] * 100.0, 2),
+        "eco_social_regeneration": round(w_scores["ECO"] * 100.0, 2),
+        "psychological_acceptance": round(w_scores["PSYCH"] * 100.0, 2),
         "chain_commitment_hash": validated.chain_commitment_hash,
         "gate_audit_trail": [
             {

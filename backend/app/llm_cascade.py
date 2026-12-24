@@ -39,6 +39,10 @@ MODEL_SKIP_TTL_SECONDS = 1800.0
 DEFAULT_CASCADE_DEADLINE_SECONDS = 45.0
 AUTH_SKIP_TTL_SECONDS = 60.0
 
+RETRY_AFTER_BURST_MIN_SECONDS = 5.0
+RETRY_AFTER_BURST_MAX_SECONDS = 300.0
+DEFAULT_429_RETRY_AFTER_SECONDS = 15.0
+
 DEFAULT_GEMINI_FALLBACK_MODELS: Tuple[str, ...] = (
     "gemini-3.5-flash-lite",
     "gemini-3.8-flash",
@@ -47,17 +51,17 @@ DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"
 DEFAULT_OPENROUTER_MODEL = "openrouter/free"
 
 
-def parse_retry_after_seconds(header_value: Optional[str], default: float = 15.0) -> float:
-    """Extrahuje Retry-After (v sekundách) a bezpečně jej omezí do [5.0, 300.0]."""
+def parse_retry_after_seconds(header_value: Optional[str], default: float = DEFAULT_429_RETRY_AFTER_SECONDS) -> float:
+    """Extrahuje Retry-After (v sekundách) a bezpečně jej omezí do BURST okna [5.0, 300.0]."""
     if not header_value:
-        return min(300.0, max(5.0, float(default)))
+        return min(RETRY_AFTER_BURST_MAX_SECONDS, max(RETRY_AFTER_BURST_MIN_SECONDS, float(default)))
     try:
         parsed = float(str(header_value).strip())
         if parsed > 0:
-            return min(300.0, max(5.0, parsed))
+            return min(RETRY_AFTER_BURST_MAX_SECONDS, max(RETRY_AFTER_BURST_MIN_SECONDS, parsed))
     except (TypeError, ValueError):
         pass
-    return min(300.0, max(5.0, float(default)))
+    return min(RETRY_AFTER_BURST_MAX_SECONDS, max(RETRY_AFTER_BURST_MIN_SECONDS, float(default)))
 
 
 class CircuitState(str, Enum):
@@ -1089,6 +1093,7 @@ class LLMCascadeRouter:
                         "latency_ms": 0,
                         "error_code": "CIRCUIT_OPEN",
                         "error_detail": _sanitize_error_snippet(f"Jistič poskytovatele {provider} je OPEN ({provider_breaker.last_error or 'cooldown'})."),
+                        "retry_scope": "BURST",
                     }
                 )
                 continue
@@ -1107,6 +1112,7 @@ class LLMCascadeRouter:
                         "latency_ms": 0,
                         "error_code": "MODEL_SKIPPED",
                         "error_detail": _sanitize_error_snippet(str(skip_info.get("reason") or f"Model {model_id} byl přeskočen (404/vyřazen).")),
+                        "retry_scope": None,
                     }
                 )
                 continue
@@ -1130,6 +1136,7 @@ class LLMCascadeRouter:
                         "latency_ms": 0,
                         "error_code": "MODEL_CIRCUIT_OPEN",
                         "error_detail": _sanitize_error_snippet(f"Jistič modelu {model_id} je OPEN ({model_breaker.last_error or 'cooldown'})."),
+                        "retry_scope": "BURST",
                     }
                 )
                 continue
@@ -1162,6 +1169,7 @@ class LLMCascadeRouter:
                             "latency_ms": latency_ms,
                             "error_code": None,
                             "error_detail": None,
+                            "retry_scope": None,
                         }
                     )
                     provider_display = "Tier 1: GroqCloud" if provider == "groq" else "Tier 3: OpenRouter Free"
@@ -1189,6 +1197,7 @@ class LLMCascadeRouter:
                         "latency_ms": latency_ms,
                         "error_code": f"HTTP_{status_code}" if status_code else "PROVIDER_ERROR",
                         "error_detail": _sanitize_error_snippet(detail_str),
+                        "retry_scope": "BURST" if status_code == 429 else None,
                     }
                 )
                 if meta.get("timeout") or status_code == 504:
@@ -1262,6 +1271,7 @@ class LLMCascadeRouter:
                                 "latency_ms": latency_ms,
                                 "error_code": None,
                                 "error_detail": None,
+                                "retry_scope": None,
                             }
                         )
                         return {
@@ -1290,6 +1300,7 @@ class LLMCascadeRouter:
                             "latency_ms": latency_ms,
                             "error_code": f"HTTP_{status_code}" if status_code else "PROVIDER_ERROR",
                             "error_detail": _sanitize_error_snippet(detail_str),
+                            "retry_scope": "BURST" if status_code == 429 else None,
                         }
                     )
                     if meta.get("timeout") or status_code == 504:
@@ -1385,6 +1396,7 @@ class LLMCascadeRouter:
             "error_code": error_code,
             "user_message": user_message,
             "retry_after_seconds": retry_after_final,
+            "retry_scope": "BURST" if (had_rate_limit or (skipped_open_breakers and min_retry_after is not None)) else None,
             "provider_summary": provider_summary,
             "tiers_tried": tiers_tried,
             "tier_attempts": tier_attempts,

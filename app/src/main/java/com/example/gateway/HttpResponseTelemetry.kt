@@ -11,7 +11,8 @@ data class HttpResponseTelemetry(
     val rateLimitLimit: Int? = null,
     val rateLimitRemaining: Int? = null,
     val serverDetail: String? = null,
-    val timestampMs: Long = System.currentTimeMillis()
+    val timestampMs: Long = System.currentTimeMillis(),
+    val retryScope: String? = null
 )
 
 data class BackendProxyResponse<T>(
@@ -21,8 +22,12 @@ data class BackendProxyResponse<T>(
 
 object HttpResponseTelemetryParser {
 
-    const val MIN_RETRY_AFTER_SEC = 5L
-    const val MAX_RETRY_AFTER_SEC = 86_400L
+    const val BURST_MIN_RETRY_AFTER_SEC = 5L
+    const val BURST_MAX_RETRY_AFTER_SEC = 300L
+    const val DAILY_QUOTA_MIN_RETRY_AFTER_SEC = 5L
+    const val DAILY_QUOTA_MAX_RETRY_AFTER_SEC = 86_400L
+    const val MIN_RETRY_AFTER_SEC = DAILY_QUOTA_MIN_RETRY_AFTER_SEC
+    const val MAX_RETRY_AFTER_SEC = DAILY_QUOTA_MAX_RETRY_AFTER_SEC
     const val DEFAULT_429_RETRY_AFTER_SEC = 15L
     const val MAX_SERVER_DETAIL_LENGTH = 240
 
@@ -37,8 +42,10 @@ object HttpResponseTelemetryParser {
         limitHeader: String? = null,
         remainingHeader: String? = null,
         rawBody: String? = null,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        retryScopeHeader: String? = null
     ): HttpResponseTelemetry {
+        val parsedScope = retryScopeHeader?.trim()?.uppercase()?.takeIf { it == "BURST" || it == "DAILY_QUOTA" }
         val parsedRetryAfter = parseRetryAfterSeconds(
             httpCode = httpCode,
             retryAfterHeader = retryAfterHeader,
@@ -59,7 +66,8 @@ object HttpResponseTelemetryParser {
             rateLimitLimit = parsedLimit,
             rateLimitRemaining = clampedRemaining,
             serverDetail = detail,
-            timestampMs = nowMs
+            timestampMs = nowMs,
+            retryScope = parsedScope
         )
     }
 
@@ -74,7 +82,8 @@ object HttpResponseTelemetryParser {
             limitHeader = response.header("X-RateLimit-Limit"),
             remainingHeader = response.header("X-RateLimit-Remaining"),
             rawBody = rawBody,
-            nowMs = nowMs
+            nowMs = nowMs,
+            retryScopeHeader = response.header("X-Omnis-Retry-Scope")
         )
     }
 

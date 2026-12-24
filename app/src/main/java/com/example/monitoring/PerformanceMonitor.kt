@@ -8,7 +8,7 @@ object PerformanceMonitor {
     val metricsUpdateTrigger: StateFlow<Int> = MutableStateFlow(1).asStateFlow()
     val lastPromptCostUsd: StateFlow<Double> = MutableStateFlow(0.0012).asStateFlow()
     val lastPromptTokens: StateFlow<Long> = MutableStateFlow(420L).asStateFlow()
-    val lastModelUsed: StateFlow<String> = MutableStateFlow("gemini-2.5-flash").asStateFlow()
+    val lastModelUsed: StateFlow<String> = MutableStateFlow("gemini-3.5-flash-lite").asStateFlow()
 
     fun recordLatency(ms: Long) {}
     fun getLastLatency(): Long = 250L
@@ -46,22 +46,22 @@ object PerformanceMonitor {
 
 object GeminiModelPricing {
     fun calculatePromptCostUsd(modelName: String, inputTokens: Long, outputTokens: Long): Double {
-        return (inputTokens * 0.000000075) + (outputTokens * 0.00000030)
+        return com.example.api.GeminiModelPricing.calculatePromptCostUsd(modelName, inputTokens, outputTokens)
     }
 
     fun calculatePromptCostUsd(inputTokens: Long, outputTokens: Long, modelName: String): Double {
-        return calculatePromptCostUsd(modelName, inputTokens, outputTokens)
+        return com.example.api.GeminiModelPricing.calculatePromptCostUsd(modelName, inputTokens, outputTokens)
     }
 
     fun calculateEcoModeSavingsUsd(modelName: String, inputTokens: Long, outputTokens: Long): Double {
-        return (inputTokens * 0.00000030) + (outputTokens * 0.00000100)
+        return com.example.api.GeminiModelPricing.calculateEcoModeSavingsUsd(modelName, inputTokens, outputTokens)
     }
 
     fun calculateEcoModeSavingsUsd(inputTokens: Long, outputTokens: Long): Double {
-        return calculateEcoModeSavingsUsd("", inputTokens, outputTokens)
+        return com.example.api.GeminiModelPricing.calculateEcoModeSavingsUsd("gemini-3.5-flash-lite", inputTokens, outputTokens)
     }
 
     fun calculateCostCzk(inputTokens: Long, outputTokens: Long, modelName: String): Double {
-        return calculatePromptCostUsd(modelName, inputTokens, outputTokens) * 23.5
+        return calculatePromptCostUsd(modelName, inputTokens, outputTokens) * com.example.api.GeminiModelPricing.CZK_PER_USD
     }
 }

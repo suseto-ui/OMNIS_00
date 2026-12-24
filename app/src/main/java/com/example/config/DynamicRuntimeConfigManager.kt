@@ -315,7 +315,11 @@ object DynamicRuntimeConfigManager {
 
     private val DISALLOWED_LEGACY_MODEL_IDS = setOf(
         "gemma4:e4b",
-        "gemini-2.5-flash"
+        "gemma4_local",
+        "gemini-1.5-flash",
+        "gemini-2.0-flash",
+        "gemini-2.5-flash",
+        "gemini-3.5-flash"
     )
 
     private fun isAllowedCloudModel(spec: RemoteModelSpec): Boolean {

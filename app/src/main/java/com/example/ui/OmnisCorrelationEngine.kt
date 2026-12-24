@@ -20,14 +20,14 @@ enum class OmnisDomain(
     val czechLabel: String,
     val description: String
 ) {
-    SYS("Sys", "SYSTEMS", "Systémové inženýrství", "Architektura, integrace a komplexita."),
-    ECON("Econ", "ECONOMICS", "Ekonomie & Náklady", "Návratnost, kapitálová a tokenová alokace."),
-    PSYCH("Psych", "PSYCHOLOGY", "Kognice & Ergonomie", "Mentální zátěž, komfort a psychologické bezpečí."),
-    ECO("Eco", "ECOLOGY", "Ekologie & Biosféra", "Udržitelnost, energetický otisk a efektivita."),
-    LAW("Law", "LAW", "Právo & Compliance", "Regulatorní shoda, AI Act, GDPR, NIS2."),
-    SEC("Sec", "SECURITY", "Zero-Trust Bezpečnost", "Kryptografie, audit perimetru a integrity."),
-    PHYS("Phys", "PHYSICS", "Fyzika & Hardware", "Infrastruktura, Edge-computing a latence."),
-    SOC("Soc", "SOCIETY", "Společnost & Tým", "Sociální koheze a eliminace digitální propasti.");
+    SYS("Sys", "SYSTEMS", "Systémová topologie a vazby", "Úzká hrdla, SPOF, stavové závislosti a zpětnovazební smyčky."),
+    ECON("Econ", "ECONOMICS", "Ekonomika zdrojů a energie", "Poměr cena/výkon, tokeny, čas, ROI a bod zvratu."),
+    PSYCH("Psych", "PSYCHOLOGY", "Kognitivní a rozhodovací zátěž", "Tření pro operátora, chybovost a únava z rozhodování."),
+    ECO("Eco", "ECOLOGY", "Udržitelnost a entropie systému", "Technický a provozní dluh, degradace v čase a údržba."),
+    LAW("Law", "LAW", "Pravidla, invarianty a limity", "GDPR, EU AI Act, SLA, smluvní a tvrdá logická pravidla."),
+    SEC("Sec", "SECURITY", "Adversariální odolnost a selhání", "Red Team pohled, zneužitelnost a scénáře Black Swan."),
+    PHYS("Phys", "PHYSICS", "Fyzická a exekuční realita", "Latence sítě, paměť, limity API (HTTP 429/503) a I/O."),
+    SOC("Soc", "SOCIETY", "Dopad na aktéry a rozhraní", "Komunikace mezi stranami a prevence konfliktů zájmů.");
 
     companion object {
         fun fromString(value: String): OmnisDomain {
@@ -1657,57 +1657,57 @@ object OmnisCorrelationEngine {
                 )
                 "Psych" -> UpliftRecommendation(
                     domainKey = "Psych",
-                    domainName = "Kognice & Ergonomie operátora",
+                    domainName = "Kognitivní a rozhodovací zátěž",
                     currentValue = value,
                     projectedGainPercent = 15,
                     actionTitle = "Strukturalizace a redukce kognitivní zátěže",
-                    actionPrompt = "PŘEPRACUJ DO PŘEHLEDNÉ STRUKTURY: Přeformátuj výstup do úderných odrážek, tabulek a shrnutí s maximální srozumitelností pro operátora.",
-                    rationale = "Hodnota ${(value * 100).toInt()}% značí nepřehlednost. Čistší formátování zlepší důvěru a sníží chybovost."
+                    actionPrompt = "PŘEPRACUJ DO PŘEHLEDNÉ STRUKTURY: Přeformátuj výstup do formátu Diagnóza -> Mechanismus -> Opatření s maximální srozumitelností pro operátora.",
+                    rationale = "Hodnota ${(value * 100).toInt()}% značí nepřehlednost. Čistší struktura zlepší důvěru a sníží chybovost."
                 )
                 "Sec" -> UpliftRecommendation(
                     domainKey = "Sec",
-                    domainName = "Zero-Trust Bezpečnost",
+                    domainName = "Adversariální odolnost a selhání",
                     currentValue = value,
                     projectedGainPercent = 25,
-                    actionTitle = "Zpřísnění Zero-Trust & Sanace rizik",
-                    actionPrompt = "APLIKOVAT ZERO-TRUST OVĚŘENÍ: Proveď audit zranitelností perimetru, zkontroluj šifrování dat a eliminuj neověřené vstupy.",
-                    rationale = "Hodnota ${(value * 100).toInt()}% je kritická. Zabezpečení perimetru je základním pilířem odolnosti."
+                    actionTitle = "Zpřísnění odolnosti & Red Team audit",
+                    actionPrompt = "APLIKOVAT RED TEAM OVĚŘENÍ: Proveď audit zranitelností, možného obejití a scénářů Black Swan a eliminuj neověřené vstupy.",
+                    rationale = "Hodnota ${(value * 100).toInt()}% je kritická. Odolnost proti selhání a zneužití je základním pilířem stability."
                 )
                 "Sys" -> UpliftRecommendation(
                     domainKey = "Sys",
-                    domainName = "Systémová modularita",
+                    domainName = "Systémová topologie a vazby",
                     currentValue = value,
                     projectedGainPercent = 16,
-                    actionTitle = "Refaktoring na modulární komponenty",
-                    actionPrompt = "ROZLOŽ NA MODULÁRNÍ ARCHITEKTURU: Izoluj jednotlivé funkce do samostatných čistých modulů s minimální vzájemnou vazbou.",
-                    rationale = "Hodnota ${(value * 100).toInt()}% způsobuje těsnou vazbu. Modularita posílí spolehlivost a usnadní testování."
+                    actionTitle = "Izolace SPOF a modulární hranice",
+                    actionPrompt = "ROZLOŽ NA MODULÁRNÍ ARCHITEKTURU: Odstraň úzká hrdla a SPOF, izoluj stavové závislosti a přeruš neřízené zpětnovazební smyčky.",
+                    rationale = "Hodnota ${(value * 100).toInt()}% způsobuje těsnou vazbu. Jasné hranice posílí spolehlivost a omezí kaskádování chyb."
                 )
                 "Eco" -> UpliftRecommendation(
                     domainKey = "Eco",
-                    domainName = "Regenerativní Ekologie",
+                    domainName = "Udržitelnost a entropie systému",
                     currentValue = value,
                     projectedGainPercent = 12,
-                    actionTitle = "Energetická optimalizace výpočtu",
-                    actionPrompt = "MINIMALIZACE ENERGETICKÉ STOPY: Optimalizuj asynchronní volání a redukuj zbytečné dotazy na cloud pro úsporu výpočetní energie.",
-                    rationale = "Hodnota ${(value * 100).toInt()}% snižuje celkovou udržitelnost. Asynchronní dávkování uleví infrastruktuře."
+                    actionTitle = "Snížení technického a provozního dluhu",
+                    actionPrompt = "OMEZIT DEGRADACI A DLUH: Odstraň duplicitní pravidla, drž jediný zdroj pravdy (SSOT) a zjednoduš dlouhodobou údržbu.",
+                    rationale = "Hodnota ${(value * 100).toInt()}% zvyšuje provozní dluh a křehkost systému v čase."
                 )
                 "Phys" -> UpliftRecommendation(
                     domainKey = "Phys",
-                    domainName = "Termodynamika & Limity HW",
+                    domainName = "Fyzická a exekuční realita",
                     currentValue = value,
                     projectedGainPercent = 14,
-                    actionTitle = "Optimalizace latence a paměti",
-                    actionPrompt = "VYROVNAT HARDWAROVÉ ZATÍŽENÍ: Analyzuj paměťové špičky, omez paměťové úniky a nastav propustnost kanálů.",
-                    rationale = "Hodnota ${(value * 100).toInt()}% signalizuje hrozbu throttling stavu na fyzické vrstvě."
+                    actionTitle = "Optimalizace latence, paměti a I/O",
+                    actionPrompt = "VYROVNAT EXEKUČNÍ LIMITY: Ošetři latenci sítě, paměťové špičky a limity API (HTTP 429/503) pomocí timeoutů a backoffu.",
+                    rationale = "Hodnota ${(value * 100).toInt()}% signalizuje riziko přetížení nebo throttling stavu na exekuční vrstvě."
                 )
                 "Soc" -> UpliftRecommendation(
                     domainKey = "Soc",
-                    domainName = "Společenský & Týmový dopad",
+                    domainName = "Dopad na aktéry a rozhraní",
                     currentValue = value,
                     projectedGainPercent = 15,
-                    actionTitle = "Zvýšení transparentnosti pro tým",
-                    actionPrompt = "VYHODNOTIT TÝMOVÝ DOPAD: Vysvětli dopad navrženého řešení na operátory a doplň etické mantinely pro tým.",
-                    rationale = "Hodnota ${(value * 100).toInt()}% vytváří komunikační bariéry v týmu."
+                    actionTitle = "Zjasnění komunikace mezi stranami",
+                    actionPrompt = "VYHODNOTIT DOPAD NA AKTÉRY: Vyjasni očekávání, konflikty zájmů a rozhraní mezi uživatelem, týmem a externími systémy.",
+                    rationale = "Hodnota ${(value * 100).toInt()}% vytváří třecí plochy a riziko nepochopení mezi stranami."
                 )
                 else -> UpliftRecommendation(
                     domainKey = dimKey,
@@ -1754,14 +1754,14 @@ object OmnisCorrelationEngine {
                     TensorAnomaly(
                         domainKey = key,
                         domainName = when (key) {
-                            "Sys" -> "Systémové inženýrství"
-                            "Econ" -> "Ekonomie & Efektivita"
-                            "Psych" -> "Kognice & Psychologie"
-                            "Eco" -> "Ekologie & Udržitelnost"
-                            "Law" -> "Právo & Compliance"
-                            "Sec" -> "Zero-Trust Bezpečnost"
-                            "Phys" -> "Termodynamika & HW"
-                            "Soc" -> "Socio-kulturní dopad"
+                            "Sys" -> "Systémová topologie a vazby"
+                            "Econ" -> "Ekonomika zdrojů a energie"
+                            "Psych" -> "Kognitivní a rozhodovací zátěž"
+                            "Eco" -> "Udržitelnost a entropie systému"
+                            "Law" -> "Pravidla, invarianty a limity"
+                            "Sec" -> "Adversariální odolnost a selhání"
+                            "Phys" -> "Fyzická a exekuční realita"
+                            "Soc" -> "Dopad na aktéry a rozhraní"
                             else -> key
                         },
                         previousValue = prevVal,
@@ -1804,14 +1804,14 @@ object OmnisCorrelationEngine {
 
             if (isCritical || delta <= -0.20f) {
                 val domainName = when (key) {
-                    "Sys", "sys_stability" -> "Systémové inženýrství & Stabilita"
-                    "Econ" -> "Ekonomie & Efektivita nákladů"
-                    "Psych" -> "Kognice & Ergonomie"
-                    "Eco" -> "Ekologie & Udržitelnost"
-                    "Law" -> "Právo & Compliance"
-                    "Sec" -> "Zero-Trust Bezpečnost"
-                    "Phys" -> "Termodynamika & HW"
-                    "Soc" -> "Socio-kulturní dopad"
+                    "Sys", "sys_stability" -> "Systémová topologie a vazby"
+                    "Econ" -> "Ekonomika zdrojů a energie"
+                    "Psych" -> "Kognitivní a rozhodovací zátěž"
+                    "Eco" -> "Udržitelnost a entropie systému"
+                    "Law" -> "Pravidla, invarianty a limity"
+                    "Sec" -> "Adversariální odolnost a selhání"
+                    "Phys" -> "Fyzická a exekuční realita"
+                    "Soc" -> "Dopad na aktéry a rozhraní"
                     else -> key
                 }
 

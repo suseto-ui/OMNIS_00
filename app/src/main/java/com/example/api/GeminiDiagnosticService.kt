@@ -298,7 +298,7 @@ object GeminiDiagnosticService {
      * Provede autentizovaný ping přes backendovou kaskádu `/api/v1/inference/cascade`.
      */
     suspend fun pingPrimaryModel(
-        model: String = "gemini-3.5-flash",
+        model: String = "gemini-3.5-flash-lite",
         keySlot: String? = null
     ): GeminiPingLogEntry = withContext(Dispatchers.IO) {
         val session = OmnisAuthService.currentSession.value

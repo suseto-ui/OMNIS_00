@@ -19,10 +19,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 CANONICAL_MODELS: Tuple[str, ...] = (
-    "gemini-3.5-flash",
-    "gemini-2.5-flash",
-    "gemini-flash-latest",
-    "gemini-3.1-pro-preview",
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
     "llama-3.3-70b-versatile",
     "openrouter/free",
 )
@@ -210,11 +208,10 @@ def run_benchmark(base_url: str, token: Optional[str], timeout: float) -> Tuple[
     else:
         record("12_ratelimit_headers", None, 0.0, False, "FAIL")
 
-    # 13-15. All 6 canonical models (grouped into 3 scenario rows + detailed table)
+    # 13-15. All 4 canonical cloud models (grouped into 2 scenario rows + detailed table)
     model_groups = (
-        ("13_models_gemini_flash", ("gemini-3.5-flash", "gemini-2.5-flash")),
-        ("14_models_gemini_pro_alt", ("gemini-flash-latest", "gemini-3.1-pro-preview")),
-        ("15_models_groq_openrouter", ("llama-3.3-70b-versatile", "openrouter/free")),
+        ("13_models_gemini_canonical", ("gemini-3.5-flash-lite", "gemini-3.8-flash")),
+        ("14_models_groq_openrouter", ("llama-3.3-70b-versatile", "openrouter/free")),
     )
     for group_name, pair in model_groups:
         if not token:

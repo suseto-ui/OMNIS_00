@@ -39,6 +39,12 @@ MAX_MESSAGE_CHARS = 16000
 MAX_TOTAL_CASCADE_CHARS = 48000
 MAX_PROMPT_TOKENS_ESTIMATE = 12000
 
+RETRY_AFTER_BURST_MIN_SEC = 5
+RETRY_AFTER_BURST_MAX_SEC = 300
+RETRY_AFTER_DAILY_MIN_SEC = 5
+RETRY_AFTER_DAILY_MAX_SEC = 86400
+DEFAULT_429_RETRY_AFTER_SEC = 15
+
 ALLOWED_VISION_MIMES: Tuple[str, ...] = (
     "image/jpeg",
     "image/png",
@@ -498,11 +504,64 @@ def resolve_client_ip(request: Optional[Request]) -> str:
     return direct_host[:64]
 
 
+BREAKER_NOTIFY_CHANNEL = "omnis_breaker_updated"
+
+_BURST_UPSERT_SQL = """
+INSERT INTO public.rate_limit_burst_buckets
+    (bucket_key, window_start_epoch, hit_count, expires_at, updated_at)
+VALUES
+    (:bucket_key, :window_start, 1, to_timestamp(:expires_epoch), NOW())
+ON CONFLICT (bucket_key, window_start_epoch) DO UPDATE SET
+    hit_count = rate_limit_burst_buckets.hit_count + 1,
+    expires_at = GREATEST(rate_limit_burst_buckets.expires_at, EXCLUDED.expires_at),
+    updated_at = NOW()
+RETURNING hit_count
+"""
+
+_DAILY_QUOTA_READ_SQL = """
+SELECT requests_count, total_tokens_used, cost_usd
+FROM public.daily_quota_usage
+WHERE user_id = :user_id AND usage_date_utc = :usage_date
+FOR UPDATE
+"""
+
+_DAILY_QUOTA_ENSURE_SQL = """
+INSERT INTO public.daily_quota_usage
+    (user_id, usage_date_utc, requests_count, prompt_tokens_used, completion_tokens_used, total_tokens_used, cost_usd, blocked_429_count, updated_at)
+VALUES
+    (:user_id, :usage_date, 0, 0, 0, 0, 0.000000, 0, NOW())
+ON CONFLICT (user_id, usage_date_utc) DO NOTHING
+"""
+
+_DAILY_QUOTA_BLOCK_SQL = """
+UPDATE public.daily_quota_usage
+SET blocked_429_count = blocked_429_count + 1, updated_at = NOW()
+WHERE user_id = :user_id AND usage_date_utc = :usage_date
+"""
+
+_DAILY_QUOTA_CONSUME_SQL = """
+INSERT INTO public.daily_quota_usage
+    (user_id, usage_date_utc, requests_count, prompt_tokens_used, completion_tokens_used, total_tokens_used, cost_usd, blocked_429_count, updated_at)
+VALUES
+    (:user_id, :usage_date, 1, :prompt_tokens, :completion_tokens, :total_tokens, :cost_usd, 0, NOW())
+ON CONFLICT (user_id, usage_date_utc) DO UPDATE SET
+    requests_count = daily_quota_usage.requests_count + 1,
+    prompt_tokens_used = daily_quota_usage.prompt_tokens_used + EXCLUDED.prompt_tokens_used,
+    completion_tokens_used = daily_quota_usage.completion_tokens_used + EXCLUDED.completion_tokens_used,
+    total_tokens_used = daily_quota_usage.total_tokens_used + EXCLUDED.total_tokens_used,
+    cost_usd = daily_quota_usage.cost_usd + EXCLUDED.cost_usd,
+    updated_at = NOW()
+RETURNING requests_count, total_tokens_used, cost_usd
+"""
+
+
 @dataclass
 class RateLimitTicket:
     limit: int
     remaining: int
     daily_tokens_remaining: int
+    persistence_mode: str = "POSTGRESQL_ATOMIC"
+    retry_scope: Optional[str] = None
 
 
 @dataclass
@@ -514,16 +573,19 @@ class _DailyUserUsage:
 
 
 class InferenceRateLimiter:
-    """Thread/async-safe sliding-window rate limiter + denní kvóty tokenů a nákladů per user_id."""
+    """
+    Víceprocesový rate limiter bez in-memory SPOF v ENV=production.
+    - BURST okna (60 s): atomický UPSERT do UNLOGGED `public.rate_limit_burst_buckets`.
+    - Denní kvóty a billing: atomický UPSERT do běžné LOGGED `public.daily_quota_usage`.
+    - V ENV=production při absenci/selhání PostgreSQL vždy vyhodí `DatabaseUnavailableError` (HTTP 503).
+    """
 
     def __init__(self) -> None:
-        # PROČ: Gunicorn běží v režimu `--workers 1 --threads 4`, takže zamykání přes asyncio.Lock
-        # nezabrání souběhu napříč vlákny ani různými event loopy; synchronní kritická sekce
-        # bez `await` musí být chráněna přes threading.RLock.
         self._lock = threading.RLock()
         self._user_windows: Dict[str, Deque[float]] = defaultdict(deque)
         self._ip_windows: Dict[str, Deque[float]] = defaultdict(deque)
         self._daily_usage: Dict[str, _DailyUserUsage] = {}
+        self._last_persistence_mode: str = "POSTGRESQL_ATOMIC"
 
     def reset(self) -> None:
         with self._lock:
@@ -558,7 +620,187 @@ class InferenceRateLimiter:
         current = now_utc or datetime.now(timezone.utc)
         next_midnight = (current + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
         delta = int((next_midnight - current).total_seconds())
-        return max(1, min(86400, delta))
+        return max(RETRY_AFTER_DAILY_MIN_SEC, min(RETRY_AFTER_DAILY_MAX_SEC, delta))
+
+    def _resolve_dialect(self, db: AsyncSession) -> str:
+        bind = getattr(db, "bind", None)
+        if bind is None and hasattr(db, "get_bind"):
+            try:
+                bind = db.get_bind()
+            except Exception:
+                bind = None
+        return str(getattr(getattr(bind, "dialect", None), "name", "") or "").lower()
+
+    async def _increment_burst_bucket_pg(
+        self,
+        db: AsyncSession,
+        *,
+        bucket_key: str,
+        window_start: int,
+        expires_epoch: int,
+    ) -> int:
+        from sqlalchemy import text as _sa_text
+
+        row = (
+            await db.execute(
+                _sa_text(_BURST_UPSERT_SQL),
+                {
+                    "bucket_key": bucket_key[:160],
+                    "window_start": int(window_start),
+                    "expires_epoch": int(expires_epoch),
+                },
+            )
+        ).fetchone()
+        return int(row[0]) if row else 1
+
+    async def _check_and_reserve_with_pg(
+        self,
+        db: AsyncSession,
+        *,
+        user_id: str,
+        client_ip: str,
+        scope: str,
+        estimated_input_tokens: int,
+        user_rpm: int,
+        ip_rpm: int,
+        daily_tokens: int,
+        daily_requests: int,
+        daily_cost: float,
+        now_utc: datetime,
+    ) -> RateLimitTicket:
+        from sqlalchemy import text as _sa_text
+        from backend.database import DatabaseUnavailableError
+
+        now_epoch = int(now_utc.timestamp())
+        window_start = (now_epoch // 60) * 60
+        expires_epoch = window_start + 120
+        burst_retry_after = max(
+            RETRY_AFTER_BURST_MIN_SEC,
+            min(RETRY_AFTER_BURST_MAX_SEC, 60 - (now_epoch - window_start)),
+        )
+        midnight_retry = self._seconds_until_utc_midnight(now_utc)
+        today_utc = now_utc.date()
+
+        try:
+            u_hits = await self._increment_burst_bucket_pg(
+                db,
+                bucket_key=f"user:{scope}:{user_id}",
+                window_start=window_start,
+                expires_epoch=expires_epoch,
+            )
+            if u_hits > user_rpm:
+                await db.commit()
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Překročen rychlostní limit uživatele (requests/min).",
+                    headers={
+                        "Retry-After": str(burst_retry_after),
+                        "X-Omnis-Retry-Scope": "BURST",
+                        "X-RateLimit-Limit": str(user_rpm),
+                        "X-RateLimit-Remaining": "0",
+                    },
+                )
+
+            ip_hits = await self._increment_burst_bucket_pg(
+                db,
+                bucket_key=f"ip:{scope}:{client_ip}",
+                window_start=window_start,
+                expires_epoch=expires_epoch,
+            )
+            if ip_hits > ip_rpm:
+                await db.commit()
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Překročen rychlostní limit z klientské IP adresy.",
+                    headers={
+                        "Retry-After": str(burst_retry_after),
+                        "X-Omnis-Retry-Scope": "BURST",
+                        "X-RateLimit-Limit": str(ip_rpm),
+                        "X-RateLimit-Remaining": "0",
+                    },
+                )
+
+            await db.execute(
+                _sa_text(_DAILY_QUOTA_ENSURE_SQL),
+                {"user_id": user_id, "usage_date": today_utc},
+            )
+            cur = (
+                await db.execute(
+                    _sa_text(_DAILY_QUOTA_READ_SQL),
+                    {"user_id": user_id, "usage_date": today_utc},
+                )
+            ).fetchone()
+            cur_requests = int(cur[0] or 0) if cur else 0
+            cur_tokens = int(cur[1] or 0) if cur else 0
+            cur_cost = float(cur[2] or 0.0) if cur else 0.0
+
+            if cur_requests >= daily_requests:
+                await db.execute(
+                    _sa_text(_DAILY_QUOTA_BLOCK_SQL),
+                    {"user_id": user_id, "usage_date": today_utc},
+                )
+                await db.commit()
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Denní kvóta požadavků uživatele byla vyčerpána.",
+                    headers={
+                        "Retry-After": str(midnight_retry),
+                        "X-Omnis-Retry-Scope": "DAILY_QUOTA",
+                        "X-RateLimit-Limit": str(daily_requests),
+                        "X-RateLimit-Remaining": "0",
+                    },
+                )
+            if (cur_tokens + max(0, estimated_input_tokens)) > daily_tokens:
+                await db.execute(
+                    _sa_text(_DAILY_QUOTA_BLOCK_SQL),
+                    {"user_id": user_id, "usage_date": today_utc},
+                )
+                await db.commit()
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Denní kvóta tokenů uživatele byla vyčerpána.",
+                    headers={
+                        "Retry-After": str(midnight_retry),
+                        "X-Omnis-Retry-Scope": "DAILY_QUOTA",
+                        "X-RateLimit-Limit": str(daily_tokens),
+                        "X-RateLimit-Remaining": "0",
+                    },
+                )
+            if cur_cost >= daily_cost:
+                await db.execute(
+                    _sa_text(_DAILY_QUOTA_BLOCK_SQL),
+                    {"user_id": user_id, "usage_date": today_utc},
+                )
+                await db.commit()
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Denní finanční limit spotřeby uživatele byl vyčerpán.",
+                    headers={
+                        "Retry-After": str(midnight_retry),
+                        "X-Omnis-Retry-Scope": "DAILY_QUOTA",
+                        "X-RateLimit-Limit": "1",
+                        "X-RateLimit-Remaining": "0",
+                    },
+                )
+
+            await db.commit()
+            self._last_persistence_mode = "POSTGRESQL_ATOMIC"
+            return RateLimitTicket(
+                limit=user_rpm,
+                remaining=max(0, user_rpm - u_hits),
+                daily_tokens_remaining=max(0, daily_tokens - cur_tokens),
+                persistence_mode="POSTGRESQL_ATOMIC",
+            )
+        except (HTTPException, asyncio.CancelledError):
+            raise
+        except Exception as exc:
+            try:
+                await db.rollback()
+            except Exception as rb_exc:
+                logger.warning("Rate limit rollback selhal: %s", rb_exc)
+            raise DatabaseUnavailableError(
+                f"PostgreSQL rate-limit úložiště je nedostupné (fail-closed): {exc}"
+            ) from exc
 
     async def check_and_reserve(
         self,
@@ -567,14 +809,76 @@ class InferenceRateLimiter:
         user: User,
         estimated_input_tokens: int,
         scope: str = "inference",
+        db: Optional[AsyncSession] = None,
     ) -> RateLimitTicket:
+        from backend import database as db_module
+        from backend.config import is_production_env
+        from backend.database import DatabaseUnavailableError
+
         user_id = str(user.id)
         client_ip = resolve_client_ip(request)
-        now = time.monotonic()
         now_utc = datetime.now(timezone.utc)
+        user_rpm, ip_rpm, daily_tokens, daily_requests, daily_cost = self._current_limits(
+            str(user.role or "STANDARD_USER")
+        )
+
+        active_db = db
+        owns_session = False
+        if active_db is None and is_production_env():
+            if (
+                db_module.async_session_factory is None
+                or isinstance(db_module.async_session_factory, db_module._NullSessionFactory)
+            ):
+                raise DatabaseUnavailableError(
+                    "Sdílený PostgreSQL rate limiter není inicializován v ENV=production."
+                )
+            async with db_module.async_session_factory() as own_db:
+                owns_session = True
+                return await self._check_and_reserve_with_pg(
+                    own_db,
+                    user_id=user_id,
+                    client_ip=client_ip,
+                    scope=scope,
+                    estimated_input_tokens=estimated_input_tokens,
+                    user_rpm=user_rpm,
+                    ip_rpm=ip_rpm,
+                    daily_tokens=daily_tokens,
+                    daily_requests=daily_requests,
+                    daily_cost=daily_cost,
+                    now_utc=now_utc,
+                )
+
+        if active_db is not None and not is_mock_session(active_db):
+            dialect = self._resolve_dialect(active_db)
+            if dialect == "postgresql":
+                return await self._check_and_reserve_with_pg(
+                    active_db,
+                    user_id=user_id,
+                    client_ip=client_ip,
+                    scope=scope,
+                    estimated_input_tokens=estimated_input_tokens,
+                    user_rpm=user_rpm,
+                    ip_rpm=ip_rpm,
+                    daily_tokens=daily_tokens,
+                    daily_requests=daily_requests,
+                    daily_cost=daily_cost,
+                    now_utc=now_utc,
+                )
+            if is_production_env() and not owns_session:
+                raise DatabaseUnavailableError(
+                    "V ENV=production vyžaduje InferenceRateLimiter PostgreSQL dialekt."
+                )
+
+        if is_production_env():
+            raise DatabaseUnavailableError(
+                "In-memory rate limiter je v ENV=production zakázán (použijte PostgreSQL 17)."
+            )
+
+        # Pouze pro lokální single-process unit testy / vývoj bez PostgreSQL
+        now = time.monotonic()
         today = now_utc.strftime("%Y-%m-%d")
         midnight_retry = self._seconds_until_utc_midnight(now_utc)
-        user_rpm, ip_rpm, daily_tokens, daily_requests, daily_cost = self._current_limits(str(user.role or "STANDARD_USER"))
+        self._last_persistence_mode = "IN_MEMORY_DEV_ONLY"
 
         with self._lock:
             u_win = self._user_windows[f"{scope}:{user_id}"]
@@ -583,24 +887,26 @@ class InferenceRateLimiter:
             self._prune_window(ip_win, now)
 
             if len(u_win) >= user_rpm:
-                retry_after = max(1, int(60.0 - (now - u_win[0])))
+                retry_after = max(RETRY_AFTER_BURST_MIN_SEC, min(RETRY_AFTER_BURST_MAX_SEC, int(60.0 - (now - u_win[0]))))
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                     detail="Překročen rychlostní limit uživatele (requests/min).",
                     headers={
                         "Retry-After": str(retry_after),
+                        "X-Omnis-Retry-Scope": "BURST",
                         "X-RateLimit-Limit": str(user_rpm),
                         "X-RateLimit-Remaining": "0",
                     },
                 )
 
             if len(ip_win) >= ip_rpm:
-                retry_after = max(1, int(60.0 - (now - ip_win[0])))
+                retry_after = max(RETRY_AFTER_BURST_MIN_SEC, min(RETRY_AFTER_BURST_MAX_SEC, int(60.0 - (now - ip_win[0]))))
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                     detail="Překročen rychlostní limit z klientské IP adresy.",
                     headers={
                         "Retry-After": str(retry_after),
+                        "X-Omnis-Retry-Scope": "BURST",
                         "X-RateLimit-Limit": str(ip_rpm),
                         "X-RateLimit-Remaining": "0",
                     },
@@ -613,6 +919,7 @@ class InferenceRateLimiter:
                     detail="Denní kvóta požadavků uživatele byla vyčerpána.",
                     headers={
                         "Retry-After": str(midnight_retry),
+                        "X-Omnis-Retry-Scope": "DAILY_QUOTA",
                         "X-RateLimit-Limit": str(daily_requests),
                         "X-RateLimit-Remaining": "0",
                     },
@@ -623,6 +930,7 @@ class InferenceRateLimiter:
                     detail="Denní kvóta tokenů uživatele byla vyčerpána.",
                     headers={
                         "Retry-After": str(midnight_retry),
+                        "X-Omnis-Retry-Scope": "DAILY_QUOTA",
                         "X-RateLimit-Limit": str(daily_tokens),
                         "X-RateLimit-Remaining": "0",
                     },
@@ -633,6 +941,7 @@ class InferenceRateLimiter:
                     detail="Denní finanční limit spotřeby uživatele byl vyčerpán.",
                     headers={
                         "Retry-After": str(midnight_retry),
+                        "X-Omnis-Retry-Scope": "DAILY_QUOTA",
                         "X-RateLimit-Limit": "1",
                         "X-RateLimit-Remaining": "0",
                     },
@@ -640,12 +949,11 @@ class InferenceRateLimiter:
 
             u_win.append(now)
             ip_win.append(now)
-            remaining = max(0, user_rpm - len(u_win))
-            tokens_remaining = max(0, daily_tokens - usage.tokens)
             return RateLimitTicket(
                 limit=user_rpm,
-                remaining=remaining,
-                daily_tokens_remaining=tokens_remaining,
+                remaining=max(0, user_rpm - len(u_win)),
+                daily_tokens_remaining=max(0, daily_tokens - usage.tokens),
+                persistence_mode="IN_MEMORY_DEV_ONLY",
             )
 
     async def record_usage_and_audit(
@@ -658,28 +966,82 @@ class InferenceRateLimiter:
         prompt_tokens: int,
         completion_tokens: int,
     ) -> Dict[str, Any]:
+        from sqlalchemy import text as _sa_text
+        from backend.config import is_production_env
+        from backend.database import DatabaseUnavailableError
+
         user_id = str(user.id)
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        now_utc = datetime.now(timezone.utc)
+        today_str = now_utc.strftime("%Y-%m-%d")
+        today_utc = now_utc.date()
         added_tokens = max(0, prompt_tokens) + max(0, completion_tokens)
         added_cost = estimate_cost_usd(prompt_tokens, completion_tokens)
 
-        with self._lock:
-            usage = self._get_or_rotate_daily(user_id, today)
-            usage.requests += 1
-            usage.tokens += added_tokens
-            usage.cost_usd = round(usage.cost_usd + added_cost, 6)
-            snapshot = {
-                "user_id": user_id,
-                "endpoint": endpoint,
-                "model": model_used,
-                "prompt_tokens": prompt_tokens,
-                "completion_tokens": completion_tokens,
-                "added_tokens": added_tokens,
-                "cost_usd": added_cost,
-                "daily_requests": usage.requests,
-                "daily_tokens": usage.tokens,
-                "daily_cost_usd": usage.cost_usd,
-            }
+        daily_reqs = 0
+        daily_toks = 0
+        daily_cost_val = 0.0
+        persistence_mode = "IN_MEMORY_DEV_ONLY"
+
+        if db is not None and not is_mock_session(db) and self._resolve_dialect(db) == "postgresql":
+            try:
+                upd = (
+                    await db.execute(
+                        _sa_text(_DAILY_QUOTA_CONSUME_SQL),
+                        {
+                            "user_id": user_id,
+                            "usage_date": today_utc,
+                            "prompt_tokens": max(0, prompt_tokens),
+                            "completion_tokens": max(0, completion_tokens),
+                            "total_tokens": added_tokens,
+                            "cost_usd": added_cost,
+                        },
+                    )
+                ).fetchone()
+                daily_reqs = int(upd[0]) if upd else 1
+                daily_toks = int(upd[1]) if upd else added_tokens
+                daily_cost_val = round(float(upd[2]), 6) if upd else added_cost
+                persistence_mode = "POSTGRESQL_ATOMIC"
+                self._last_persistence_mode = persistence_mode
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                try:
+                    await db.rollback()
+                except Exception as rb_exc:
+                    logger.warning("Daily quota rollback selhal: %s", rb_exc)
+                if is_production_env():
+                    raise DatabaseUnavailableError(
+                        f"Zápis denní kvóty do PostgreSQL selhal: {exc}"
+                    ) from exc
+                logger.warning("PG daily_quota_usage fallback (dev only): %s", exc)
+
+        if persistence_mode != "POSTGRESQL_ATOMIC":
+            if is_production_env():
+                raise DatabaseUnavailableError(
+                    "V ENV=production musí record_usage_and_audit zapisovat do PostgreSQL `daily_quota_usage`."
+                )
+            with self._lock:
+                usage = self._get_or_rotate_daily(user_id, today_str)
+                usage.requests += 1
+                usage.tokens += added_tokens
+                usage.cost_usd = round(usage.cost_usd + added_cost, 6)
+                daily_reqs = usage.requests
+                daily_toks = usage.tokens
+                daily_cost_val = usage.cost_usd
+
+        snapshot = {
+            "user_id": user_id,
+            "endpoint": endpoint,
+            "model": model_used,
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "added_tokens": added_tokens,
+            "cost_usd": added_cost,
+            "daily_requests": daily_reqs,
+            "daily_tokens": daily_toks,
+            "daily_cost_usd": daily_cost_val,
+            "persistence_mode": persistence_mode,
+        }
 
         if db is not None:
             # PROČ (GDPR minimalizace): Neukládat surový e-mail do provozního audit_logs záznamu.
@@ -695,7 +1057,7 @@ class InferenceRateLimiter:
                         "target_email": endpoint,
                         "action": "INFERENCE_USAGE",
                         "details": snapshot,
-                        "created_at": datetime.now(timezone.utc).isoformat(),
+                        "created_at": now_utc.isoformat(),
                     },
                     merge=False,
                 )
@@ -710,8 +1072,10 @@ class InferenceRateLimiter:
                         )
                     )
                     await db.commit()
+                except asyncio.CancelledError:
+                    raise
                 except Exception as exc:
-                    logger.warning("AuditLog zápis pro INFERENCE_USAGE selhal (kvóta v paměti byla přesto započtena): %s", exc)
+                    logger.warning("AuditLog zápis pro INFERENCE_USAGE selhal: %s", exc)
                     try:
                         await db.rollback()
                     except Exception as rb_exc:
@@ -719,7 +1083,7 @@ class InferenceRateLimiter:
         return snapshot
 
     def local_quota_snapshot(self, user: User) -> Dict[str, Any]:
-        """Vrací stav lokální in-memory proxy kvóty odděleně od chyb externích LLM poskytovatelů."""
+        """Vrací stav kvóty a režim perzistence (`POSTGRESQL_ATOMIC` v produkci)."""
         user_id = str(getattr(user, "id", "") or "anonymous")
         role = str(getattr(user, "role", "") or "STANDARD_USER").upper()
         now_utc = datetime.now(timezone.utc)
@@ -730,6 +1094,7 @@ class InferenceRateLimiter:
             req_used = int(usage.requests)
             tok_used = int(usage.tokens)
             cost_used = float(usage.cost_usd)
+            mode = self._last_persistence_mode
         return {
             "requests_used": req_used,
             "requests_limit": int(daily_requests),
@@ -737,8 +1102,8 @@ class InferenceRateLimiter:
             "tokens_limit": int(daily_tokens),
             "cost_usd_used": round(cost_used, 6),
             "cost_usd_limit": float(daily_cost),
-            "persistence_mode": "IN_MEMORY_SINGLE_WORKER",
-            "resets_on_restart": True,
+            "persistence_mode": mode,
+            "resets_on_restart": mode != "POSTGRESQL_ATOMIC",
             "window_reset_utc_seconds": self._seconds_until_utc_midnight(now_utc),
         }
 
@@ -893,6 +1258,7 @@ async def check_and_consume_persistent_quota(
             headers={
                 "X-RateLimit-Limit": str(effective_limit_hdr),
                 "X-RateLimit-Remaining": "0",
+                "X-Omnis-Retry-Scope": "DAILY_QUOTA",
                 "Retry-After": str(retry_after),
             },
         )

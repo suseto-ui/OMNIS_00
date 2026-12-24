@@ -852,6 +852,7 @@ async def run_unified_llm_cascade(
         user=current_user,
         estimated_input_tokens=est_in,
         scope="inference",
+        db=db,
     )
     if not is_mock_session(db):
         from backend.security.rate_limit_guard import check_and_consume_persistent_quota
@@ -969,6 +970,9 @@ async def run_unified_llm_cascade(
                         resp_headers["Retry-After"] = str(retry_int)
                 except (TypeError, ValueError):
                     pass
+            retry_scope_val = result.get("retry_scope")
+            if retry_scope_val:
+                resp_headers["X-Omnis-Retry-Scope"] = str(retry_scope_val)
             return JSONResponse(status_code=http_status, content=result, headers=resp_headers)
     return result
 

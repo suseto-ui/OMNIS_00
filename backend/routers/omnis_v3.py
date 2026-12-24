@@ -392,9 +392,12 @@ async def process_hybrid_omnis_intent(
             else "AI služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu."
         )
     )
+    retry_scope = cascade_result.get("retry_scope")
     headers: Dict[str, str] = {}
     if retry_after > 0:
         headers["Retry-After"] = str(retry_after)
+    if retry_scope:
+        headers["X-Omnis-Retry-Scope"] = str(retry_scope)
     raise HTTPException(
         status_code=http_status,
         headers=headers or None,
@@ -403,6 +406,7 @@ async def process_hybrid_omnis_intent(
             "user_message": user_message,
             "message": user_message,
             "retry_after_seconds": retry_after,
+            "retry_scope": retry_scope,
             "cascade_state": cascade_state,
             "provider_summary": cascade_result.get("provider_summary") or {},
             "tiers_tried": tiers_tried,

@@ -35,6 +35,10 @@ class TestBackendArchitecture(unittest.TestCase):
         self.assertEqual(OmnisSyncMessage.__tablename__, "omnis_messages")
         self.assertEqual(OmnisSyncMemory.__tablename__, "omnis_memory_records")
         self.assertEqual(OmnisSyncTelemetry.__tablename__, "omnis_telemetry")
+        self.assertTrue(hasattr(ImpactMatrixMetric, "dimension_weights"))
+        self.assertTrue(hasattr(ImpactMatrixMetric, "deep_dive_axes"))
+        self.assertTrue(hasattr(ImpactMatrix, "dimension_weights"))
+        self.assertTrue(hasattr(ImpactMatrix, "deep_dive_axes"))
 
     def test_02_database_layer(self):
         from backend.database import get_db, init_db, _MockSession, _NullSessionFactory

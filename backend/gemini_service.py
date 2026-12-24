@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -559,7 +560,7 @@ if all_raw_keys:
     logger.addFilter(masker)
     logging.getLogger().addFilter(masker)
 
-MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
+MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
 
 
@@ -1053,7 +1054,7 @@ class GeminiCognitiveService:
             "regulatory_compliance_deltas": ["Plný soulad: Žádná falešná data nebyla emitována."],
             "thermodynamic_entropy_spike": "0.00 J/op (nulová režie)",
             "identified_vectors": [
-                "[LOW/T+1_immediate] Systémové inženýrství & Kybernetika: Absence aktivního spojení s modelem -> Mitigace: Vložení GEMINI_API_KEY do konfigurace .env / Server Vaultu"
+                "[LOW/T+1_immediate] SYS (Systémová topologie a vazby): Absence aktivního spojení s modelem -> Mitigace: Vložení GEMINI_API_KEY do konfigurace .env / Server Vaultu"
             ],
             "mitigation_directives": ["Aktivovat GEMINI_API_KEY pro plný běh."],
             "automatic_countermeasure_deployed": True,
@@ -1101,18 +1102,28 @@ class GeminiCognitiveService:
         if not isinstance(im, dict):
             im = {}
         
-        sys_val = im.get("sys") or im.get("economic_viability") or 0.5
-        econ_val = im.get("econ") or im.get("eco_social_regeneration") or 0.5
-        psych_val = im.get("psych") or im.get("psychological_acceptability") or 0.5
-        eco_val = im.get("eco") or im.get("technological_elegance") or 0.5
-        law_val = im.get("law") or 0.5
-        sec_val = im.get("sec") or 0.5
-        phys_val = im.get("phys") or 0.5
-        soc_val = im.get("soc") or 0.5
-        
-        def safe_float(v) -> float:
+        def _first_present(*keys: str) -> Any:
+            for key in keys:
+                if key in im and im[key] is not None:
+                    return im[key]
+            return 0.5
+
+        sys_val = _first_present("sys", "economic_viability")
+        econ_val = _first_present("econ", "eco_social_regeneration")
+        psych_val = _first_present("psych", "psychological_acceptability")
+        eco_val = _first_present("eco", "technological_elegance")
+        law_val = _first_present("law")
+        sec_val = _first_present("sec")
+        phys_val = _first_present("phys")
+        soc_val = _first_present("soc")
+
+        def safe_float(v: Any) -> float:
+            if isinstance(v, bool) or v is None:
+                return 0.5
             try:
                 val = float(v)
+                if not math.isfinite(val):
+                    return 0.5
                 if val > 1.0:
                     val = val / 10.0
                 return max(0.0, min(1.0, val))
@@ -1128,10 +1139,20 @@ class GeminiCognitiveService:
             "sec": safe_float(sec_val),
             "phys": safe_float(phys_val),
             "soc": safe_float(soc_val),
-            "composite_score": safe_float(im.get("composite_score") or 0.5),
+            "composite_score": safe_float(im["composite_score"] if "composite_score" in im and im["composite_score"] is not None else 0.5),
             "reasoning": str(im.get("reasoning") or "Vynucené hodnocení stability."),
             "adversarial_vulnerabilities": list(im.get("adversarial_vulnerabilities") or []),
-            "leverage_point": str(im.get("leverage_point") or "Optimalizace rozhraní")
+            "leverage_point": str(im.get("leverage_point") or "Optimalizace rozhraní"),
+            **(
+                {"dimension_weights": im["dimension_weights"]}
+                if isinstance(im.get("dimension_weights"), dict)
+                else {}
+            ),
+            **(
+                {"deep_dive_axes": list(im["deep_dive_axes"])}
+                if isinstance(im.get("deep_dive_axes"), list)
+                else {}
+            ),
         }
 
         cf = data.get("consequence_forensics") or {}

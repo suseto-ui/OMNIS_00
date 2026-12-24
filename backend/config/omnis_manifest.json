@@ -1,0 +1,188 @@
+{
+  "schema_version": "1.0.0",
+  "release": {
+    "version": "4.6.0-GA",
+    "previous_version": "4.5.1-GA",
+    "android_version_code": 450,
+    "android_version_code_update_phase": "release",
+    "pricing_effective_date": "2027-01-01",
+    "fx_reference": {
+      "pair": "USD_CZK",
+      "rate": 23.50,
+      "source": "CNB_REFERENCE",
+      "updated_at": "2026-12-22"
+    }
+  },
+  "runtime": {
+    "backend_port": 8000,
+    "alembic_version_column_width": 64,
+    "alembic_head_expected_before_phase3": "0005_orthogonal_8d_weights_and_deep_dive",
+    "next_phase3_migration": "0006_rate_limit_and_breaker",
+    "next_phase4_migration": "0007_dual_space_hybrid_rag",
+    "electric_image": "electricsql/electric:1.8.1",
+    "max_slot_wal_keep_size": "2GB",
+    "room_encryption": "SQLCipher 4.9.0 / AES-256-CBC / 16KB page size",
+    "vault_encryption": "PostgreSQL 17 secret_vault / AES-256-GCM / VAULT_MASTER_KEY",
+    "audit_chain_prefix": "OMNIS-ZK-PROOF||"
+  },
+  "models": [
+    {
+      "model_id": "gemini-3.5-flash-lite",
+      "provider": "gemini",
+      "tier": "eco",
+      "billing_tier": "FREE_TIER",
+      "is_default_eco": true,
+      "is_default_pro": false,
+      "priority": 10,
+      "max_tokens": 8192,
+      "capabilities": ["text", "vision", "ocr", "document", "dialectic"],
+      "allowed_roles": ["STANDARD_USER", "AUDITOR", "ADMIN_OPERATOR"],
+      "pricing_usd_per_1m": {
+        "input": 0.10,
+        "output": 0.40,
+        "cached_input": null
+      }
+    },
+    {
+      "model_id": "gemini-3.8-flash",
+      "provider": "gemini",
+      "tier": "pro",
+      "billing_tier": "PAID_TIER",
+      "is_default_eco": false,
+      "is_default_pro": true,
+      "priority": 20,
+      "max_tokens": 16384,
+      "capabilities": ["text", "vision", "ocr", "document", "dialectic", "compare"],
+      "allowed_roles": ["AUDITOR", "ADMIN_OPERATOR"],
+      "pricing_usd_per_1m": {
+        "input": 1.50,
+        "output": 7.50,
+        "cached_input": 0.15,
+        "effective_from": "2027-01-01",
+        "policy": "conservative_upper_bound"
+      }
+    },
+    {
+      "model_id": "llama-3.3-70b-versatile",
+      "provider": "groq",
+      "tier": "eco",
+      "billing_tier": "PAID_TIER",
+      "is_default_eco": false,
+      "is_default_pro": false,
+      "priority": 60,
+      "max_tokens": 8192,
+      "capabilities": ["text", "dialectic", "summarize"],
+      "allowed_roles": ["STANDARD_USER", "AUDITOR", "ADMIN_OPERATOR"],
+      "pricing_usd_per_1m": {
+        "input": 0.59,
+        "output": 0.79,
+        "cached_input": null
+      }
+    },
+    {
+      "model_id": "openrouter/free",
+      "provider": "openrouter",
+      "tier": "eco",
+      "billing_tier": "FREE_TIER",
+      "is_default_eco": false,
+      "is_default_pro": false,
+      "priority": 70,
+      "max_tokens": 4096,
+      "capabilities": ["text", "dialectic", "summarize"],
+      "allowed_roles": ["STANDARD_USER", "AUDITOR", "ADMIN_OPERATOR"],
+      "pricing_usd_per_1m": {
+        "input": 0.0,
+        "output": 0.0,
+        "cached_input": null
+      }
+    }
+  ],
+  "disallowed_legacy_models": [
+    "gemma4:e4b",
+    "gemma4_local",
+    "gemini-1.5-flash",
+    "gemini-2.0-flash",
+    "gemini-2.5-flash",
+    "gemini-3.5-flash"
+  ],
+  "disallowed_legacy_providers": ["ollama", "gemma4_local", "local"],
+  "disallowed_legacy_tiers": ["edge", "local"],
+  "retry_after_scopes": {
+    "BURST": {
+      "min_seconds": 5,
+      "max_seconds": 300,
+      "default_429_seconds": 15,
+      "storage": "UNLOGGED_TABLE"
+    },
+    "DAILY_QUOTA": {
+      "min_seconds": 5,
+      "max_seconds": 86400,
+      "default_429_seconds": 15,
+      "storage": "LOGGED_TABLE"
+    }
+  },
+  "tier_attempt_required_fields": [
+    "tier_index",
+    "provider",
+    "model_id",
+    "slot_alias",
+    "http_status",
+    "error_code",
+    "latency_ms",
+    "retry_scope"
+  ],
+  "cascade_exhaustion_http_codes": [429, 503],
+  "gatekeeper_g1_g6": {
+    "orthogonal_axes": ["SYS", "ECON", "PSYCH", "ECO", "LAW", "SEC", "PHYS", "SOC"],
+    "default_axis_weight": 0.125,
+    "w_min": 0.04,
+    "score_clamp_min": 0.01,
+    "score_clamp_max": 1.0,
+    "stress_tensor_sigma_hard_limit": 0.85,
+    "coherence_range": [0.0, 1.0],
+    "shannon_entropy_nominal_max": 1.90,
+    "shannon_entropy_blocked_min": 2.08,
+    "shannon_entropy_max_8d_ln8": 2.07944,
+    "percolation_threshold_pc": 0.38,
+    "token_rebalance_rules": [
+      { "sigma_max_exclusive": 0.20, "max_compression_ratio": 0.70 },
+      { "sigma_min_inclusive": 0.20, "sigma_max_exclusive": 0.60, "max_compression_ratio": 0.30 },
+      { "sigma_min_inclusive": 0.60, "max_compression_ratio": 0.00 }
+    ]
+  },
+  "navigation_routes": {
+    "total_count": 26,
+    "user_count": 18,
+    "admin_count": 8,
+    "user_tabs": [
+      "CHAT",
+      "NEXUS",
+      "DASHBOARD",
+      "GUIDE",
+      "GOALS",
+      "SCENARIOS",
+      "ARTIFACTS",
+      "MEMORY",
+      "ANALYTICS",
+      "CAUSAL_SIMULATOR",
+      "DIALECTICS",
+      "TENSOR_OVERSIGHT",
+      "SETTINGS",
+      "PROFILE",
+      "REPUTATION",
+      "MULTI_AGENT_DEBATE",
+      "SYNC_LOGS",
+      "CORE_TELEMETRY"
+    ],
+    "admin_tabs": [
+      "ADMIN",
+      "NODES",
+      "MATRIX",
+      "TELEMETRY",
+      "TEST_SEMANTIC",
+      "DEV_PROMPT_LAB",
+      "PRODUCTION_AUDIT",
+      "APEX_DASHBOARD"
+    ]
+  }
+}

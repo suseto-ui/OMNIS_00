@@ -125,14 +125,14 @@ fun OctagonSummaryReportDialog(
         ).map { (key, curVal, pastVal) ->
             val delta = pastVal?.let { curVal - it }
             val (name, color, desc, czechLabel) = when (key) {
-                "Sys" -> Tuple4("Systémové inženýrství", Color(0xFF60A5FA), "Modularita, čistota architektury a kybernetická stabilita.", "Systémové inženýrství")
-                "Econ" -> Tuple4("Teorie her & Ekonomie", Color(0xFFFBBF24), "Nákladová efektivita, tokenová alokace a rozpočtová udržitelnost.", "Ekonomie & Náklady")
-                "Psych" -> Tuple4("Kognitivní vědy & Psychologie", Color(0xFFC084FC), "Etika, transparentnost, ergonomie a snížení mentální zátěže operátora.", "Kognice & Ergonomie")
-                "Eco" -> Tuple4("Regenerativní Ekologie", Color(0xFF34D399), "Udržitelnost, energetický otisk a materiálová rovnováha biosféry.", "Ekologie & Biosféra")
-                "Law" -> Tuple4("Regulace & Právo", Color(0xFFFB7185), "Regulatorní compliance (EU AI Act, NIS2, GDPR) a auditní jistota.", "Právo & Compliance")
-                "Sec" -> Tuple4("Zero-Trust Bezpečnost", Color(0xFFEF4444), "Ochrana perimetru, kryptografie, integrita paměti a mitigace hrozeb.", "Zero-Trust Bezpečnost")
-                "Phys" -> Tuple4("Fyzikální termodynamika", Color(0xFFFB923C), "Infrastruktura, edge výpočty, latence a hardwarové mantinely.", "Fyzika & Hardware")
-                "Soc" -> Tuple4("Socio-kulturní dynamika", Color(0xFFF472B6), "Sociální koheze, férovost modelů a eliminace digitální propasti.", "Společnost & Tým")
+                "Sys" -> Tuple4("Systémová topologie a vazby", Color(0xFF60A5FA), "Úzká hrdla, Single Points of Failure (SPOF), stavové závislosti a zpětnovazební smyčky.", "Systémová topologie")
+                "Econ" -> Tuple4("Ekonomika zdrojů a energie", Color(0xFFFBBF24), "Poměr cena/výkon, tokeny, čas, výpočetní cykly, ROI a bod zvratu.", "Ekonomika zdrojů")
+                "Psych" -> Tuple4("Kognitivní a rozhodovací zátěž", Color(0xFFC084FC), "Tření pro operátora, místa chybovosti a únava z rozhodování.", "Kognitivní zátěž")
+                "Eco" -> Tuple4("Udržitelnost a entropie systému", Color(0xFF34D399), "Technický a provozní dluh, degradace v čase, křehkost a náročnost údržby.", "Entropie & Dluh")
+                "Law" -> Tuple4("Pravidla, invarianty a limity", Color(0xFFFB7185), "Zákony (GDPR, EU AI Act), SLA, smluvní závazky a tvrdá pravidla s veto-efektem.", "Pravidla & Invarianty")
+                "Sec" -> Tuple4("Adversariální odolnost a selhání", Color(0xFFEF4444), "Red Team pohled: zneužitelnost, obejití ochrany a scénáře Black Swan.", "Odolnost & Red Team")
+                "Phys" -> Tuple4("Fyzická a exekuční realita", Color(0xFFFB923C), "Latence sítě, paměť, limity API (HTTP 429/503), I/O a časová souslednost.", "Exekuční realita")
+                "Soc" -> Tuple4("Dopad na aktéry a rozhraní", Color(0xFFF472B6), "Komunikace mezi stranami (zákazník, tým, úřad, externí API) a konflikty zájmů.", "Aktéři & Rozhraní")
                 else -> Tuple4("Neznámá", Color.Gray, "", "")
             }
 
@@ -858,12 +858,12 @@ private fun CorrelationsTabContent(
             Spacer(modifier = Modifier.height(6.dp))
 
             val keyPairCorrelations = listOf(
-                Triple("Law & Sec", "+82%", "Kritická synergie: regulace (GDPR, NIS2, EU AI Act) přímo vynucuje bezpečnostní kontroly."),
-                Triple("Psych & Soc", "+85%", "Sociální rezonance: důvěra operátora posiluje stabilitu týmu a adopci systému."),
-                Triple("Sys & Sec", "+78%", "Architektonická synergie: čistá modularita umožňuje efektivní Zero-Trust segmentaci."),
-                Triple("Eco & Phys", "+71%", "Termodynamika: energetická efektivita přímo snižuje ekologický otisk."),
-                Triple("Econ vs Eco", "-54%", "Systémová frikce: krátkodobé snižování nákladů může kolidovat s investicemi do ekologie."),
-                Triple("Psych vs Sec", "-48%", "Tenzní pole: extrémně striktní bezpečnostní restrikce zvyšují kognitivní tření uživatele.")
+                Triple("Law & Sec", "+82%", "Kritická synergie: pravidla a limity (GDPR, NIS2, EU AI Act) přímo vynucují bezpečnostní invarianty."),
+                Triple("Psych & Soc", "+85%", "Rozhraní a adopce: nízká kognitivní zátěž operátora snižuje chyby a konflikty mezi aktéry."),
+                Triple("Sys & Sec", "+78%", "Architektonická synergie: čistá topologie bez SPOF omezuje útočnou plochu a kaskádová selhání."),
+                Triple("Eco & Phys", "+71%", "Exekuční efektivita: nižší latence, I/O a paměťová zátěž zpomalují degradaci a provozní dluh."),
+                Triple("Econ vs Eco", "-54%", "Systémová frikce: krátkodobé šetření nákladů může urychlovat entropii a technický dluh."),
+                Triple("Psych vs Sec", "-48%", "Tenzní pole: příliš přísné bezpečnostní bariéry zvyšují tření a chybovost operátora.")
             )
 
             keyPairCorrelations.forEach { (pair, strength, explanation) ->

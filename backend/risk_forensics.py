@@ -52,15 +52,15 @@ class ConsequenceForensicsResult:
 class ConsequenceRiskAnalyzer:
     """
     Modul pro detekci sekundárních a terciárních rizik a multi-kauzální konsekvenční analýzu výstupu.
-    Vyhodnocuje kaskádové efekty 1. (T+1), 2. (T+2) a 3. (T+3) řádu napříč všemi 8 doménami Oktagonu:
-      1. SYS: Systémové inženýrství & Kybernetika
-      2. ECON: Teorie her & Asymetrická ekonomie
-      3. PSYCH: Kognitivní vědy & Neuro-ergonomie
-      4. ECO: Regenerativní dynamika & Ekologie
-      5. LAW: Regulace, Právo & AI Governance (EU AI Act)
-      6. SEC: Zero-Trust Bezpečnost & Kryptografie
-      7. PHYS: Fyzikální termodynamika & Výpočetní efektivita
-      8. SOC: Socio-kulturní dynamika & Etická rezonance
+    Vyhodnocuje kaskádové efekty 1. (T+1), 2. (T+2) a 3. (T+3) řádu napříč všemi 8 ortogonálními osami:
+      1. SYS: Systémová topologie a vazby
+      2. ECON: Ekonomika zdrojů a energie
+      3. PSYCH: Kognitivní a rozhodovací zátěž
+      4. ECO: Udržitelnost a entropie systému
+      5. LAW: Pravidla, invarianty a limity
+      6. SEC: Adversariální odolnost a selhání
+      7. PHYS: Fyzická a exekuční realita
+      8. SOC: Dopad na aktéry a rozhraní
     """
 
 
@@ -197,21 +197,21 @@ class ConsequenceRiskAnalyzer:
             OrderCascadeItem(
                 order=3,
                 domain="PSYCH",
-                title="T+3 Terciární kognitivní a neuro-ergonomický drift",
-                cascade_description="Dlouhodobý dopad na kognitivní zátěž operátora, důvěryhodnost rozhraní a eliminaci rozhodovací únavy.",
+                title="T+3 Terciární kognitivní a rozhodovací zátěž",
+                cascade_description="Dlouhodobý dopad na kognitivní tření operátora, chybovost při rozhodování a přehlednost rozhraní.",
                 probability=0.78,
                 impact=0.65,
-                mitigation="Aplikace Progressive Disclosure a redukce sémantického šumu",
+                mitigation="Strukturovaný výstup Diagnóza -> Mechanismus -> Opatření a omezení informačního šumu",
                 causal_coupling="do(PSYCH) -> SOC (0.89)"
             ),
             OrderCascadeItem(
                 order=3,
                 domain="ECO",
-                title="T+3 Terciární systémová ekologicko-termodynamická stabilita",
-                cascade_description="Dlouhodobá stabilizace energetické stopy a eliminace paměťové fragmentace při trvalém běhu.",
+                title="T+3 Terciární provozní dluh a entropie systému",
+                cascade_description="Dlouhodobá degradace udržitelnosti, nárůst technického dluhu a fragmentace paměťových indexů při trvalém běhu.",
                 probability=0.88,
                 impact=0.70,
-                mitigation="Automatické čištění neaktivních vektorových indexů",
+                mitigation="Automatické čištění neaktivních vektorových indexů a udržování SSOT kontraktů",
                 causal_coupling="do(ECO) -> PHYS (0.84)"
             )
         ]
@@ -244,10 +244,10 @@ class ConsequenceRiskAnalyzer:
 
 
     def _generate_default_vectors(self) -> List[RiskVectorItem]:
-        """Generuje deterministické vektory rizik pro 8 domén Oktagonu."""
+        """Generuje deterministické vektory rizik pro 8 ortogonálních os."""
         return [
             RiskVectorItem(
-                domain="Zero-Trust Bezpečnost & Kryptografie",
+                domain="SEC (Adversariální odolnost a selhání)",
                 vector="Zvýšená entropie vstupních dat při dynamické eskalaci uživatelských oprávnění a asynchronním zpracování",
                 severity="MEDIUM",
                 probability="LOW",
@@ -256,25 +256,25 @@ class ConsequenceRiskAnalyzer:
                 entropy_impact=0.035,
             ),
             RiskVectorItem(
-                domain="Teorie her & Asymetrická ekonomie",
-                vector="Riziko suboptimální Nashovy rovnováhy při exponenciálním růstu transakční frekvence (resource contention)",
+                domain="ECON (Ekonomika zdrojů a energie)",
+                vector="Riziko degradace poměru cena/výkon při exponenciálním růstu tokenové a transakční zátěže",
                 severity="LOW",
                 probability="MEDIUM",
-                mitigation="Aplikace pákového koeficientu 1:10 a adaptivního limitování zátěže (token-bucket / backpressure)",
+                mitigation="Vážená alokace hloubky analýzy a adaptivní limitování zátěže (token-bucket / backpressure)",
                 cascade_timeline="T+7_days",
                 entropy_impact=0.025,
             ),
             RiskVectorItem(
-                domain="Fyzikální termodynamika & Efektivita",
-                vector="Termodynamický jitter a akumulace paměťové fragmentace při dlouhodobém běhu bez revalidace stavu",
+                domain="PHYS (Fyzická a exekuční realita)",
+                vector="Nárůst síťové latence a akumulace paměťové fragmentace při dlouhodobém běhu bez revalidace stavu",
                 severity="LOW",
                 probability="LOW",
-                mitigation="Aktivace periodického garbage collection a flushování neaktivních vektorových indexů",
+                mitigation="Aktivace deterministických timeoutů, garbage collection a flushování neaktivních indexů",
                 cascade_timeline="T+30_days",
                 entropy_impact=0.015,
             ),
             RiskVectorItem(
-                domain="Regulace, Právo & AI Governance",
+                domain="LAW (Pravidla, invarianty a limity)",
                 vector="Sémantický drift vůči přísným normám transparentnosti (EU AI Act čl. 13 - vysvětlitelnost rozhodovacích uzlů)",
                 severity="MEDIUM",
                 probability="LOW",

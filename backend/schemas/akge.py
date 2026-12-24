@@ -66,14 +66,14 @@ class Matrix8DState(BaseModel):
     """
     model_config = ConfigDict(frozen=True)
 
-    sys: float = Field(default=0.5, ge=0.0, le=1.0, description="Systémové inženýrství & Kybernetika")
-    econ: float = Field(default=0.5, ge=0.0, le=1.0, description="Teorie her & Asymetrická ekonomie")
-    psych: float = Field(default=0.5, ge=0.0, le=1.0, description="Kognitivní vědy & Neuro-ergonomie")
-    eco: float = Field(default=0.5, ge=0.0, le=1.0, description="Regenerativní dynamika & Ekologie")
-    law: float = Field(default=0.5, ge=0.0, le=1.0, description="Regulace, Právo & AI Governance")
-    sec: float = Field(default=0.5, ge=0.0, le=1.0, description="Zero-Trust Bezpečnost & Kryptografie")
-    phys: float = Field(default=0.5, ge=0.0, le=1.0, description="Fyzikální termodynamika & Výpočetní meze")
-    soc: float = Field(default=0.5, ge=0.0, le=1.0, description="Socio-kulturní dynamika & Etika")
+    sys: float = Field(default=0.5, ge=0.0, le=1.0, description="Systémová topologie a vazby (úzká hrdla, SPOF, zpětnovazební smyčky, stavové závislosti)")
+    econ: float = Field(default=0.5, ge=0.0, le=1.0, description="Ekonomika zdrojů a energie (cena/výkon, tokeny, čas, výpočetní cykly, ROI, bod zvratu)")
+    psych: float = Field(default=0.5, ge=0.0, le=1.0, description="Kognitivní a rozhodovací zátěž (tření pro operátora, chybovost, únava z rozhodování)")
+    eco: float = Field(default=0.5, ge=0.0, le=1.0, description="Udržitelnost a entropie systému (technický a provozní dluh, degradace v čase, údržba)")
+    law: float = Field(default=0.5, ge=0.0, le=1.0, description="Pravidla, invarianty a limity (GDPR, EU AI Act, SLA, smluvní a tvrdá logická pravidla)")
+    sec: float = Field(default=0.5, ge=0.0, le=1.0, description="Adversariální odolnost a selhání (Red Team pohled, zneužitelnost, scénáře Black Swan)")
+    phys: float = Field(default=0.5, ge=0.0, le=1.0, description="Fyzická a exekuční realita (latence sítě, paměť, limity API HTTP 429/503, I/O)")
+    soc: float = Field(default=0.5, ge=0.0, le=1.0, description="Dopad na aktéry a rozhraní (komunikace mezi stranami, konflikty zájmů, čitelnost)")
 
     priority_profile: str = Field(default="Balanced Core", description="Aktivní váhový profil H_w")
     correlation_tensor_28: Dict[str, float] = Field(default_factory=dict, description="28-párový tenzor r_ij in [-1, 1]")

@@ -490,14 +490,14 @@ object PdfExportEngine {
         y += 18f
 
         val dimEntries = listOf(
-            "Sys (Systémové inž.)" to currentVector.sys,
-            "Econ (Ekonomie & Náklady)" to currentVector.econ,
-            "Psych (Kognice & Etická důvěra)" to currentVector.psych,
-            "Eco (Ekologie & Udržitelnost)" to currentVector.eco,
-            "Law (Právo & Soulad)" to currentVector.law,
-            "Sec (Zero-Trust Integrita)" to currentVector.sec,
-            "Phys (Termodynamika & HW zátěž)" to currentVector.phys,
-            "Soc (Sociální dynamika)" to currentVector.soc
+            "Sys (Systémová topologie a vazby)" to currentVector.sys,
+            "Econ (Ekonomika zdrojů a energie)" to currentVector.econ,
+            "Psych (Kognitivní a rozhodovací zátěž)" to currentVector.psych,
+            "Eco (Udržitelnost a entropie systému)" to currentVector.eco,
+            "Law (Pravidla, invarianty a limity)" to currentVector.law,
+            "Sec (Adversariální odolnost a selhání)" to currentVector.sec,
+            "Phys (Fyzická a exekuční realita)" to currentVector.phys,
+            "Soc (Dopad na aktéry a rozhraní)" to currentVector.soc
         )
 
         for ((dimName, value) in dimEntries) {

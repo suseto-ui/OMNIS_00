@@ -215,7 +215,7 @@ private fun SigmaMethodologySection(userRole: UserRole) {
 
         SigmaCard(
             title = "8D MATICE DOPADU",
-            description = "Multidimenzionální hodnocení v osách SYS, ECON, PSYCH, ECO, LAW, SEC, PHYS, SOC (Systém, Ekonomie, Kognice, Ekologie, Právo, Bezpečnost, Fyzika, Společnost).",
+            description = "Multidimenzionální hodnocení v 8 ortogonálních osách SYS, ECON, PSYCH, ECO, LAW, SEC, PHYS, SOC (Topologie, Zdroje, Kognitivní zátěž, Entropie, Pravidla, Odolnost, Exekuční realita, Aktéři).",
             icon = Icons.Default.Layers,
             color = OmnisViolet
         )

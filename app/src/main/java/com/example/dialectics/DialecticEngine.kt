@@ -51,7 +51,7 @@ object DialecticEngine {
         thesis: String,
         domain: String = "SYSTEMS_INTELLIGENCE"
     ): DialecticSynthesis = supervisorScope {
-        Log.i(TAG, "Zahájení hluboké AI dialektické debaty s 30s timeoutem na model gemini-2.5-flash")
+        Log.i(TAG, "Zahájení hluboké AI dialektické debaty s 30s timeoutem přes kanonickou cloudovou kaskádu")
 
         val rawJson = withTimeoutOrNull(TIMEOUT_MS) {
             try {

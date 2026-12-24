@@ -415,7 +415,7 @@ fun OctagonRadarVisualizer(
                         typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
                     }
 
-                    // Line 1: [Sys] Systémové inž.: 75%
+                    // Line 1: [Sys] Systémová topologie: 75%
                     tooltipPaint.color = android.graphics.Color.WHITE
                     tooltipPaint.textSize = 21f
                     tooltipPaint.textAlign = Paint.Align.LEFT

@@ -61,7 +61,7 @@ private val KYBER_TOUR_STEPS = listOf(
         stepIndex = 3,
         title = "8D Tenzorová Matice & Octagon",
         tag = "AKGE-8D INFERENCE",
-        description = "Multidimenzionální vizualizace 8 domén: SYS (Systém), ECON (Ekonomie), PSYCH (Kognice), ECO (Ekologie), LAW (Právo), SEC (Bezpečnost), PHYS (Fyzika) a SOC (Společnost).",
+        description = "Multidimenzionální vizualizace 8 ortogonálních os: SYS (Topologie), ECON (Zdroje), PSYCH (Kognitivní zátěž), ECO (Entropie), LAW (Pravidla), SEC (Odolnost), PHYS (Exekuční realita) a SOC (Aktéři).",
         technicalNote = "28-párový korelační tenzor • L2 64D normalizace • Radarový visualizer",
         iconEmoji = "🔮"
     ),

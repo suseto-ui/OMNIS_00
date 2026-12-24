@@ -14,14 +14,14 @@ import kotlin.math.min
 object CausalEngine {
 
     val nodes = listOf(
-        CausalNode("SYS", "Systém", "Architektura jádra a výpočetní orchestrace", OmnisCyan, 0.22f, 0.20f),
-        CausalNode("ECON", "Ekonomika", "Nákladová efektivita a finanční výkon", OmnisAmber, 0.50f, 0.15f),
-        CausalNode("PSYCH", "Psychologie", "Uživatelská důvěra a kognitivní zátěž", OmnisViolet, 0.82f, 0.25f),
-        CausalNode("ECO", "Ekologie", "Udržitelnost a environmentální stopa", OmnisEmerald, 0.80f, 0.75f),
-        CausalNode("LAW", "Právo & AI Act", "Regulatorní soulad, etika a AI Governance", Color(0xFF60A5FA), 0.48f, 0.85f),
-        CausalNode("SEC", "Bezpečnost", "Kryptografická a kybernetická integrita", Color(0xFFEF4444), 0.20f, 0.55f),
-        CausalNode("PHYS", "Fyzická vrstva", "Hardware, telemetrie a edge senzory", Color(0xFFFB923C), 0.15f, 0.85f),
-        CausalNode("SOC", "Společnost", "Společenská akceptace a adopce", Color(0xFFEC4899), 0.50f, 0.50f)
+        CausalNode("SYS", "Systémová topologie", "Úzká hrdla, SPOF a stavové vazby", OmnisCyan, 0.22f, 0.20f),
+        CausalNode("ECON", "Ekonomika zdrojů", "Cena/výkon, tokeny, čas a ROI", OmnisAmber, 0.50f, 0.15f),
+        CausalNode("PSYCH", "Kognitivní zátěž", "Tření, chyby a únava operátora", OmnisViolet, 0.82f, 0.25f),
+        CausalNode("ECO", "Entropie a dluh", "Udržitelnost a provozní degradace", OmnisEmerald, 0.80f, 0.75f),
+        CausalNode("LAW", "Pravidla a limity", "GDPR, EU AI Act, SLA a invarianty", Color(0xFF60A5FA), 0.48f, 0.85f),
+        CausalNode("SEC", "Odolnost a selhání", "Red Team, zneužitelnost a Black Swan", Color(0xFFEF4444), 0.20f, 0.55f),
+        CausalNode("PHYS", "Exekuční realita", "Latence, paměť, I/O a limity API", Color(0xFFFB923C), 0.15f, 0.85f),
+        CausalNode("SOC", "Dopad na aktéry", "Komunikace rozhraní a konflikty zájmů", Color(0xFFEC4899), 0.50f, 0.50f)
     )
 
     val edges = listOf(

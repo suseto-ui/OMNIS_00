@@ -220,7 +220,7 @@ fun OctagonDashboard(
                                 title = "Octagon 8D Matice",
                                 description = "8D Transdisciplinární tenzor pro hodnocení systémové rovnováhy a vzájemných vazeb napříč všemi doménami.",
                                 bulletPoints = listOf(
-                                    "Domény: Systém, Ekonomie, Kognice, Ekologie, Právo, Bezpečnost, Fyzika, Společnost.",
+                                    "Osy: Topologie, Zdroje, Kognitivní zátěž, Entropie, Pravidla, Odolnost, Exekuční realita, Aktéři.",
                                     "Integrální Index: Vážený průměr vyjadřující celkovou synergii ekosystému.",
                                     "Delta Obrys: Porovnání současného tenzoru s minulým stavem pro odhalení anomálií.",
                                     "Hybridní Fúze: Sloučení sémantického LLM skóre s telemetrií RAM, CPU a sítě."
@@ -547,7 +547,7 @@ fun OctagonDashboard(
                                         "UNIFORM" to "Standardní",
                                         "SECURITY_FIRST" to "Bezpečnost & Spolehlivost",
                                         "BUDGET_FIRST" to "Ekonomie & Rozpočet",
-                                        "GREEN_FIRST" to "Ekologie & Společnost"
+                                        "GREEN_FIRST" to "Udržitelnost & Aktéři"
                                     )
                                     items(profiles) { (profileId, label) ->
                                         val selected = activePriorityProfile == profileId
@@ -667,14 +667,14 @@ fun OctagonDashboard(
 
                         val selectedDomainDetails = remember(selectedDimension) {
                             when (selectedDimension) {
-                                "Sys" -> Triple("Systémové inženýrství & Kybernetika", Color(0xFF60A5FA), "Modularita, robustnost, čistota architektury a kybernetická stabilita systému. Vysoká hodnota znamená nízkou náchylnost k poruchám a čistou kognitivní modularitu.")
-                                "Econ" -> Triple("Teorie her & Ekonomie", Color(0xFFFBBF24), "Efektivita nákladů, návratnost investice (ROI), alokace zdrojů a transakční frikce. Hodnotí rozpočtovou udržitelnost a efektivitu nasazených výpočetních tokenů.")
-                                "Psych" -> Triple("Kognitivní vědy & Psychologie", Color(0xFFC084FC), "Etika, transparentnost a důvěra lidského operátora. Řeší kognitivní zátěž, srozumitelnost algoritmických výstupů (explainability) a redukci lidské chybovosti.")
-                                "Eco" -> Triple("Regenerativní Ekologie", Color(0xFF34D399), "Udržitelnost, dopad na životní prostředí a materiálové cykly. Hodnotí celkovou ekologickou rovnováhu a energetickou udržitelnost biosférického ekosystému.")
-                                "Law" -> Triple("Regulace & Právo", Color(0xFFFB7185), "Soulad s legislativními rámci, normami a regulacemi (např. EU AI Act, NIS2, GDPR). Zajišťuje právní jistotu, auditovatelnost a ochranu osobních dat.")
-                                "Sec" -> Triple("Zero-Trust Bezpečnost", Color(0xFFEF4444), "Ochrana perimetru, kryptografické audity, šifrování a mitigace hrozeb. Řídí kybernetickou obranu a detekci kaskádových rizik.")
-                                "Phys" -> Triple("Fyzikální termodynamika", Color(0xFFFB923C), "Energetická entropie, fyzikální mantinely a hardwarové zdroje. Analyzuje energetickou spotřebu, limitace procesorů a fyzické zatížení infrastruktury.")
-                                "Soc" -> Triple("Socio-kulturní dynamika", Color(0xFFF472B6), "Dopad na kulturní, sociální a společenské struktury. Zajišťuje inkluzi, férovost algoritmů a minimalizuje negativní společenskou polarizaci.")
+                                "Sys" -> Triple("Systémová topologie a vazby", Color(0xFF60A5FA), "Úzká hrdla, Single Points of Failure (SPOF), stavové závislosti a zpětnovazební smyčky. Ukazuje, jak změna jednoho uzlu rozkmitá celek.")
+                                "Econ" -> Triple("Ekonomika zdrojů a energie", Color(0xFFFBBF24), "Poměr cena/výkon: tokeny, čas, výpočetní cykly, ROI, náklady obětované příležitosti a bod zvratu.")
+                                "Psych" -> Triple("Kognitivní a rozhodovací zátěž", Color(0xFFC084FC), "Tření pro člověka a operátora. Kde udělá chybu, co přehlédne a kde hrozí únava z rozhodování nebo kognitivní zkreslení.")
+                                "Eco" -> Triple("Udržitelnost a entropie systému", Color(0xFF34D399), "Dlouhodobý technický a provozní dluh. Jak rychle řešení degraduje v čase, jak moc je křehké a jak náročná je údržba.")
+                                "Law" -> Triple("Pravidla, invarianty a limity", Color(0xFFFB7185), "Nepřekročitelné hranice: zákony (GDPR, EU AI Act), SLA, smluvní závazky i tvrdá logická a byznysová pravidla s veto-efektem.")
+                                "Sec" -> Triple("Adversariální odolnost a selhání", Color(0xFFEF4444), "Pohled útočníka / Red Teamu: jak lze řešení rozbít, obejít, zneužít nebo zahltit v nejhorším scénáři (Black Swan).")
+                                "Phys" -> Triple("Fyzická a exekuční realita", Color(0xFFFB923C), "Kde teorie naráží na železo: latence sítě, paměť, limity API (HTTP 429/503), I/O a tvrdá časová souslednost.")
+                                "Soc" -> Triple("Dopad na aktéry a rozhraní", Color(0xFFF472B6), "Jak se výsledek propíše do komunikace mezi stranami (zákazník, tým, úřad, externí API) a kde hrozí konflikt zájmů.")
                                 else -> Triple("Neznámá doména", Color.Gray, "Chybí podrobnější technická data o vybrané doméně.")
                             }
                         }
@@ -1373,14 +1373,14 @@ fun OctagonDashboard(
                                 appendLine("### 📊 8D Tenzorový Rozpad")
                                 appendLine("| Dimenze | Kód | Aktuální Váha | Fixace | Popis |")
                                 appendLine("|---|---|---|---|---|")
-                                appendLine("| Systémové Inženýrství | `Sys` | ${(simSys * 100).toInt()}% | ${if (fixedDomains.contains("Sys")) "🔒 Uzamčeno" else "🔓 Volné"} | Modularita & Kybernetika |")
-                                appendLine("| Ekonomie | `Econ` | ${(simEcon * 100).toInt()}% | ${if (fixedDomains.contains("Econ")) "🔒 Uzamčeno" else "🔓 Volné"} | Nákladová efektivita |")
-                                appendLine("| Kognice & Etika | `Psych` | ${(simPsych * 100).toInt()}% | ${if (fixedDomains.contains("Psych")) "🔒 Uzamčeno" else "🔓 Volné"} | Důvěra operátora |")
-                                appendLine("| Ekologie | `Eco` | ${(simEco * 100).toInt()}% | ${if (fixedDomains.contains("Eco")) "🔒 Uzamčeno" else "🔓 Volné"} | Regenerativní biosféra |")
-                                appendLine("| Právo & Soulad | `Law` | ${(simLaw * 100).toInt()}% | ${if (fixedDomains.contains("Law")) "🔒 Uzamčeno" else "🔓 Volné"} | Legislativa a normy |")
-                                appendLine("| Zero-Trust Bezpečnost | `Sec` | ${(simSec * 100).toInt()}% | ${if (fixedDomains.contains("Sec")) "🔒 Uzamčeno" else "🔓 Volné"} | Bezpečnost a rizika |")
-                                appendLine("| Termodynamika | `Phys` | ${(simPhys * 100).toInt()}% | ${if (fixedDomains.contains("Phys")) "🔒 Uzamčeno" else "🔓 Volné"} | Fyzikální limity |")
-                                appendLine("| Sociální Dopad | `Soc` | ${(simSoc * 100).toInt()}% | ${if (fixedDomains.contains("Soc")) "🔒 Uzamčeno" else "🔓 Volné"} | Kulturní dynamika |")
+                                appendLine("| Systémová topologie a vazby | `Sys` | ${(simSys * 100).toInt()}% | ${if (fixedDomains.contains("Sys")) "🔒 Uzamčeno" else "🔓 Volné"} | Úzká hrdla & SPOF |")
+                                appendLine("| Ekonomika zdrojů a energie | `Econ` | ${(simEcon * 100).toInt()}% | ${if (fixedDomains.contains("Econ")) "🔒 Uzamčeno" else "🔓 Volné"} | Cena/výkon, tokeny & ROI |")
+                                appendLine("| Kognitivní a rozhodovací zátěž | `Psych` | ${(simPsych * 100).toInt()}% | ${if (fixedDomains.contains("Psych")) "🔒 Uzamčeno" else "🔓 Volné"} | Tření operátora & chyby |")
+                                appendLine("| Udržitelnost a entropie systému | `Eco` | ${(simEco * 100).toInt()}% | ${if (fixedDomains.contains("Eco")) "🔒 Uzamčeno" else "🔓 Volné"} | Technický dluh & údržba |")
+                                appendLine("| Pravidla, invarianty a limity | `Law` | ${(simLaw * 100).toInt()}% | ${if (fixedDomains.contains("Law")) "🔒 Uzamčeno" else "🔓 Volné"} | GDPR, AI Act, SLA |")
+                                appendLine("| Adversariální odolnost a selhání | `Sec` | ${(simSec * 100).toInt()}% | ${if (fixedDomains.contains("Sec")) "🔒 Uzamčeno" else "🔓 Volné"} | Red Team & Black Swan |")
+                                appendLine("| Fyzická a exekuční realita | `Phys` | ${(simPhys * 100).toInt()}% | ${if (fixedDomains.contains("Phys")) "🔒 Uzamčeno" else "🔓 Volné"} | Latence, paměť & I/O |")
+                                appendLine("| Dopad na aktéry a rozhraní | `Soc` | ${(simSoc * 100).toInt()}% | ${if (fixedDomains.contains("Soc")) "🔒 Uzamčeno" else "🔓 Volné"} | Komunikace & konflikty |")
                                 appendLine()
                                 appendLine("### 🛡️ Bezpečnostní status: Zero-Trust Strict Sandbox Active")
                             }.toString()
@@ -1495,8 +1495,8 @@ fun OctagonDashboard(
 
             item {
                 OctagonDimensionSliderCard(
-                    title = "Systémové inženýrství & Kybernetika",
-                    desc = "Modularita, robustnost a čistota architektury",
+                    title = "Systémová topologie a vazby",
+                    desc = "Úzká hrdla, SPOF, stavové závislosti a smyčky",
                     value = simSys,
                     color = Color(0xFF60A5FA),
                     icon = Icons.Default.Settings,
@@ -1509,8 +1509,8 @@ fun OctagonDashboard(
 
             item {
                 OctagonDimensionSliderCard(
-                    title = "Teorie her & Ekonomie",
-                    desc = "Efektivita nákladů a návratnost investice",
+                    title = "Ekonomika zdrojů a energie",
+                    desc = "Poměr cena/výkon, tokeny, čas, ROI a bod zvratu",
                     value = simEcon,
                     color = Color(0xFFFBBF24),
                     icon = Icons.Default.Paid,
@@ -1523,8 +1523,8 @@ fun OctagonDashboard(
 
             item {
                 OctagonDimensionSliderCard(
-                    title = "Kognitivní vědy & Psychologie",
-                    desc = "Etika, transparentnost a důvěra operátora",
+                    title = "Kognitivní a rozhodovací zátěž",
+                    desc = "Tření operátora, chybovost a únava z rozhodování",
                     value = simPsych,
                     color = Color(0xFFC084FC),
                     icon = Icons.Default.Face,
@@ -1537,8 +1537,8 @@ fun OctagonDashboard(
 
             item {
                 OctagonDimensionSliderCard(
-                    title = "Regenerativní Ekologie",
-                    desc = "Udržitelnost a regenerativní potenciál biosféry",
+                    title = "Udržitelnost a entropie systému",
+                    desc = "Technický a provozní dluh, degradace a údržba",
                     value = simEco,
                     color = Color(0xFF34D399),
                     icon = Icons.Default.Spa,
@@ -1551,8 +1551,8 @@ fun OctagonDashboard(
 
             item {
                 OctagonDimensionSliderCard(
-                    title = "Regulace & Právo",
-                    desc = "Soulad s legislativou a normami",
+                    title = "Pravidla, invarianty a limity",
+                    desc = "GDPR, EU AI Act, SLA a tvrdá pravidla (veto)",
                     value = simLaw,
                     color = Color(0xFFFB7185),
                     icon = Icons.Default.Gavel,
@@ -1565,8 +1565,8 @@ fun OctagonDashboard(
 
             item {
                 OctagonDimensionSliderCard(
-                    title = "Zero-Trust Bezpečnost",
-                    desc = "Ochrana perimetru a mitigace rizik",
+                    title = "Adversariální odolnost a selhání",
+                    desc = "Red Team pohled, zneužitelnost a Black Swan",
                     value = simSec,
                     color = Color(0xFFEF4444),
                     icon = Icons.Default.Security,
@@ -1579,8 +1579,8 @@ fun OctagonDashboard(
 
             item {
                 OctagonDimensionSliderCard(
-                    title = "Fyzikální termodynamika",
-                    desc = "Energetická entropie a fyzikální mantinely",
+                    title = "Fyzická a exekuční realita",
+                    desc = "Latence sítě, paměť, limity API (429/503) a I/O",
                     value = simPhys,
                     color = Color(0xFFFB923C),
                     icon = Icons.Default.Speed,
@@ -1593,8 +1593,8 @@ fun OctagonDashboard(
 
             item {
                 OctagonDimensionSliderCard(
-                    title = "Socio-kulturní dynamika",
-                    desc = "Dopad na kulturní a sociální struktury",
+                    title = "Dopad na aktéry a rozhraní",
+                    desc = "Komunikace mezi stranami a konflikty zájmů",
                     value = simSoc,
                     color = Color(0xFFF472B6),
                     icon = Icons.Default.Groups,

@@ -74,14 +74,14 @@ data class CognitiveBridgeDetail(
 )
 
 val DOMAIN_DEFINITIONS = listOf(
-    DomainNodeInfo("SYS", "Systém", "Architektura a kognitivní stabilita", Color(0xFF38BDF8)),
-    DomainNodeInfo("ECON", "Ekonomie", "Nákladová efektivita a tokenomika", Color(0xFF34D399)),
-    DomainNodeInfo("PSYCH", "Psychologie", "Ergonomie a kognitivní zátěž", Color(0xFFA78BFA)),
-    DomainNodeInfo("ECO", "Ekologie", "Udržitelnost a environmentální stopa", Color(0xFF4ADE80)),
-    DomainNodeInfo("LAW", "Právo", "Normativní a regulatorní soulad NIS2", Color(0xFFFBBF24)),
-    DomainNodeInfo("SEC", "Bezpečnost", "Kybernetická odolnost a HMAC-SHA256 audit", Color(0xFFF87171)),
-    DomainNodeInfo("PHYS", "Fyzika", "Výpočetní latence a HW optimalizace", Color(0xFFFB923C)),
-    DomainNodeInfo("SOC", "Společnost", "Sociální dopad a transdisciplinární etika", Color(0xFFE879F9))
+    DomainNodeInfo("SYS", "Systémová topologie", "Úzká hrdla, SPOF a stavové vazby", Color(0xFF38BDF8)),
+    DomainNodeInfo("ECON", "Ekonomika zdrojů", "Cena/výkon, tokeny, čas a ROI", Color(0xFF34D399)),
+    DomainNodeInfo("PSYCH", "Kognitivní zátěž", "Tření, chyby a únava operátora", Color(0xFFA78BFA)),
+    DomainNodeInfo("ECO", "Entropie a dluh", "Udržitelnost a degradace v čase", Color(0xFF4ADE80)),
+    DomainNodeInfo("LAW", "Pravidla a limity", "GDPR, EU AI Act, SLA a invarianty", Color(0xFFFBBF24)),
+    DomainNodeInfo("SEC", "Odolnost a selhání", "Red Team, zneužití a Black Swan", Color(0xFFF87171)),
+    DomainNodeInfo("PHYS", "Exekuční realita", "Latence, paměť, I/O a HTTP 429/503", Color(0xFFFB923C)),
+    DomainNodeInfo("SOC", "Dopad na aktéry", "Komunikace rozhraní a konflikty zájmů", Color(0xFFE879F9))
 )
 
 @Composable

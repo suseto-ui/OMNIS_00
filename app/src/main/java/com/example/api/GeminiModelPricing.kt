@@ -11,7 +11,8 @@ import com.example.ui.common.OmnisCzechFormatter
 data class ModelPricingSpec(
     val modelName: String,
     val inputCostPerMillionUsd: Double,
-    val outputCostPerMillionUsd: Double
+    val outputCostPerMillionUsd: Double,
+    val cachedInputCostPerMillionUsd: Double? = null
 ) {
     fun calculateCostUsd(inputTokens: Long, outputTokens: Long): Double {
         val inputCost = (inputTokens.toDouble() / 1_000_000.0) * inputCostPerMillionUsd
@@ -29,16 +30,16 @@ object GeminiModelPricing {
     const val GEMINI_38_FLASH_PRICE_DOUBLING_DATE = "2027-01-01"
     const val ECO_BASELINE_MODEL = "gemini-3.8-flash"
 
-    // Ceny v USD za 1M tokenů (vstup / výstup).
-    // U `gemini-3.8-flash` platí do 31.12.2026 sazba $0.75/$3.75; od 1.1.2027 se zdvojnásobuje na $1.50/$7.50 (používáme konzervativní horní sazbu).
+    // Ceny v USD za 1M tokenů (vstup / výstup / cached vstup).
+    // U `gemini-3.8-flash` platí do 31.12.2026 sazba $0.75/$3.75; od 1.1.2027 se zdvojnásobuje na $1.50/$7.50 (cached $0.15) — používáme konzervativní horní sazbu.
     private val PRICING_MAP = mapOf(
-        "gemini-3.5-flash-lite" to ModelPricingSpec("gemini-3.5-flash-lite", 0.10, 0.40),
-        "gemini-3.8-flash" to ModelPricingSpec("gemini-3.8-flash", 1.50, 7.50),
-        "llama-3.3-70b-versatile" to ModelPricingSpec("llama-3.3-70b-versatile", 0.59, 0.79),
-        "openrouter/free" to ModelPricingSpec("openrouter/free", 0.0, 0.0)
+        "gemini-3.5-flash-lite" to ModelPricingSpec("gemini-3.5-flash-lite", 0.10, 0.40, null),
+        "gemini-3.8-flash" to ModelPricingSpec("gemini-3.8-flash", 1.50, 7.50, 0.15),
+        "llama-3.3-70b-versatile" to ModelPricingSpec("llama-3.3-70b-versatile", 0.59, 0.79, null),
+        "openrouter/free" to ModelPricingSpec("openrouter/free", 0.0, 0.0, null)
     )
 
-    private val DEFAULT_PRICING = ModelPricingSpec("gemini-3.5-flash-lite-default", 0.10, 0.40)
+    private val DEFAULT_PRICING = ModelPricingSpec("gemini-3.5-flash-lite-default", 0.10, 0.40, null)
 
     fun getPricing(modelName: String): ModelPricingSpec {
         return PRICING_MAP[modelName] ?: PRICING_MAP.entries.firstOrNull { modelName.contains(it.key) }?.value ?: DEFAULT_PRICING

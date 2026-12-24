@@ -104,7 +104,12 @@ def test_veto_effect_at_law_0_08_even_with_minimum_weight():
     assert p5.composite_score < 0.70
     assert "LAW" in p5.deep_dive_axes
     assert "SYS" in p5.deep_dive_axes
-    assert "Diagnóza:" in p2.domain_mappings["LAW (Pravidla, invarianty a limity)"]
+    assert "LAW" in p2.deep_dive_axes
+    assert "ECON" in p2.marginal_axes
+    law_text = p2.domain_mappings["LAW (Pravidla, invarianty a limity)"]
+    assert "[Diagnóza / Riziko]:" in law_text
+    assert "-> [Mechanismus]:" in law_text
+    assert "-> [Opatření / Invariant]:" in law_text
     assert "Kontrolní řádek [okrajová osa]:" in p2.domain_mappings["ECON (Ekonomika zdrojů a energie)"]
 
 
