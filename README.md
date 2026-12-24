@@ -129,4 +129,4 @@ Podrobný návod krok za krokem pro OCI, DuckDNS, PostgreSQL 17 a Server Vault n
 
 ## ✉️ Kontakt & Repozitář
 * **GitHub Repository:** [https://github.com/suseto-ui/OMNIS_00](https://github.com/suseto-ui/OMNIS_00)
-* **Email:** suseto.servis@gmail.com
+* **Email:** susetofu@gmail.com    suseto.servis@gmail.com
