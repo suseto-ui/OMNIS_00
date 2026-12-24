@@ -583,7 +583,7 @@ def test_engines_orchestrator_phase4_gemini_helpers_and_rate_guard_edges(
         async def _check_models() -> None:
             async with db_mod.async_session_factory() as s:
                 await vault_svc.seed_defaults_and_reload_vault(s)
-                assert await validate_model_against_registry("gemini-3.5-flash", "STANDARD_USER", s) == "gemini-3.5-flash"
+                assert await validate_model_against_registry("gemini-3.5-flash-lite", "STANDARD_USER", s) == "gemini-3.5-flash-lite"
 
         asyncio.run(_check_models())
     finally:

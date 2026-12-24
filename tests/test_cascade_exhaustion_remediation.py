@@ -38,23 +38,23 @@ class TestCascadeExhaustionRemediation(unittest.TestCase):
 
     def test_unavailable_model_excluded_from_execution_plan_and_restored_on_override(self) -> None:
         router = LLMCascadeRouter()
-        router.set_model_availability("gemini", "gemini-3.5-flash", False, reason="not_found")
+        router.set_model_availability("gemini", "gemini-3.8-flash", False, reason="not_found")
         plan = router._build_diverse_execution_plan(
             active_mode="all",
-            target_model="gemini-flash-latest",
+            target_model="gemini-3.5-flash-lite",
             preferred_provider="gemini",
         )
-        self.assertNotIn(("gemini", "gemini-3.5-flash"), plan)
-        self.assertIn(("gemini", "gemini-flash-latest"), plan)
+        self.assertNotIn(("gemini", "gemini-3.8-flash"), plan)
+        self.assertIn(("gemini", "gemini-3.5-flash-lite"), plan)
 
         # Manual Admin override re-enables the model
-        router.set_model_availability("gemini", "gemini-3.5-flash", True, reason=None)
+        router.set_model_availability("gemini", "gemini-3.8-flash", True, reason=None)
         restored_plan = router._build_diverse_execution_plan(
             active_mode="all",
-            target_model="gemini-flash-latest",
+            target_model="gemini-3.5-flash-lite",
             preferred_provider="gemini",
         )
-        self.assertIn(("gemini", "gemini-3.5-flash"), restored_plan)
+        self.assertIn(("gemini", "gemini-3.8-flash"), restored_plan)
 
     def test_tier_attempts_expose_tier_alias_and_semantic_error_codes(self) -> None:
         router = LLMCascadeRouter()

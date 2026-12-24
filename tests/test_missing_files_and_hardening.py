@@ -14,7 +14,6 @@ class TestMissingFilesAndHardening(unittest.TestCase):
     def test_required_repo_files_exist(self) -> None:
         required = [
             "alembic.ini",
-            "alembic/__init__.py",
             "alembic/env.py",
             "alembic/script.py.mako",
             "backend/db/__init__.py",
@@ -31,6 +30,10 @@ class TestMissingFilesAndHardening(unittest.TestCase):
         ]
         for rel in required:
             self.assertTrue((ROOT / rel).is_file(), f"Missing required file: {rel}")
+        self.assertFalse(
+            (ROOT / "alembic/__init__.py").exists(),
+            "alembic/__init__.py must stay absent to avoid shadowing PyPI alembic under PYTHONPATH=.",
+        )
 
     def test_requirements_parity(self) -> None:
         root_reqs = (ROOT / "requirements.txt").read_text(encoding="utf-8")

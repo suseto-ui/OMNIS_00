@@ -117,7 +117,7 @@ def test_cascade_rejects_invalid_schema_bounds_and_disallowed_models(
         client.post(
             "/api/v1/inference/cascade",
             headers=std_headers,
-            json={"prompt": "Hello", "model": "gemini-3.1-pro-preview"},
+            json={"prompt": "Hello", "model": "gemini-3.8-flash"},
         ).status_code
         == 403
     )
@@ -127,7 +127,7 @@ def test_cascade_rejects_invalid_schema_bounds_and_disallowed_models(
     ok_resp = client.post(
         "/api/v1/inference/cascade",
         headers=std_headers,
-        json={"prompt": "Evaluate causal stability", "model": "gemini-3.5-flash", "mode": "groq"},
+        json={"prompt": "Evaluate causal stability", "model": "gemini-3.5-flash-lite", "mode": "groq"},
     )
     assert ok_resp.status_code == 200
     assert "X-RateLimit-Limit" in ok_resp.headers
@@ -199,7 +199,7 @@ def test_ocr_and_document_reject_oversized_base64_and_spoofed_mime(
 
     # 6. Valid PNG & valid PDF succeed with mocked Vision/Document backend
     async def _mock_generate_raw_text(**_kwargs):
-        return "Extrahovaný text", "gemini-3.5-flash", None
+        return "Extrahovaný text", "gemini-3.5-flash-lite", None
 
     monkeypatch.setattr(remote_router_module.cognitive_service, "generate_raw_text", _mock_generate_raw_text)
 
