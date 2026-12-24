@@ -13,6 +13,7 @@ import logging
 import os
 import random
 import re
+import threading
 import time
 from dataclasses import dataclass, field
 from enum import Enum
@@ -86,7 +87,9 @@ class ProviderCircuitBreaker:
     last_error: Optional[str] = None
     last_status_code: Optional[int] = None
     retry_after_seconds: Optional[float] = None
+    half_open_probe_in_flight: bool = False
     events: List[Dict[str, Any]] = field(default_factory=list)
+    _lock: threading.RLock = field(default_factory=threading.RLock, init=False, repr=False, compare=False)
 
     def _append_event(self, event_type: str, detail: str, status_code: Optional[int] = None) -> None:
         entry = {
@@ -102,43 +105,58 @@ class ProviderCircuitBreaker:
             self.events = self.events[-20:]
 
     def cooldown_remaining_seconds(self) -> float:
-        if self.state != CircuitState.OPEN:
+        with self._lock:
+            if self.state != CircuitState.OPEN:
+                return 0.0
+            now = self.clock()
+            if self.cooldown_until is not None:
+                return round(max(0.0, self.cooldown_until - now), 2)
+            if self.opened_at is not None:
+                return round(max(0.0, (self.opened_at + self.recovery_timeout_seconds) - now), 2)
             return 0.0
-        now = self.clock()
-        if self.cooldown_until is not None:
-            return round(max(0.0, self.cooldown_until - now), 2)
-        if self.opened_at is not None:
-            return round(max(0.0, (self.opened_at + self.recovery_timeout_seconds) - now), 2)
-        return 0.0
 
     def allow_request(self) -> bool:
-        if self.state == CircuitState.CLOSED:
-            return True
-        if self.state == CircuitState.OPEN:
-            now = self.clock()
-            deadline = self.cooldown_until
-            if deadline is None and self.opened_at is not None:
-                deadline = self.opened_at + self.recovery_timeout_seconds
-            if deadline is not None and now >= deadline:
-                self.state = CircuitState.HALF_OPEN
-                self.cooldown_until = None
-                self._append_event("HALF_OPEN_PROBE", "Cooldown elapsed; testing recovery")
+        with self._lock:
+            if self.state == CircuitState.CLOSED:
+                return True
+            if self.state == CircuitState.OPEN:
+                now = self.clock()
+                deadline = self.cooldown_until
+                if deadline is None and self.opened_at is not None:
+                    deadline = self.opened_at + self.recovery_timeout_seconds
+                if deadline is not None and now >= deadline:
+                    self.state = CircuitState.HALF_OPEN
+                    self.cooldown_until = None
+                    self.half_open_probe_in_flight = True
+                    self._append_event("HALF_OPEN_PROBE", "Cooldown elapsed; single recovery probe acquired")
+                    return True
+                return False
+            # HALF_OPEN: atomický single-probe zámek brání souběžnému přetížení poskytovatele
+            if not self.half_open_probe_in_flight:
+                self.half_open_probe_in_flight = True
+                self._append_event("HALF_OPEN_PROBE", "Recovery probe lock acquired")
                 return True
             return False
-        # HALF_OPEN: povolí jeden zkušební požadavek
-        return True
+
+    def release_probe_lock(self) -> None:
+        """Uvolní HALF_OPEN probe zámek při zrušení požadavku nebo přeskočení slotu."""
+        with self._lock:
+            if self.state == CircuitState.HALF_OPEN:
+                self.half_open_probe_in_flight = False
 
     def record_success(self) -> None:
-        was_degraded = self.state != CircuitState.CLOSED
-        self.failure_count = 0
-        self.opened_at = None
-        self.cooldown_until = None
-        self.last_error = None
-        self.last_status_code = None
-        self.retry_after_seconds = None
-        self.state = CircuitState.CLOSED
-        if was_degraded:
-            self._append_event("RECOVERED_CLOSED", "Provider recovered to CLOSED")
+        with self._lock:
+            was_degraded = self.state != CircuitState.CLOSED
+            self.failure_count = 0
+            self.opened_at = None
+            self.cooldown_until = None
+            self.last_error = None
+            self.last_status_code = None
+            self.retry_after_seconds = None
+            self.half_open_probe_in_flight = False
+            self.state = CircuitState.CLOSED
+            if was_degraded:
+                self._append_event("RECOVERED_CLOSED", "Provider recovered to CLOSED")
 
     def record_failure(
         self,
@@ -146,55 +164,59 @@ class ProviderCircuitBreaker:
         status_code: Optional[int] = None,
         retry_after_seconds: Optional[float] = None,
     ) -> None:
-        self.failure_count += 1
-        self.last_error = error[:240] if error else self.last_error
-        if status_code is not None:
-            self.last_status_code = int(status_code)
+        with self._lock:
+            self.failure_count += 1
+            self.half_open_probe_in_flight = False
+            self.last_error = error[:240] if error else self.last_error
+            if status_code is not None:
+                self.last_status_code = int(status_code)
 
-        should_open = (
-            self.state == CircuitState.HALF_OPEN
-            or self.failure_count >= self.failure_threshold
-            or status_code == 429
-        )
-        if should_open:
-            now = self.clock()
-            effective_cooldown = (
-                min(300.0, max(5.0, float(retry_after_seconds)))
-                if retry_after_seconds is not None
-                else float(self.recovery_timeout_seconds)
+            should_open = (
+                self.state == CircuitState.HALF_OPEN
+                or self.failure_count >= self.failure_threshold
+                or status_code == 429
             )
-            self.retry_after_seconds = effective_cooldown if retry_after_seconds is not None else None
-            self.state = CircuitState.OPEN
-            self.opened_at = now
-            self.cooldown_until = now + effective_cooldown
-            self._append_event(
-                "CIRCUIT_OPENED",
-                error or f"Tripped (HTTP {status_code})",
-                status_code=status_code,
-            )
-            logger.warning(
-                "CircuitBreaker OPEN target=%s status_code=%s failures=%s cooldown_s=%.1f",
-                self.name,
-                status_code,
-                self.failure_count,
-                effective_cooldown,
-            )
-        else:
-            self._append_event("FAILURE_RECORDED", error or "Transient provider error", status_code=status_code)
+            if should_open:
+                now = self.clock()
+                effective_cooldown = (
+                    min(RETRY_AFTER_BURST_MAX_SECONDS, max(RETRY_AFTER_BURST_MIN_SECONDS, float(retry_after_seconds)))
+                    if retry_after_seconds is not None
+                    else float(self.recovery_timeout_seconds)
+                )
+                self.retry_after_seconds = effective_cooldown if retry_after_seconds is not None else None
+                self.state = CircuitState.OPEN
+                self.opened_at = now
+                self.cooldown_until = now + effective_cooldown
+                self._append_event(
+                    "CIRCUIT_OPENED",
+                    error or f"Tripped (HTTP {status_code})",
+                    status_code=status_code,
+                )
+                logger.warning(
+                    "CircuitBreaker OPEN target=%s status_code=%s failures=%s cooldown_s=%.1f",
+                    self.name,
+                    status_code,
+                    self.failure_count,
+                    effective_cooldown,
+                )
+            else:
+                self._append_event("FAILURE_RECORDED", error or "Transient provider error", status_code=status_code)
 
     def snapshot(self) -> Dict[str, Any]:
-        return {
-            "provider": self.name,
-            "state": self.state.value,
-            "failure_count": self.failure_count,
-            "failure_threshold": self.failure_threshold,
-            "recovery_timeout_seconds": self.recovery_timeout_seconds,
-            "cooldown_remaining_seconds": self.cooldown_remaining_seconds(),
-            "last_status_code": self.last_status_code,
-            "retry_after_seconds": self.retry_after_seconds,
-            "last_error": self.last_error,
-            "recent_events": list(self.events[-5:]),
-        }
+        with self._lock:
+            return {
+                "provider": self.name,
+                "state": self.state.value,
+                "failure_count": self.failure_count,
+                "failure_threshold": self.failure_threshold,
+                "recovery_timeout_seconds": self.recovery_timeout_seconds,
+                "cooldown_remaining_seconds": self.cooldown_remaining_seconds(),
+                "half_open_probe_in_flight": self.half_open_probe_in_flight,
+                "last_status_code": self.last_status_code,
+                "retry_after_seconds": self.retry_after_seconds,
+                "last_error": self.last_error,
+                "recent_events": list(self.events[-5:]),
+            }
 
 
 def _mask_key_preview(raw_key: str) -> str:
@@ -1100,6 +1122,7 @@ class LLMCascadeRouter:
 
             # Izolovaný skip & circuit breaker pro konkrétní (provider, model_id)
             if self._is_model_skipped(provider, model_id):
+                provider_breaker.release_probe_lock()
                 skip_info = self.skipped_models.get(f"{provider}:{model_id}", {})
                 tier_attempts.append(
                     {
@@ -1119,6 +1142,7 @@ class LLMCascadeRouter:
 
             model_breaker = self._get_model_breaker(provider, model_id)
             if not model_breaker.allow_request():
+                provider_breaker.release_probe_lock()
                 slot_tag = f"{provider}:{model_id}"
                 if slot_tag not in skipped_open_breakers:
                     skipped_open_breakers.append(slot_tag)
