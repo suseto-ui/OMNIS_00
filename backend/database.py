@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import logging
 import math
 import os
 import ssl
 from pathlib import Path
-from typing import Any, AsyncGenerator, Dict, Iterable, List, Optional
+from typing import Any, AsyncGenerator, Awaitable, Callable, Dict, Iterable, List, Optional, TypeVar
 
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
@@ -183,21 +185,98 @@ audit_session_factory: Any = None
 # build_pg_ssl_context is defined in backend.pg_ssl and re-exported here for backwards compatibility.
 
 
-def _build_engine_kwargs(url: str) -> Dict[str, Any]:
+def _read_bounded_int_env(name: str, default: int, *, min_value: int = 1, max_value: int = 50) -> int:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        parsed = int(raw.strip())
+    except ValueError:
+        logger.warning("Invalid integer for %s=%r; using default=%d", name, raw, default)
+        return default
+    return max(min_value, min(max_value, parsed))
+
+
+def _build_engine_kwargs(
+    url: str,
+    *,
+    pool_size_env: str = "DB_POOL_SIZE",
+    max_overflow_env: str = "DB_MAX_OVERFLOW",
+    default_pool_size: int = 3,
+    default_max_overflow: int = 2,
+    application_name: str = "omnis_api_worker",
+    command_timeout_sec: Optional[float] = 30.0,
+    use_env_command_timeout: bool = True,
+) -> Dict[str, Any]:
+    """
+    Rozpočet spojení pro Gunicorn --workers 4 vůči PG17 max_connections=100:
+      - primary engine: 4 * (3 + 2) = 20 spojení max
+      - audit engine:   4 * (1 + 1) =  8 spojení max
+      - LISTEN (omnis_graph_invalidated / omnis_breaker_updated): dedikovaná asyncpg spojení mimo pool
+      - ElectricSQL 1.8.1: ELECTRIC_DB_POOL_SIZE=10 (docker-compose.yml) -> celkem ~42-46 << 100
+    (Původních pool_size=10, max_overflow=10 na worker by dalo až 80 primárních + 80 auditních = 160 > 100.)
+    """
     engine_kwargs: Dict[str, Any] = {
         "echo": False,
         "pool_pre_ping": True,
         "pool_recycle": 300,
     }
     if "sqlite" not in url:
-        engine_kwargs["pool_size"] = 10
-        engine_kwargs["max_overflow"] = 10
-        engine_kwargs["pool_timeout"] = 30
+        engine_kwargs["pool_size"] = _read_bounded_int_env(pool_size_env, default_pool_size, min_value=1, max_value=20)
+        engine_kwargs["max_overflow"] = _read_bounded_int_env(max_overflow_env, default_max_overflow, min_value=0, max_value=20)
+        engine_kwargs["pool_timeout"] = _read_bounded_int_env("DB_POOL_TIMEOUT_SEC", 30, min_value=5, max_value=120)
 
+        connect_args: Dict[str, Any] = {}
         ssl_ctx = build_pg_ssl_context(url)
         if ssl_ctx is not None:
-            engine_kwargs["connect_args"] = {"ssl": ssl_ctx}
+            connect_args["ssl"] = ssl_ctx
+        if "asyncpg" in url:
+            if command_timeout_sec is not None:
+                effective_timeout = (
+                    float(_read_bounded_int_env("DB_COMMAND_TIMEOUT_SEC", int(command_timeout_sec), min_value=5, max_value=120))
+                    if use_env_command_timeout
+                    else float(command_timeout_sec)
+                )
+                connect_args["command_timeout"] = effective_timeout
+            connect_args["server_settings"] = {
+                "application_name": application_name,
+                "tcp_keepalives_idle": "30",
+                "tcp_keepalives_interval": "10",
+                "tcp_keepalives_count": "3",
+            }
+        elif "psycopg" in url:
+            connect_args["keepalives"] = 1
+            connect_args["keepalives_idle"] = 30
+            connect_args["keepalives_interval"] = 10
+            connect_args["keepalives_count"] = 3
+            connect_args["application_name"] = application_name
+        if connect_args:
+            engine_kwargs["connect_args"] = connect_args
     return engine_kwargs
+
+
+def create_maintenance_async_engine(
+    raw_url: str,
+    *,
+    application_name: str = "omnis_maintenance",
+) -> AsyncEngine:
+    """
+    Dedikovaný single-connection engine pro Alembic DDL (např. HNSW CREATE INDEX CONCURRENTLY)
+    a hromadnou migraci `reencrypt_secret_vault_v2.py` BEZ 30s `asyncpg` command_timeout limitu.
+    """
+    norm_url = normalize_async_database_url(raw_url)
+    kwargs = _build_engine_kwargs(
+        norm_url,
+        default_pool_size=1,
+        default_max_overflow=0,
+        application_name=application_name,
+        command_timeout_sec=None,
+        use_env_command_timeout=False,
+    )
+    if "sqlite" not in norm_url:
+        kwargs["pool_size"] = 1
+        kwargs["max_overflow"] = 0
+    return create_async_engine(norm_url, **kwargs)
 
 
 def _attach_sqlite_foreign_keys_pragma(target_engine: AsyncEngine, url: str) -> None:
@@ -277,7 +356,17 @@ def configure_database(
     if AUDIT_DATABASE_URL:
         try:
             audit_url = _normalize_async_db_url(AUDIT_DATABASE_URL)
-            audit_engine = create_async_engine(audit_url, **_build_engine_kwargs(audit_url))
+            audit_engine = create_async_engine(
+                audit_url,
+                **_build_engine_kwargs(
+                    audit_url,
+                    pool_size_env="AUDIT_DB_POOL_SIZE",
+                    max_overflow_env="AUDIT_DB_MAX_OVERFLOW",
+                    default_pool_size=1,
+                    default_max_overflow=1,
+                    application_name="omnis_audit_worker",
+                ),
+            )
             _attach_sqlite_foreign_keys_pragma(audit_engine, audit_url)
             audit_session_factory = async_sessionmaker(
                 bind=audit_engine, class_=AsyncSession, expire_on_commit=False
@@ -295,10 +384,91 @@ def configure_database(
 configure_database()
 
 
+# Deterministický signed 64-bit ID zámku pro Alembic migrace (nikoli Python hash() — liší se dle PYTHONHASHSEED!).
+# POZOR: session-level pg_advisory_lock vyžaduje přímé spojení nebo PgBouncer session pooling
+# (nekompatibilní s PgBouncer transaction pooling). V produkci preferujte jednorázový pre-start init krok
+# před spuštěním Gunicorn --workers 4; tento zámek slouží jako deterministická fail-safe pojistka.
+ALEMBIC_MIGRATION_LOCK_ID: int = int.from_bytes(
+    hashlib.blake2b(b"omnis_apex_alembic_migration_lock_v1", digest_size=8).digest(),
+    byteorder="big",
+    signed=True,
+)
+DEFAULT_MIGRATION_LOCK_TIMEOUT_SEC: float = float(os.getenv("OMNIS_MIGRATION_LOCK_TIMEOUT_SEC", "60"))
+
+_T = TypeVar("_T")
+
+
+async def _acquire_pg_advisory_lock(lock_conn: Any, lock_id: int, timeout_sec: float = DEFAULT_MIGRATION_LOCK_TIMEOUT_SEC) -> None:
+    """Získá session-level PostgreSQL advisory lock na dedikovaném spojení s ochranou proti nekonečnému čekání."""
+    await asyncio.wait_for(
+        lock_conn.execute(text("SELECT pg_advisory_lock(:lock_id)"), {"lock_id": int(lock_id)}),
+        timeout=max(1.0, float(timeout_sec)),
+    )
+
+
+async def _release_pg_advisory_lock(lock_conn: Any, lock_id: int) -> None:
+    """Uvolní session-level PostgreSQL advisory lock na témž fyzickém spojení."""
+    await lock_conn.execute(text("SELECT pg_advisory_unlock(:lock_id)"), {"lock_id": int(lock_id)})
+
+
+async def run_with_advisory_lock(
+    lock_conn: Any,
+    lock_id: int,
+    work: Callable[[], Awaitable[_T]],
+    *,
+    timeout_sec: float = DEFAULT_MIGRATION_LOCK_TIMEOUT_SEC,
+) -> _T:
+    """Spustí asynchronní operaci pod session-level pg_advisory_lock a zámek vždy uvolní v finally."""
+    acquired = False
+    try:
+        await _acquire_pg_advisory_lock(lock_conn, lock_id, timeout_sec=timeout_sec)
+        acquired = True
+        return await work()
+    finally:
+        if acquired:
+            try:
+                await asyncio.shield(_release_pg_advisory_lock(lock_conn, lock_id))
+            except Exception as unlock_err:
+                logger.error("Failed to release PostgreSQL advisory lock %s: %s", lock_id, unlock_err)
+
+
+def _ensure_pg_alembic_version_width_sync(sync_conn: Any) -> None:
+    """Bezpečně rozšíří public.alembic_version.version_num na VARCHAR(64) před 37znakovou revizí 0003."""
+    if sync_conn.dialect.name != "postgresql":
+        return
+    sync_conn.execute(
+        text(
+            """
+            CREATE TABLE IF NOT EXISTS public.alembic_version (
+                version_num VARCHAR(64) NOT NULL,
+                CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num)
+            )
+            """
+        )
+    )
+    current_len = sync_conn.execute(
+        text(
+            """
+            SELECT character_maximum_length
+              FROM information_schema.columns
+             WHERE table_schema = 'public'
+               AND table_name = 'alembic_version'
+               AND column_name = 'version_num'
+            """
+        )
+    ).scalar_one_or_none()
+    if current_len is not None and int(current_len) < 64:
+        sync_conn.execute(
+            text("ALTER TABLE public.alembic_version ALTER COLUMN version_num TYPE VARCHAR(64)")
+        )
+
+
 def _run_alembic_upgrade_sync(sync_conn: Any) -> None:
     """Deterministicky spustí Alembic migrace na předaném synchronním SQLAlchemy spojení."""
     from alembic import command
     from alembic.config import Config
+
+    _ensure_pg_alembic_version_width_sync(sync_conn)
 
     repo_root = Path(__file__).resolve().parents[1]
     alembic_ini_path = repo_root / "alembic.ini"
@@ -309,6 +479,74 @@ def _run_alembic_upgrade_sync(sync_conn: Any) -> None:
     cfg.set_main_option("script_location", str(repo_root / "alembic"))
     cfg.attributes["connection"] = sync_conn
     command.upgrade(cfg, "head")
+
+
+async def _drop_invalid_index_if_present(lock_conn: Any, index_name: str) -> None:
+    """Pokud předchozí přerušený `CREATE INDEX CONCURRENTLY` zanechal INVALID index, bezpečně jej před opakováním odstraní."""
+    res = await lock_conn.execute(
+        text(
+            "SELECT pi.indisvalid "
+            "FROM pg_index pi "
+            "JOIN pg_class idx ON idx.oid = pi.indexrelid "
+            "JOIN pg_namespace ns ON ns.oid = idx.relnamespace "
+            "WHERE ns.nspname = 'public' AND idx.relname = :idx_name"
+        ),
+        {"idx_name": index_name},
+    )
+    row = res.first()
+    if row is not None and row[0] is False:
+        logger.warning("Dropping INVALID PostgreSQL index public.%s before concurrent rebuild.", index_name)
+        await lock_conn.execute(text(f"DROP INDEX CONCURRENTLY IF EXISTS public.{index_name};"))
+
+
+async def _run_migrations_and_concurrent_indexes(
+    lock_conn: Optional[Any],
+    *,
+    migration_engine: Optional[AsyncEngine] = None,
+) -> None:
+    target_engine = migration_engine or engine
+    assert target_engine is not None
+    # Běžné DDL migrace (0001..0007) běží transakčně přes target_engine.begin() (nikoli AUTOCOMMIT)
+    # a bez 30s runtime asyncpg command_timeout, pokud je předán maintenance engine.
+    async with target_engine.begin() as conn:
+        await conn.execute(text("SELECT 1"))
+        dialect_name = conn.dialect.name
+        if dialect_name != "sqlite":
+            ext_res = await conn.execute(
+                text("SELECT extname FROM pg_extension WHERE extname IN ('vector', 'age', 'pgcrypto')")
+            )
+            installed_exts = {row[0] for row in ext_res.fetchall()}
+            _allowed_extensions = ("vector", "age", "pgcrypto")
+            for ext_name in _allowed_extensions:
+                if ext_name not in installed_exts and ext_name in _allowed_extensions:
+                    await conn.execute(text(f"CREATE EXTENSION IF NOT EXISTS {ext_name};"))
+        await conn.run_sync(_run_alembic_upgrade_sync)
+
+    if target_engine.dialect.name != "sqlite" and lock_conn is not None:
+        # CREATE INDEX CONCURRENTLY vyžaduje AUTOCOMMIT mimo transakční blok (témž spojení, které drží session lock).
+        concurrent_indexes = (
+            (
+                "ix_rag_memory_64d_hnsw_cosine",
+                "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_rag_memory_64d_hnsw_cosine "
+                "ON rag_memory_64d USING hnsw (embedding vector_cosine_ops) "
+                "WITH (m = 16, ef_construction = 128);",
+            ),
+            (
+                "ix_vector_memories_hnsw_64",
+                "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_vector_memories_hnsw_64 "
+                "ON vector_memories USING hnsw (embedding_64 vector_cosine_ops) "
+                "WITH (m = 16, ef_construction = 64);",
+            ),
+            (
+                "ix_omnis_memory_hnsw_64",
+                "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_omnis_memory_hnsw_64 "
+                "ON omnis_memory_records USING hnsw (embedding_64 vector_cosine_ops) "
+                "WITH (m = 16, ef_construction = 64);",
+            ),
+        )
+        for idx_name, create_sql in concurrent_indexes:
+            await _drop_invalid_index_if_present(lock_conn, idx_name)
+            await lock_conn.execute(text(create_sql))
 
 
 async def verify_database_connection() -> None:
@@ -325,7 +563,9 @@ async def verify_database_connection() -> None:
 async def init_db() -> None:
     """
     Inicializuje databázové schéma pomocí verzovaných migrací Alembic a ověří spojení.
-    V ENV=production jakákoliv chyba okamžitě vyhodí výjimku (fail-fast).
+    Na PostgreSQL drží dedikovaný session-level pg_advisory_lock (deterministický blake2b int64)
+    nad týmž AUTOCOMMIT fyzickým spojením po celou dobu migrací i CREATE INDEX CONCURRENTLY.
+    V ENV=production jakákoliv chyba okamžitě vyhodí výjimku (fail-closed).
     """
     is_prod = _is_production()
     if engine is None or isinstance(async_session_factory, _NullSessionFactory):
@@ -338,46 +578,34 @@ async def init_db() -> None:
 
     logger.info("Verifying database connectivity and running Alembic migrations...")
     try:
-        async with engine.begin() as conn:
-            await conn.execute(text("SELECT 1"))
-            dialect_name = conn.dialect.name
-            if dialect_name != "sqlite":
-                ext_res = await conn.execute(
-                    text("SELECT extname FROM pg_extension WHERE extname IN ('vector', 'age', 'pgcrypto')")
-                )
-                installed_exts = {row[0] for row in ext_res.fetchall()}
-                _allowed_extensions = ("vector", "age", "pgcrypto")
-                for ext_name in _allowed_extensions:
-                    if ext_name not in installed_exts and ext_name in _allowed_extensions:
-                        await conn.execute(text(f"CREATE EXTENSION IF NOT EXISTS {ext_name};"))
-            await conn.run_sync(_run_alembic_upgrade_sync)
-
-        if engine.dialect.name != "sqlite":
-            async with engine.connect() as idx_conn:
-                autocommit_conn = await idx_conn.execution_options(isolation_level="AUTOCOMMIT")
-                await autocommit_conn.execute(
-                    text(
-                        "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_rag_memory_64d_hnsw_cosine "
-                        "ON rag_memory_64d USING hnsw (embedding vector_cosine_ops) "
-                        "WITH (m = 16, ef_construction = 128);"
-                    )
-                )
-                await autocommit_conn.execute(
-                    text(
-                        "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_vector_memories_hnsw_64 "
-                        "ON vector_memories USING hnsw (embedding_64 vector_cosine_ops) "
-                        "WITH (m = 16, ef_construction = 64);"
-                    )
-                )
-                await autocommit_conn.execute(
-                    text(
-                        "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_omnis_memory_hnsw_64 "
-                        "ON omnis_memory_records USING hnsw (embedding_64 vector_cosine_ops) "
-                        "WITH (m = 16, ef_construction = 64);"
-                    )
-                )
+        if engine.dialect.name == "postgresql":
+            # Dedikovaný maintenance engine bez 30s asyncpg command_timeout (dlouhé HNSW DDL / advisory lock).
+            # V produkci přesto preferujte jednorázový pre-start migrační krok před spuštěním Gunicorn --workers 4.
+            maint_engine = create_maintenance_async_engine(DATABASE_URL, application_name="omnis_alembic_lock")
+            try:
+                async with maint_engine.connect() as raw_lock_conn:
+                    lock_conn = await raw_lock_conn.execution_options(isolation_level="AUTOCOMMIT")
+                    await lock_conn.execute(text("SELECT set_config('idle_session_timeout', '0', false)"))
+                    try:
+                        await run_with_advisory_lock(
+                            lock_conn,
+                            ALEMBIC_MIGRATION_LOCK_ID,
+                            lambda: _run_migrations_and_concurrent_indexes(lock_conn, migration_engine=maint_engine),
+                            timeout_sec=DEFAULT_MIGRATION_LOCK_TIMEOUT_SEC,
+                        )
+                    finally:
+                        try:
+                            await lock_conn.execute(text("RESET idle_session_timeout"))
+                        except Exception as reset_err:
+                            logger.debug("RESET idle_session_timeout skipped on closed/broken lock connection: %s", reset_err)
+            finally:
+                await maint_engine.dispose()
+        else:
+            await _run_migrations_and_concurrent_indexes(None)
 
         logger.info("Database connectivity verified and Alembic migrations applied cleanly.")
+    except asyncio.CancelledError:
+        raise
     except Exception as err:
         logger.error("Database initialization or Alembic migration failed: %s", err)
         raise

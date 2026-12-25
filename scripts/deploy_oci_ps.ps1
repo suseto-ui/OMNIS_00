@@ -660,12 +660,17 @@ done
 # ORM migrace + zachovani Vault klicu + kontrola desifrovatelnosti
 echo "[Vault & ORM] Synchronizuji modely a overuji desifrovani vsech slotu..."
 docker compose exec -T -e SYNC_ENV_KEYS_TO_VAULT="$syncKeysFlag" -e HAD_VAULT_MASTER_KEY="$hadVaultMasterFlag" backend python3 - <<'PYEOF'
-import asyncio, hashlib, hmac, os
+import asyncio, os, uuid
 from sqlalchemy import select
 from backend.database import init_db, async_session_factory
 from backend.models import SecretVaultEntry
-from backend.security.env_secrets import _SECRET_CACHE
-from backend.security.vault_crypto import decrypt_secret, encrypt_secret, mask_secret
+from backend.security.vault_crypto import (
+    build_vault_aad,
+    decrypt_secret,
+    encrypt_secret,
+    mask_secret,
+    reencrypt_legacy_token_to_v2,
+)
 from backend.vault_config_service import _discover_env_vault_seeds, reload_runtime_key_pools, seed_defaults_and_reload_vault
 
 async def run():
@@ -674,23 +679,19 @@ async def run():
         raise RuntimeError("async_session_factory je None!")
     async with async_session_factory() as session:
         # Pokud jiz existovaly zaznamy v secret_vault pred prvnim nastavenim VAULT_MASTER_KEY,
-        # overime desifrovani a pripadne bezpecne re-sifrujeme ze stareho odvozeneho KEK na novy KEK.
+        # bezpecne a idempotentne re-sifrujeme legacy zaznamy na v2:gcm bez mutace os.environ.
         res_pre = await session.execute(select(SecretVaultEntry))
         existing_entries = res_pre.scalars().all()
         if existing_entries and os.getenv("HAD_VAULT_MASTER_KEY") == "false":
             for e in existing_entries:
-                try:
-                    decrypt_secret(e.encrypted_value)
-                except Exception:
-                    new_mk = os.environ.pop("VAULT_MASTER_KEY", "")
-                    _SECRET_CACHE.pop("VAULT_MASTER_KEY", None)
-                    try:
-                        plain = decrypt_secret(e.encrypted_value)
-                    finally:
-                        if new_mk:
-                            os.environ["VAULT_MASTER_KEY"] = new_mk
-                            _SECRET_CACHE["VAULT_MASTER_KEY"] = new_mk
-                    e.encrypted_value = encrypt_secret(plain)
+                upgraded = reencrypt_legacy_token_to_v2(
+                    e.encrypted_value,
+                    provider=e.provider,
+                    entry_id=e.id,
+                    allow_legacy_derived_kek=True,
+                )
+                if upgraded != e.encrypted_value:
+                    e.encrypted_value = upgraded
                     e.rotated_by = "auto_kek_migration"
             await session.commit()
 
@@ -702,15 +703,21 @@ async def run():
                 res = await session.execute(select(SecretVaultEntry).where(SecretVaultEntry.slot_name == slot_name))
                 ex = res.scalar_one_or_none()
                 if ex:
-                    ex.encrypted_value = encrypt_secret(raw_val)
+                    if ex.provider != provider:
+                        raise RuntimeError(f"Nelze zmenit nemenne pole provider pro slot {slot_name} ({ex.provider} != {provider}).")
+                    aad = build_vault_aad(provider=ex.provider, entry_id=ex.id)
+                    ex.encrypted_value = encrypt_secret(raw_val, aad=aad)
                     ex.masked_preview = mask_secret(raw_val)
                     ex.is_active = True
                     ex.status = "ACTIVE"
                     ex.rotated_by = "oci_ps_explicit_sync"
                 else:
+                    entry_id = str(uuid.uuid4())
+                    aad = build_vault_aad(provider=provider, entry_id=entry_id)
                     session.add(SecretVaultEntry(
+                        id=entry_id,
                         slot_name=slot_name, provider=provider,
-                        encrypted_value=encrypt_secret(raw_val),
+                        encrypted_value=encrypt_secret(raw_val, aad=aad),
                         masked_preview=mask_secret(raw_val), is_active=True,
                         priority=prio, status="ACTIVE", rotated_by="oci_ps_explicit_sync",
                     ))
@@ -721,7 +728,8 @@ async def run():
         res_all = await session.execute(select(SecretVaultEntry))
         all_rows = res_all.scalars().all()
         for row in all_rows:
-            plain = decrypt_secret(row.encrypted_value)
+            aad = build_vault_aad(provider=row.provider, entry_id=row.id)
+            plain = decrypt_secret(row.encrypted_value, aad=aad)
             if not plain:
                 raise RuntimeError(f"Desifrovani slotu {row.slot_name} selhalo!")
         print(f"VAULT_DECRYPT_VERIFIED={len(all_rows)}")

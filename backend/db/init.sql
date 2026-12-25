@@ -557,3 +557,154 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON SEQUEN
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO omnis_app_rw;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO omnis_app_rw;
 
+-- ==============================================================================
+-- 10. Multi-Worker Rate Limiting & Shared Provider Circuit Breaker (0006 Parity)
+-- ==============================================================================
+CREATE UNLOGGED TABLE IF NOT EXISTS public.rate_limit_burst_buckets (
+    bucket_key VARCHAR(160) NOT NULL,
+    window_start_epoch BIGINT NOT NULL,
+    hit_count INTEGER NOT NULL DEFAULT 0,
+    expires_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (bucket_key, window_start_epoch)
+);
+CREATE INDEX IF NOT EXISTS ix_rl_burst_expires_at
+    ON public.rate_limit_burst_buckets (expires_at);
+
+CREATE TABLE IF NOT EXISTS public.daily_quota_usage (
+    user_id VARCHAR(128) NOT NULL,
+    usage_date_utc DATE NOT NULL,
+    requests_count INTEGER NOT NULL DEFAULT 0,
+    prompt_tokens_used BIGINT NOT NULL DEFAULT 0,
+    completion_tokens_used BIGINT NOT NULL DEFAULT 0,
+    total_tokens_used BIGINT NOT NULL DEFAULT 0,
+    cost_usd NUMERIC(14, 6) NOT NULL DEFAULT 0.000000,
+    blocked_429_count INTEGER NOT NULL DEFAULT 0,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (user_id, usage_date_utc)
+);
+CREATE INDEX IF NOT EXISTS ix_daily_quota_usage_date
+    ON public.daily_quota_usage (usage_date_utc);
+
+CREATE TABLE IF NOT EXISTS public.provider_breaker_state (
+    provider VARCHAR(32) PRIMARY KEY,
+    state VARCHAR(16) NOT NULL DEFAULT 'CLOSED',
+    failure_count INTEGER NOT NULL DEFAULT 0,
+    open_until_epoch DOUBLE PRECISION,
+    half_open_probe_owner VARCHAR(128),
+    half_open_probe_until_epoch DOUBLE PRECISION,
+    last_http_status INTEGER,
+    last_error_code VARCHAR(64),
+    retry_scope VARCHAR(16),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT ck_provider_breaker_state_valid
+        CHECK (state IN ('CLOSED', 'OPEN', 'HALF_OPEN')),
+    CONSTRAINT ck_provider_breaker_retry_scope_valid
+        CHECK (retry_scope IS NULL OR retry_scope IN ('BURST', 'DAILY_QUOTA'))
+);
+
+INSERT INTO public.provider_breaker_state (provider, state, failure_count, updated_at)
+VALUES
+    ('groq', 'CLOSED', 0, NOW()),
+    ('gemini', 'CLOSED', 0, NOW()),
+    ('openrouter', 'CLOSED', 0, NOW())
+ON CONFLICT (provider) DO NOTHING;
+
+CREATE OR REPLACE FUNCTION public.notify_omnis_breaker_updated()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    PERFORM pg_notify(
+        'omnis_breaker_updated',
+        NEW.provider || ':' || NEW.state || ':' || COALESCE(NEW.open_until_epoch::text, '0')
+    );
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_provider_breaker_notify ON public.provider_breaker_state;
+CREATE TRIGGER trg_provider_breaker_notify
+    AFTER INSERT OR UPDATE ON public.provider_breaker_state
+    FOR EACH ROW
+    EXECUTE FUNCTION public.notify_omnis_breaker_updated();
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+    public.rate_limit_burst_buckets,
+    public.daily_quota_usage,
+    public.provider_breaker_state
+TO omnis_app_rw;
+
+-- ==============================================================================
+-- 11. Dual-Space Hybrid RAG Columns & Indexes (0007 Parity, 64D Preserved)
+-- ==============================================================================
+CREATE EXTENSION IF NOT EXISTS unaccent;
+CREATE EXTENSION IF NOT EXISTS vector;
+
+CREATE OR REPLACE FUNCTION public.omnis_unaccent_simple(input_text text)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+STRICT
+PARALLEL SAFE
+SET search_path = pg_catalog, public
+AS $$
+    SELECT lower(public.unaccent('public.unaccent'::regdictionary, COALESCE(input_text, '')));
+$$;
+
+-- Pozn.: `public.rag_memory_64d` je vytvořena v sekci 1 tohoto souboru;
+-- `public.vector_memories` vytváří SQLAlchemy / Alembic migrace `0001_initial_schema`.
+DO $$
+DECLARE
+    v_tbl TEXT;
+BEGIN
+    FOREACH v_tbl IN ARRAY ARRAY['rag_memory_64d', 'vector_memories'] LOOP
+        IF to_regclass('public.' || v_tbl) IS NULL THEN
+            CONTINUE;
+        END IF;
+
+        EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS embedding_v2 halfvec(768);', v_tbl);
+        EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS content_tsv tsvector;', v_tbl);
+        EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS age_node_code VARCHAR(32);', v_tbl);
+
+        EXECUTE format(
+            'UPDATE public.%I SET content_tsv = to_tsvector(''simple'', public.omnis_unaccent_simple(COALESCE(content, ''''))) WHERE content_tsv IS NULL;',
+            v_tbl
+        );
+
+        EXECUTE format(
+            $fn$
+            CREATE OR REPLACE FUNCTION public.trg_fn_%I_update_tsv()
+            RETURNS TRIGGER
+            LANGUAGE plpgsql
+            AS $inner$
+            BEGIN
+                NEW.content_tsv := to_tsvector('simple', public.omnis_unaccent_simple(COALESCE(NEW.content, '')));
+                RETURN NEW;
+            END;
+            $inner$;
+            $fn$,
+            v_tbl
+        );
+
+        EXECUTE format('DROP TRIGGER IF EXISTS trg_%I_update_tsv ON public.%I;', v_tbl, v_tbl);
+        EXECUTE format(
+            'CREATE TRIGGER trg_%I_update_tsv BEFORE INSERT OR UPDATE OF content ON public.%I FOR EACH ROW EXECUTE FUNCTION public.trg_fn_%I_update_tsv();',
+            v_tbl, v_tbl, v_tbl
+        );
+
+        EXECUTE format(
+            'CREATE INDEX IF NOT EXISTS ix_%I_hnsw_v2 ON public.%I USING hnsw (embedding_v2 halfvec_cosine_ops) WITH (m = 16, ef_construction = 64);',
+            v_tbl, v_tbl
+        );
+        EXECUTE format(
+            'CREATE INDEX IF NOT EXISTS ix_%I_content_tsv_gin ON public.%I USING gin (content_tsv);',
+            v_tbl, v_tbl
+        );
+        EXECUTE format(
+            'CREATE INDEX IF NOT EXISTS ix_%I_age_node_code ON public.%I (age_node_code);',
+            v_tbl, v_tbl
+        );
+    END LOOP;
+END
+$$;

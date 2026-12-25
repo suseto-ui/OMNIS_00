@@ -47,6 +47,22 @@ def build_hnsw_explain_sql(*, use_v2_halfvec: bool = True, age_node_code: Option
     return f"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)\n{rrf_sql}"
 
 
+def build_index_validity_check_sql() -> str:
+    """Ověří, že HNSW i GIN indexy na `vector_memories` a `rag_memory_64d` mají `pg_index.indisvalid = true`."""
+    return (
+        "SELECT ns.nspname AS schema_name, tbl.relname AS table_name, idx.relname AS index_name, "
+        "pi.indisvalid, pi.indisready "
+        "FROM pg_index pi "
+        "JOIN pg_class idx ON idx.oid = pi.indexrelid "
+        "JOIN pg_class tbl ON tbl.oid = pi.indrelid "
+        "JOIN pg_namespace ns ON ns.oid = tbl.relnamespace "
+        "WHERE ns.nspname = 'public' "
+        "AND tbl.relname IN ('vector_memories', 'rag_memory_64d') "
+        "AND (idx.relname LIKE '%_hnsw_%' OR idx.relname LIKE '%_gin%') "
+        "ORDER BY tbl.relname, idx.relname;"
+    )
+
+
 def _walk_plan_nodes(node: Dict[str, Any]) -> List[Dict[str, Any]]:
     collected = [node]
     for child in node.get("Plans") or []:
@@ -178,10 +194,15 @@ def _run_self_test() -> int:
         print(f"FAIL: Očekávané selhání bad_seq_plan prošlo: {rep_bad}", file=sys.stderr)
         return 1
 
+    validity_sql = build_index_validity_check_sql()
+    if "indisvalid" not in validity_sql or "vector_memories" not in validity_sql or "rag_memory_64d" not in validity_sql:
+        print("FAIL: Index validity SQL postrádá povinné kontroly.", file=sys.stderr)
+        return 1
+
     print(
         f"PASS: HNSW EXPLAIN gate self-test OK "
         f"(good p95={rep_good['p95_ms']}ms < {DEFAULT_P95_LATENCY_LIMIT_MS}ms; "
-        f"bad caught={len(rep_bad['errors'])} errors)."
+        f"bad caught={len(rep_bad['errors'])} errors; indisvalid SQL OK)."
     )
     return 0
 
@@ -190,10 +211,18 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Verify PG17 HNSW EXPLAIN (ANALYZE, BUFFERS) latency and index plan.")
     parser.add_argument("--self-test", action="store_true", help="Run pure-stdlib self-test against sample JSON plans.")
     parser.add_argument("--print-sql", action="store_true", help="Print EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SQL.")
+    parser.add_argument(
+        "--print-validity-sql",
+        action="store_true",
+        help="Print pg_index.indisvalid verification SQL for vector_memories and rag_memory_64d.",
+    )
     parser.add_argument("--explain-json", type=pathlib.Path, help="Path to JSON file with EXPLAIN output.")
     parser.add_argument("--p95-limit-ms", type=float, default=DEFAULT_P95_LATENCY_LIMIT_MS, help="p95 latency SLA in ms.")
     args = parser.parse_args(argv)
 
+    if args.print_validity_sql:
+        print(build_index_validity_check_sql())
+        return 0
     if args.print_sql:
         print(build_hnsw_explain_sql())
         return 0

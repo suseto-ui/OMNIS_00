@@ -59,6 +59,44 @@ PRIORITY_PROFILES: Dict[str, Dict[str, float]] = {
 DOMAIN_KEYS = ["SYS", "ECON", "PSYCH", "ECO", "LAW", "SEC", "PHYS", "SOC"]
 
 
+W_MIN_DOMAIN_WEIGHT: float = 0.04
+
+
+def _normalize_weights_simplex(
+    raw_weights: Dict[str, float],
+    w_min: float = W_MIN_DOMAIN_WEIGHT,
+) -> Dict[str, float]:
+    n_axes = len(DOMAIN_KEYS)
+    if w_min * n_axes > 1.0 + 1e-12:
+        raise ValueError("Součet minimálních vah w_min * 8 nesmí překročit 1.0.")
+    sanitized: Dict[str, float] = {}
+    for key in DOMAIN_KEYS:
+        val = float(raw_weights.get(key, 0.0))
+        sanitized[key] = max(val, 0.0) if math.isfinite(val) else 0.0
+    total = sum(sanitized.values())
+    if total <= 0.0:
+        return {k: 1.0 / n_axes for k in DOMAIN_KEYS}
+    remaining = list(DOMAIN_KEYS)
+    fixed: Dict[str, float] = {}
+    while remaining:
+        rem_budget = 1.0 - len(fixed) * w_min
+        rem_sum = sum(sanitized[k] for k in remaining)
+        if rem_sum <= 0.0:
+            share = rem_budget / len(remaining)
+            for k in remaining:
+                fixed[k] = share
+            break
+        newly_clamped = [k for k in remaining if (sanitized[k] / rem_sum) * rem_budget < w_min - 1e-12]
+        if not newly_clamped:
+            for k in remaining:
+                fixed[k] = (sanitized[k] / rem_sum) * rem_budget
+            break
+        for k in newly_clamped:
+            fixed[k] = w_min
+        remaining = [k for k in remaining if k not in newly_clamped]
+    return fixed
+
+
 class Matrix8DState(BaseModel):
     """
     Neměnný stavový model 8D doménové matice a 28-párového korelačního tenzoru.
@@ -76,6 +114,7 @@ class Matrix8DState(BaseModel):
     soc: float = Field(default=0.5, ge=0.0, le=1.0, description="Dopad na aktéry a rozhraní (komunikace mezi stranami, konflikty zájmů, čitelnost)")
 
     priority_profile: str = Field(default="Balanced Core", description="Aktivní váhový profil H_w")
+    red_team_penalty: float = Field(default=0.0, ge=0.0, le=1.0, description="Volitelná penalizace p_red_team odečtená od harmonického průměru H_w")
     correlation_tensor_28: Dict[str, float] = Field(default_factory=dict, description="28-párový tenzor r_ij in [-1, 1]")
     harmonic_mean_hw: float = Field(default=0.5, ge=0.0, le=1.0, description="Vážený harmonický průměr H_w")
     timestamp: int = Field(default_factory=lambda: int(datetime.now(timezone.utc).timestamp() * 1000))
@@ -100,21 +139,22 @@ class Matrix8DState(BaseModel):
 
     @model_validator(mode="after")
     def compute_hw_and_tensor(self) -> Matrix8DState:
-        weights = PRIORITY_PROFILES.get(self.priority_profile, PRIORITY_PROFILES["Balanced Core"])
+        raw_weights = PRIORITY_PROFILES.get(self.priority_profile, PRIORITY_PROFILES["Balanced Core"])
+        weights = _normalize_weights_simplex(raw_weights, w_min=W_MIN_DOMAIN_WEIGHT)
         values = {
-            "SYS": max(0.01, float(self.sys)),
-            "ECON": max(0.01, float(self.econ)),
-            "PSYCH": max(0.01, float(self.psych)),
-            "ECO": max(0.01, float(self.eco)),
-            "LAW": max(0.01, float(self.law)),
-            "SEC": max(0.01, float(self.sec)),
-            "PHYS": max(0.01, float(self.phys)),
-            "SOC": max(0.01, float(self.soc)),
+            "SYS": max(min(float(self.sys), 1.0), 0.01),
+            "ECON": max(min(float(self.econ), 1.0), 0.01),
+            "PSYCH": max(min(float(self.psych), 1.0), 0.01),
+            "ECO": max(min(float(self.eco), 1.0), 0.01),
+            "LAW": max(min(float(self.law), 1.0), 0.01),
+            "SEC": max(min(float(self.sec), 1.0), 0.01),
+            "PHYS": max(min(float(self.phys), 1.0), 0.01),
+            "SOC": max(min(float(self.soc), 1.0), 0.01),
         }
 
-        sum_w = sum(weights.values())
         sum_w_over_v = sum(weights[k] / values[k] for k in DOMAIN_KEYS)
-        hw = sum_w / sum_w_over_v if sum_w_over_v > 0 else 0.5
+        base_hw = (1.0 / sum_w_over_v) if sum_w_over_v > 0.0 else 0.5
+        hw = base_hw - max(0.0, float(self.red_team_penalty))
         object.__setattr__(self, "harmonic_mean_hw", round(min(1.0, max(0.0, hw)), 4))
 
         if not self.correlation_tensor_28:

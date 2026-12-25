@@ -16,7 +16,13 @@ import os
 import unittest
 from pathlib import Path
 
-from backend.security.vault_crypto import decrypt_secret, encrypt_secret, mask_secret
+from backend.security.vault_crypto import (
+    _HAS_AESGCM,
+    build_vault_aad,
+    decrypt_secret,
+    encrypt_secret,
+    mask_secret,
+)
 
 HAS_FASTAPI = importlib.util.find_spec("fastapi") is not None
 HAS_SQLALCHEMY = importlib.util.find_spec("sqlalchemy") is not None
@@ -25,21 +31,30 @@ HAS_SQLALCHEMY = importlib.util.find_spec("sqlalchemy") is not None
 class TestVaultCryptoAndInvariants(unittest.TestCase):
     ROOT = Path(__file__).resolve().parents[2]
 
+    @unittest.skipUnless(_HAS_AESGCM, "Vyžaduje balík cryptography (AES-256-GCM)")
     def test_01_encrypt_decrypt_roundtrip_and_tamper_detection(self):
-        os.environ["SECRET_KEY"] = "test-omnis-secret-key-for-unit-tests-only-123456"
-        sample_key = "AIzaSyTestSecretKey1234567890ABCDEF"
-        token = encrypt_secret(sample_key)
+        prev_mk = os.environ.get("VAULT_MASTER_KEY")
+        os.environ["VAULT_MASTER_KEY"] = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+        try:
+            sample_key = "AIzaSyTestSecretKey1234567890ABCDEF"
+            aad = build_vault_aad(provider="gemini", entry_id="test-entry-1")
+            token = encrypt_secret(sample_key, aad=aad)
 
-        self.assertTrue(token.startswith(("v1:gcm:", "v1:ctr:")))
-        self.assertNotIn(sample_key, token)
+            self.assertTrue(token.startswith("v2:gcm:"))
+            self.assertNotIn(sample_key, token)
 
-        decrypted = decrypt_secret(token)
-        self.assertEqual(decrypted, sample_key)
+            decrypted = decrypt_secret(token, aad=aad)
+            self.assertEqual(decrypted, sample_key)
 
-        # Detekce narušení integrity (pozměněný ciphertext nebo tag)
-        tampered = token[:-2] + ("AA" if token[-2:] != "AA" else "BB")
-        with self.assertRaises(Exception):
-            decrypt_secret(tampered)
+            # Detekce narušení integrity (pozměněný ciphertext nebo tag)
+            tampered = token[:-2] + ("AA" if token[-2:] != "AA" else "BB")
+            with self.assertRaises(Exception):
+                decrypt_secret(tampered, aad=aad)
+        finally:
+            if prev_mk is None:
+                os.environ.pop("VAULT_MASTER_KEY", None)
+            else:
+                os.environ["VAULT_MASTER_KEY"] = prev_mk
 
     def test_02_mask_secret_never_exposes_plaintext(self):
         sample = "AIzaSySecretTokenValueXYZ987654"

@@ -1,5 +1,5 @@
 {
-  "topology_version": "4.5.0-GA",
+  "topology_version": "4.6.0-GA",
   "engine": "O.M.N.I.S. APEX/SIGMA/OMEGA",
   "app_map": {
     "application_id": "com.aistudio.omnis.app.bnndfx",

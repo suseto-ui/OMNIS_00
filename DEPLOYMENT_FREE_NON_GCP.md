@@ -1,4 +1,6 @@
-# OMNIS by Suseto (O.M.N.I.S. APEX v4.5.0-GA) — Zero-Cost ($0/měsíc) OCI & Server Vault Manual
+> **DEPRECATED_HISTORICAL_DOC_V4_5** — Tento soubor popisuje historické vydání `v4.5.0-GA` a **nesmí** být použit jako zdroj pravdy pro produkční nasazení. Aktuální SSOT dokumentace pro **`v4.6.0-GA`** je v `README.md`, `DOCUMENTATION.md` a `backend/config/omnis_manifest.json`.
+
+# OMNIS by Suseto (O.M.N.I.S. APEX v4.5.0-GA — HISTORICKÝ MANUÁL) — Zero-Cost ($0/měsíc) OCI & Server Vault Manual
 
 Tento manuál obsahuje kompletní postup pro prvotní i idempotentní aktualizované nasazení na **Oracle Cloud Always Free (OCI)**, nastavení bezplatné domény, generování kryptografických klíčů včetně šifrovaného **Server Vaultu** (`VAULT_MASTER_KEY`) a konfiguraci CI/CD. Všechny názvy služeb, proměnných prostředí, tříd, endpointů i skriptů jsou ověřeny proti aktuálnímu kódu verze `4.5.0-GA`.
 
@@ -351,5 +353,5 @@ Pro nepřetržité sledování výpadku delšího než 2 minuty a blížící se
 - **Monitor 1 (Liveness):** `GET https://omnisbysuseto.duckdns.org/livez`, interval `60 s`, očekávané HTTP `200`, upozornění po `2` selháních (2 min).
 - **Monitor 2 (Readiness + DB/Vault):** `GET https://omnisbysuseto.duckdns.org/readyz`, interval `60 s`, očekávané HTTP `200` + řetězec `"ready"`.
 - **Kontrola TLS:** zapněte varování při platnosti certifikátu `< 14 dní`.
-- **Rozpočtové stropy u poskytovatelů LLM (`P-03`):** protože denní kvóty v `rate_limit_guard.py` jsou ve `v4.5.0-GA` uloženy in-memory (`--workers 1 --threads 4`) a při restartu kontejneru se vynulují, nastavte tvrdé měsíční/denní limity výdajů přímo v konzolích **GroqCloud**, **Google AI Studio (Gemini)** a **OpenRouter**.
+- **Rozpočtové stropy u poskytovatelů LLM (`P-03`):** *(HISTORICKÁ POZNÁMKA OPRAVENA PRO `v4.6.0-GA`: produkce běží pod Gunicorn **`--workers 4`** s persistentní PostgreSQL 17 logged tabulkou `public.daily_quota_usage`, nikoli in-memory `--workers 1 --threads 4`.)* Přesto nastavte tvrdé měsíční/denní limity výdajů přímo v konzolích **GroqCloud**, **Google AI Studio (Gemini)** a **OpenRouter**.
 

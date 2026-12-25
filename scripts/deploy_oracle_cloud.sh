@@ -188,7 +188,7 @@ import asyncio
 from sqlalchemy import select
 from backend.database import init_db, async_session_factory
 from backend.models import SecretVaultEntry
-from backend.security.vault_crypto import decrypt_secret
+from backend.security.vault_crypto import build_vault_aad, decrypt_secret
 from backend.vault_config_service import seed_defaults_and_reload_vault
 
 async def sync_and_verify():
@@ -200,7 +200,8 @@ async def sync_and_verify():
         res = await session.execute(select(SecretVaultEntry))
         entries = res.scalars().all()
         for entry in entries:
-            val = decrypt_secret(entry.encrypted_value)
+            aad = build_vault_aad(provider=entry.provider, entry_id=entry.id)
+            val = decrypt_secret(entry.encrypted_value, aad=aad)
             if not val:
                 raise RuntimeError(f"Slot {entry.slot_name} se dešifroval na prázdnou hodnotu!")
         print(f"PASS: Vault dešifrování ověřeno pro {len(entries)} existujících/doplněných slotů.")

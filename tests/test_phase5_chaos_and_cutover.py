@@ -149,11 +149,15 @@ class TestPhase5ChaosAndCutover(unittest.TestCase):
         self.assertFalse(breaker.snapshot()["half_open_probe_in_flight"])
         self.assertEqual(breaker.retry_after_seconds, 300.0)  # BURST clamp max 300 s
 
-        # Po cooldownu získá probe jeden worker, release_probe_lock umožní opakování a úspěch zavře jistič
+        # Po cooldownu získá probe jeden worker s unikátním probe_token (ABA ochrana)
         clock.advance(300.0)
-        self.assertTrue(breaker.allow_request())
+        acquired, probe_token = breaker.try_acquire_request()
+        self.assertTrue(acquired)
+        self.assertIsNotNone(probe_token)
         self.assertFalse(breaker.allow_request())
-        breaker.release_probe_lock()
+        self.assertFalse(breaker.release_probe_lock("stale-wrong-token"))
+        self.assertFalse(breaker.release_probe_lock(None))
+        self.assertTrue(breaker.release_probe_lock(probe_token))
         self.assertTrue(breaker.allow_request())
         breaker.record_success()
         self.assertEqual(breaker.state, CircuitState.CLOSED)

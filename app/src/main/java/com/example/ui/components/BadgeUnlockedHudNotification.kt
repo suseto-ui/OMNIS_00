@@ -173,7 +173,7 @@ fun BadgeUnlockedHudNotification(
                     ) {
                         Column {
                             Text(
-                                text = "COMMITMENT HASH [HMAC-SHA256 AUDIT]:",
+                                text = "LOKÁLNÍ OTISK [SHA-256 ODZNAK]:",
                                 color = OmnisCyan,
                                 fontSize = 8.5.sp,
                                 fontFamily = FontFamily.Monospace,

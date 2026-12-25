@@ -94,7 +94,9 @@ object OmnisCircuitBreaker {
     private const val FAILURE_THRESHOLD = 2           // 2 selhání za sebou přepnou na OPEN
     private const val COOLDOWN_PERIOD_MS = 15_000L    // 15 sekund výchozí cooldown před HALF_OPEN
     private const val MIN_RETRY_AFTER_SEC = 5L
-    private const val MAX_RETRY_AFTER_SEC = 86_400L
+    const val BURST_MAX_RETRY_AFTER_SEC = 300L
+    const val DAILY_QUOTA_MAX_RETRY_AFTER_SEC = 86_400L
+    private const val MAX_RETRY_AFTER_SEC = DAILY_QUOTA_MAX_RETRY_AFTER_SEC
     const val SYNC_BATCH_SIZE = 250                  // Dávková synchronizace po 250 záznamech
 
     private val stateLock = Any()
@@ -296,10 +298,11 @@ object OmnisCircuitBreaker {
         }
     }
 
-    internal fun forceOpen(reason: String, retryAfterSeconds: Long? = null) {
+    internal fun forceOpen(reason: String, retryAfterSeconds: Long? = null, retryScope: String? = null) {
         synchronized(stateLock) {
             val now = nowProvider()
-            val clampedRetrySec = retryAfterSeconds?.coerceIn(MIN_RETRY_AFTER_SEC, MAX_RETRY_AFTER_SEC)
+            val maxBound = maxRetryAfterForScope(retryScope)
+            val clampedRetrySec = retryAfterSeconds?.coerceIn(MIN_RETRY_AFTER_SEC, maxBound)
             val durationMs = if (clampedRetrySec != null) {
                 lastRetryAfterSec.set(clampedRetrySec)
                 clampedRetrySec * 1000L
@@ -431,12 +434,25 @@ object OmnisCircuitBreaker {
         reportFailure(
             httpCode = httpTelemetry.httpCode,
             errorMsg = effectiveMsg,
-            retryAfterSeconds = httpTelemetry.retryAfterSeconds
+            retryAfterSeconds = httpTelemetry.retryAfterSeconds,
+            retryScope = httpTelemetry.retryScope
         )
     }
 
+    private fun maxRetryAfterForScope(retryScope: String?): Long =
+        if (retryScope?.equals("DAILY_QUOTA", ignoreCase = true) == true) {
+            DAILY_QUOTA_MAX_RETRY_AFTER_SEC
+        } else {
+            BURST_MAX_RETRY_AFTER_SEC
+        }
+
     @JvmOverloads
-    fun reportFailure(httpCode: Int, errorMsg: String, retryAfterSeconds: Long? = null) {
+    fun reportFailure(
+        httpCode: Int,
+        errorMsg: String,
+        retryAfterSeconds: Long? = null,
+        retryScope: String? = null
+    ) {
         synchronized(stateLock) {
             val now = nowProvider()
             val wasHalfOpen = state.get() == CircuitState.HALF_OPEN
@@ -447,7 +463,8 @@ object OmnisCircuitBreaker {
             lastErrorReason.set(errorMsg.take(240))
             Log.w(TAG, "Zaznamenáno selhání volání: HTTP $httpCode ($errorMsg), celkem: $fails")
 
-            val clampedRetrySec = retryAfterSeconds?.coerceIn(MIN_RETRY_AFTER_SEC, MAX_RETRY_AFTER_SEC)
+            val maxBound = maxRetryAfterForScope(retryScope)
+            val clampedRetrySec = retryAfterSeconds?.coerceIn(MIN_RETRY_AFTER_SEC, maxBound)
             if (clampedRetrySec != null) {
                 lastRetryAfterSec.set(clampedRetrySec)
                 activeCooldownMs.set(clampedRetrySec * 1000L)

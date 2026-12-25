@@ -16,9 +16,8 @@
   "runtime": {
     "backend_port": 8000,
     "alembic_version_column_width": 64,
-    "alembic_head_expected_before_phase3": "0005_orthogonal_8d_weights_and_deep_dive",
-    "next_phase3_migration": "0006_rate_limit_and_breaker",
-    "next_phase4_migration": "0007_dual_space_hybrid_rag",
+    "alembic_head": "0007_dual_space_hybrid_rag",
+    "alembic_chain": "0001_initial_schema -> 0007_dual_space_hybrid_rag",
     "electric_image": "electricsql/electric:1.8.1",
     "max_slot_wal_keep_size": "2GB",
     "room_encryption": "SQLCipher 4.9.0 / AES-256-CBC / 16KB page size",

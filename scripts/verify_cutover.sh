@@ -53,4 +53,22 @@ if [ -z "${INFERENCE_STATUS}" ] || [ "${INFERENCE_STATUS}" = "error" ]; then
 fi
 
 echo "Inference Response Status: ${INFERENCE_STATUS}"
-echo "[6/6] Všechny cutover testy proběhly úspěšně. O.M.N.I.S. APEX v4.6.0-GA je připraven pro produkční OSS provoz."
+echo "[6/6] Fail-closed kontrola platnosti HNSW a GIN indexů (pg_index.indisvalid = true) přes psql..."
+if ! command -v psql >/dev/null 2>&1; then
+  echo "ERROR: psql není nainstalováno; nelze ověřit pg_index.indisvalid na živé PG17 databázi." >&2
+  exit 1
+fi
+if [ -z "${DATABASE_URL:-}" ]; then
+  echo "ERROR: Proměnná DATABASE_URL musí být nastavena pro fail-closed ověření HNSW/GIN indexů." >&2
+  exit 1
+fi
+PSQL_URL="${DATABASE_URL/postgresql+asyncpg:\/\//postgresql:\/\/}"
+VALIDITY_SQL="$(python3 scripts/verify_hnsw_explain.py --print-validity-sql)"
+INVALID_ROWS="$(psql "${PSQL_URL}" -v ON_ERROR_STOP=1 -tAc "WITH idx_check AS (${VALIDITY_SQL%;}) SELECT index_name FROM idx_check WHERE NOT indisvalid OR NOT indisready;")"
+if [ -n "${INVALID_ROWS}" ]; then
+  echo "ERROR: Nalezeny neplatné (INVALID/not ready) indexy: ${INVALID_ROWS}" >&2
+  exit 1
+fi
+echo "OK: Všechny HNSW/GIN indexy mají indisvalid=true a indisready=true."
+echo "POZNÁMKA (plán sjednocení tabulek): rag_memory_64d (init.sql) a vector_memories (Alembic 0001) nesou dual-space 0007 sloupce; sjednocení na jedinou tabulku proběhne až v samostatné expand-and-contract migraci po ověření PG17 produkčních dat."
+echo "Všechny cutover testy proběhly úspěšně. O.M.N.I.S. APEX v4.6.0-GA je připraven pro produkční OSS provoz."

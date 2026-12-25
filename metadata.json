@@ -1,6 +1,6 @@
 {
   "name": "OMNIS by Suseto",
-  "description": "OMNIS by Suseto — O.M.N.I.S. APEX v4.5.1-GA: online-only Zero-Secret kognitivní architektura s 26 moduly (18 uživatelských / 8 administrátorských), Kokpitem, 8D Oktagonem, Kauzálním Simulátorem, AKGE-8D (χ = β₀ − β₁ + β₂, σ < 0,85, S < 2,08), Room v19 SQLCipher (AES-256-CBC) a PostgreSQL 17 Server Vault (AES-256-GCM).",
+  "description": "OMNIS by Suseto — O.M.N.I.S. APEX v4.6.0-GA: online-only Zero-Secret kognitivní architektura s 26 moduly (18 uživatelských / 8 administrátorských), Kokpitem, 8D Oktagonem, Kauzálním Simulátorem, AKGE-8D (χ = β₀ − β₁ + β₂, σ < 0,85, S < 2,08), Room v19 SQLCipher (AES-256-CBC) a PostgreSQL 17 Server Vault (AES-256-GCM).",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

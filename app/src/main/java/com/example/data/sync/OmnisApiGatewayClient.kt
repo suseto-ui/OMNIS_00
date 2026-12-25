@@ -157,44 +157,165 @@ object OmnisApiGatewayClient {
         }
     }
 
+    @Volatile
+    internal var lastShapeHandle: String? = null
+        private set
+
+    @Volatile
+    internal var lastShapeOffset: String = "-1"
+        private set
+
+    @Volatile
+    internal var shapeResnapshotCount: Int = 0
+        private set
+
+    internal const val MAX_SHAPE_RESNAPSHOT_RETRIES = 2
+    private const val SHAPE_RESNAPSHOT_BASE_BACKOFF_MS = 250L
+
     /**
-     * Stažení ElectricSQL `messages` delt přes Shape API (/v1/shape?table=messages&offset=-1)
-     * s bezpečným fallbackem na kontrolu konzistence.
+     * Resetuje VÝHRADNĚ read-only kurzor ElectricSQL Shape API (handle + offset=-1).
+     * NIKDY nemaže ani nemění neodeslané položky v lokální frontě `omnis_sync_outbox`.
      */
+    internal fun resetShapeCursorForResnapshot(reason: String) {
+        lastShapeHandle = null
+        lastShapeOffset = "-1"
+        shapeResnapshotCount++
+        Log.w(TAG, "ElectricSQL shape cursor reset -> offset=-1 (reason=$reason, count=$shapeResnapshotCount); omnis_sync_outbox preserved.")
+    }
+
+    internal sealed class ShapeResponseAction {
+        data class Success(val deltaCount: Int, val nextHandle: String?, val nextOffset: String?) : ShapeResponseAction()
+        data class MustRefetch(val reason: String) : ShapeResponseAction()
+        data class TransientError(val httpCode: Int) : ShapeResponseAction()
+    }
+
+    internal fun evaluateElectricShapeResponse(
+        httpCode: Int,
+        rawBody: String,
+        handleHeader: String?,
+        offsetHeader: String?
+    ): ShapeResponseAction {
+        val bodyLower = rawBody.lowercase()
+        val isMustRefetch = httpCode == 409 || bodyLower.contains("must-refetch")
+        if (isMustRefetch) {
+            return ShapeResponseAction.MustRefetch(
+                reason = if (httpCode == 409) "HTTP 409 shape invalidated" else "must-refetch control event"
+            )
+        }
+        if (httpCode in 200..299) {
+            var deltaCount = 0
+            if (rawBody.trimStart().startsWith("[")) {
+                val arr = JSONArray(rawBody)
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    val headers = item.optJSONObject("headers")
+                    if (headers?.optString("control") == "must-refetch") {
+                        return ShapeResponseAction.MustRefetch("control:must-refetch")
+                    }
+                    val value = item.optJSONObject("value") ?: continue
+                    if (value.optString("id").isNotBlank()) {
+                        deltaCount++
+                    }
+                }
+            }
+            return ShapeResponseAction.Success(deltaCount, handleHeader, offsetHeader)
+        }
+        return ShapeResponseAction.TransientError(httpCode)
+    }
+
+    /**
+     * Stažení ElectricSQL `messages` delt přes Shape API (/v1/shape?table=messages&offset=...).
+     * Při HTTP 409 / `must-refetch` (např. invalidace slotu po překročení max_slot_wal_keep_size=2GB)
+     * resetuje POUZE read-only handle/offset na čerstvý snapshot (`offset=-1`) s omezeným backoffem;
+     * neodeslané položky `omnis_sync_outbox` zůstávají beze změny zachovány.
+     */
+    internal data class ShapeRawResponse(
+        val httpCode: Int,
+        val rawBody: String,
+        val handleHeader: String?,
+        val offsetHeader: String?
+    )
+
+    internal suspend fun executeShapePullLoop(
+        fetcher: suspend (offsetParam: String, handleParam: String) -> ShapeRawResponse,
+        delayFn: suspend (Long) -> Unit = { ms -> kotlinx.coroutines.delay(ms) }
+    ): Pair<ShapeResponseAction, Long> {
+        var attempt = 0
+        var lastBytes = 0L
+        while (attempt <= MAX_SHAPE_RESNAPSHOT_RETRIES) {
+            val offsetParam = lastShapeOffset.ifBlank { "-1" }
+            val handleParam = lastShapeHandle?.takeIf { it.isNotBlank() && offsetParam != "-1" }
+                ?.let { "&handle=${java.net.URLEncoder.encode(it, "UTF-8")}" }
+                .orEmpty()
+            val resp = fetcher(offsetParam, handleParam)
+            lastBytes = resp.rawBody.toByteArray(Charsets.UTF_8).size.toLong()
+            val action = evaluateElectricShapeResponse(
+                httpCode = resp.httpCode,
+                rawBody = resp.rawBody,
+                handleHeader = resp.handleHeader,
+                offsetHeader = resp.offsetHeader
+            )
+            when (action) {
+                is ShapeResponseAction.Success -> {
+                    if (!action.nextHandle.isNullOrBlank()) lastShapeHandle = action.nextHandle
+                    if (!action.nextOffset.isNullOrBlank()) lastShapeOffset = action.nextOffset
+                    return Pair(action, lastBytes)
+                }
+                is ShapeResponseAction.MustRefetch -> {
+                    resetShapeCursorForResnapshot(action.reason)
+                    if (attempt < MAX_SHAPE_RESNAPSHOT_RETRIES) {
+                        delayFn(SHAPE_RESNAPSHOT_BASE_BACKOFF_MS * (attempt + 1))
+                        attempt++
+                    } else {
+                        return Pair(action, lastBytes)
+                    }
+                }
+                is ShapeResponseAction.TransientError -> return Pair(action, lastBytes)
+            }
+        }
+        return Pair(ShapeResponseAction.TransientError(409), lastBytes)
+    }
+
     suspend fun pullElectricSyncDeltas(db: OmnisDatabase? = null): Triple<Int, Long, String> = withContext(Dispatchers.IO) {
         if (com.example.data.DatabaseConfig.isTesting) {
             return@withContext Triple(0, 0L, "ElectricSQL delta pull přeskočen (TEST)")
         }
         val startTime = System.currentTimeMillis()
         try {
-            val reqBuilder = Request.Builder()
-                .url("$GATEWAY_BASE_URL/v1/shape?table=messages&offset=-1")
-                .header("User-Agent", "OMNIS-by-Suseto-Android/${com.example.BuildConfig.VERSION_NAME}")
-                .get()
-            resolveBearerToken()?.let { reqBuilder.header("Authorization", "Bearer $it") }
-
-            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                val rawBody = resp.body?.string().orEmpty()
-                val byteCount = rawBody.toByteArray(Charsets.UTF_8).size.toLong()
-                if (resp.isSuccessful) {
-                    var deltaCount = 0
-                    if (rawBody.trimStart().startsWith("[")) {
-                        val arr = JSONArray(rawBody)
-                        for (i in 0 until arr.length()) {
-                            val item = arr.optJSONObject(i) ?: continue
-                            val value = item.optJSONObject("value") ?: continue
-                            if (value.optString("id").isNotBlank()) {
-                                deltaCount++
-                            }
-                        }
+            val (action, byteCount) = executeShapePullLoop(
+                fetcher = { offsetParam, handleParam ->
+                    val reqBuilder = Request.Builder()
+                        .url("$GATEWAY_BASE_URL/v1/shape?table=messages&offset=$offsetParam$handleParam")
+                        .header("User-Agent", "OMNIS-by-Suseto-Android/${com.example.BuildConfig.VERSION_NAME}")
+                        .get()
+                    resolveBearerToken()?.let { reqBuilder.header("Authorization", "Bearer $it") }
+                    httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                        ShapeRawResponse(
+                            httpCode = resp.code,
+                            rawBody = resp.body?.string().orEmpty(),
+                            handleHeader = resp.header("electric-handle"),
+                            offsetHeader = resp.header("electric-offset")
+                        )
                     }
+                }
+            )
+            when (action) {
+                is ShapeResponseAction.Success -> {
                     val latency = System.currentTimeMillis() - startTime
-                    val msg = "ElectricSQL messages pull OK ($deltaCount delt za ${latency}ms)."
+                    val msg = "ElectricSQL messages pull OK (${action.deltaCount} delt za ${latency}ms)."
                     _gatewayStatus.value = GatewayStatus.Connected(latency, msg)
                     _isCloudOnline.value = true
-                    return@withContext Triple(deltaCount, byteCount, msg)
+                    return@withContext Triple(action.deltaCount, byteCount, msg)
                 }
+                is ShapeResponseAction.MustRefetch -> {
+                    val errMsg = "ElectricSQL re-snapshot vyčerpal limit pokusů (${MAX_SHAPE_RESNAPSHOT_RETRIES}); outbox zachován."
+                    _gatewayStatus.value = GatewayStatus.FallbackMode(errMsg, circuitOpen = false)
+                    return@withContext Triple(-1, byteCount, errMsg)
+                }
+                is ShapeResponseAction.TransientError -> Unit
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "Shape pull messages selhal (${e.message}), zkouším fallback check.")
         }

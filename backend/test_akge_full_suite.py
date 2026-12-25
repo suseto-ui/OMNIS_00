@@ -106,8 +106,9 @@ def test_zk_audit_commitment_formula_and_override():
         override_active=False
     )
     q_hash = hashlib.sha256(query.encode("utf-8")).hexdigest()
+    prev_hash = "GENESIS"
     expected_standard = hashlib.sha256(
-        f"OMNIS-ZK-PROOF||{q_hash}||{r_systemic:.4f}||{tier}||{nonce}".encode("utf-8")
+        f"OMNIS-ZK-PROOF||{prev_hash}||{q_hash}||{r_systemic:.4f}||{tier}||{nonce}".encode("utf-8")
     ).hexdigest()
     assert zk.commitment_hash == expected_standard
 
@@ -120,7 +121,7 @@ def test_zk_audit_commitment_formula_and_override():
         override_active=True
     )
     expected_override = hashlib.sha256(
-        f"OMNIS-ZK-PROOF||{q_hash}||{r_systemic:.4f}||OVERRIDE||{nonce}||OVERRIDE_ACTIVE".encode("utf-8")
+        f"OMNIS-ZK-PROOF||{prev_hash}||{q_hash}||{r_systemic:.4f}||OVERRIDE||{nonce}||OVERRIDE_ACTIVE".encode("utf-8")
     ).hexdigest()
     assert zk_override.commitment_hash == expected_override
 

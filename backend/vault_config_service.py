@@ -45,7 +45,7 @@ from backend.security.in_memory_store import (
     fs_list_collection,
     fs_set_doc,
 )
-from backend.security.vault_crypto import decrypt_secret, encrypt_secret, mask_secret
+from backend.security.vault_crypto import build_vault_aad, decrypt_secret, encrypt_secret, mask_secret
 
 logger = logging.getLogger("omnis.vault_config")
 
@@ -650,14 +650,16 @@ async def seed_defaults_and_reload_vault(db: AsyncSession) -> None:
 
         for slot_name, provider, raw_val, prio in _discover_env_vault_seeds():
             if not fs_get_doc("secret_vault", slot_name):
+                entry_id = str(uuid.uuid4())
+                aad = build_vault_aad(provider=provider, entry_id=entry_id)
                 fs_set_doc(
                     "secret_vault",
                     slot_name,
                     {
-                        "id": str(uuid.uuid4()),
+                        "id": entry_id,
                         "slot_name": slot_name,
                         "provider": provider,
-                        "encrypted_value": encrypt_secret(raw_val),
+                        "encrypted_value": encrypt_secret(raw_val, aad=aad),
                         "masked_preview": mask_secret(raw_val),
                         "is_active": True,
                         "priority": prio,
@@ -711,11 +713,14 @@ async def seed_defaults_and_reload_vault(db: AsyncSession) -> None:
     for slot_name, provider, raw_val, prio in _discover_env_vault_seeds():
         res = await db.execute(select(SecretVaultEntry).where(SecretVaultEntry.slot_name == slot_name))
         if not res.scalar_one_or_none():
+            entry_id = str(uuid.uuid4())
+            aad = build_vault_aad(provider=provider, entry_id=entry_id)
             db.add(
                 SecretVaultEntry(
+                    id=entry_id,
                     slot_name=slot_name,
                     provider=provider,
-                    encrypted_value=encrypt_secret(raw_val),
+                    encrypted_value=encrypt_secret(raw_val, aad=aad),
                     masked_preview=mask_secret(raw_val),
                     is_active=True,
                     priority=prio,
@@ -799,7 +804,10 @@ async def reload_runtime_key_pools(db: AsyncSession) -> None:
         if not r.get("is_active", True):
             continue
         try:
-            raw_val = decrypt_secret(str(r.get("encrypted_value", "")))
+            row_id = str(r.get("id", ""))
+            row_provider = str(r.get("provider", "")).lower()
+            aad = build_vault_aad(provider=row_provider, entry_id=row_id)
+            raw_val = decrypt_secret(str(r.get("encrypted_value", "")), aad=aad)
         except Exception as exc:
             logger.warning("Nelze dešifrovat trezorový klíč %s: %s", r.get("slot_name"), exc)
             continue
@@ -1335,16 +1343,22 @@ async def upsert_vault_key(
         raise ValueError("Neplatný formát Gemini API klíče (podporovány jsou formáty AIza i AQ.).")
     clean_endpoint = _validate_optional_endpoint_url(endpoint_url, clean_provider)
 
-    encrypted = encrypt_secret(clean_secret)
     masked = mask_secret(clean_secret)
 
     if is_mock_session(db):
         _guard_mock_in_prod("upsert_vault_key")
         existing = fs_get_doc("secret_vault", clean_slot) or {}
+        entry_id = str(existing.get("id") or uuid.uuid4())
+        existing_provider = str(existing.get("provider") or "").strip().lower()
+        if existing and existing_provider and existing_provider != clean_provider:
+            raise ValueError("Neměnný sloupec 'provider' existujícího trezorového slotu nelze změnit.")
+        effective_provider = existing_provider or clean_provider
+        aad = build_vault_aad(provider=effective_provider, entry_id=entry_id)
+        encrypted = encrypt_secret(clean_secret, aad=aad)
         entry = {
-            "id": existing.get("id") or str(uuid.uuid4()),
+            "id": entry_id,
             "slot_name": clean_slot,
-            "provider": clean_provider,
+            "provider": effective_provider,
             "encrypted_value": encrypted,
             "masked_preview": masked,
             "endpoint_url": clean_endpoint if endpoint_url is not None else existing.get("endpoint_url"),
@@ -1365,7 +1379,7 @@ async def upsert_vault_key(
             admin_user.email,
             "VAULT_UPSERT_KEY",
             clean_slot,
-            {"provider": clean_provider, "masked": mask_tail_only(clean_secret)},
+            {"provider": effective_provider, "masked": mask_tail_only(clean_secret)},
         )
         await reload_runtime_key_pools(db)
         return _sanitize_vault_entry_public(entry)
@@ -1373,8 +1387,12 @@ async def upsert_vault_key(
     res = await db.execute(select(SecretVaultEntry).where(SecretVaultEntry.slot_name == clean_slot))
     row = res.scalar_one_or_none()
     if row:
-        row.provider = clean_provider
-        row.encrypted_value = encrypted
+        existing_provider = str(row.provider or "").strip().lower()
+        if existing_provider and existing_provider != clean_provider:
+            raise ValueError("Neměnný sloupec 'provider' existujícího trezorového slotu nelze změnit.")
+        effective_provider = existing_provider or clean_provider
+        aad = build_vault_aad(provider=effective_provider, entry_id=str(row.id))
+        row.encrypted_value = encrypt_secret(clean_secret, aad=aad)
         row.masked_preview = masked
         if endpoint_url is not None:
             row.endpoint_url = clean_endpoint
@@ -1385,10 +1403,13 @@ async def upsert_vault_key(
         row.last_error = None
         row.rotated_by = admin_user.email
     else:
+        entry_id = str(uuid.uuid4())
+        aad = build_vault_aad(provider=clean_provider, entry_id=entry_id)
         row = SecretVaultEntry(
+            id=entry_id,
             slot_name=clean_slot,
             provider=clean_provider,
-            encrypted_value=encrypted,
+            encrypted_value=encrypt_secret(clean_secret, aad=aad),
             masked_preview=masked,
             endpoint_url=clean_endpoint,
             is_active=bool(is_active),
@@ -1582,6 +1603,7 @@ async def test_vault_key_connection(slot_name: str, admin_user: User, db: AsyncS
         entry = fs_get_doc("secret_vault", clean_slot) or fs_get_doc("secret_vault", slot_name.strip().upper())
         if not entry:
             return None
+        entry_id = str(entry.get("id") or "")
         clean_slot = str(entry.get("slot_name") or clean_slot)
         encrypted_val = str(entry.get("encrypted_value", ""))
         provider = str(entry.get("provider", "")).lower()
@@ -1594,12 +1616,14 @@ async def test_vault_key_connection(slot_name: str, admin_user: User, db: AsyncS
             row = res.scalar_one_or_none()
         if not row:
             return None
+        entry_id = str(row.id)
         clean_slot = row.slot_name
         encrypted_val = row.encrypted_value
         provider = row.provider.lower()
         endpoint_url = getattr(row, "endpoint_url", None)
 
-    raw_val = decrypt_secret(encrypted_val)
+    aad = build_vault_aad(provider=provider, entry_id=entry_id)
+    raw_val = decrypt_secret(encrypted_val, aad=aad)
     test_status = "VALID"
     detail = "Klíč je syntakticky platný a připraven."
     http_status: Optional[int] = None
@@ -1747,11 +1771,12 @@ async def verify_model_registry_live(db: AsyncSession) -> Dict[str, Any]:
         prov = str(r.get("provider") or "").lower()
         if prov and prov not in provider_keys:
             try:
-                raw_k = decrypt_secret(str(r.get("encrypted_value", "")))
+                aad = build_vault_aad(provider=prov, entry_id=str(r.get("id") or ""))
+                raw_k = decrypt_secret(str(r.get("encrypted_value", "")), aad=aad)
                 if raw_k:
                     provider_keys[prov] = raw_k
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Nelze dešifrovat klíč pro live ověření modelu (%s): %s", r.get("slot_name"), exc)
         if prov and r.get("endpoint_url") and prov not in provider_endpoints:
             provider_endpoints[prov] = str(r["endpoint_url"]).rstrip("/")
 

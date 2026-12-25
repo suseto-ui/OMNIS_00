@@ -148,7 +148,7 @@ def _enforce_auth_rate_limit(endpoint: str, request: Optional[Request], identifi
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail="Účet nebo adresa je dočasně omezena kvůli opakovaným neúspěšným pokusům.",
-                headers={"Retry-After": str(retry_after)},
+                headers={"Retry-After": str(retry_after), "X-Omnis-Retry-Scope": "BURST"},
             )
         for bucket_key in keys:
             bucket = _auth_rate_buckets[bucket_key]
@@ -159,7 +159,7 @@ def _enforce_auth_rate_limit(endpoint: str, request: Optional[Request], identifi
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                     detail="Příliš mnoho pokusů o autentizaci. Zkuste to znovu za chvíli.",
-                    headers={"Retry-After": str(retry_after)},
+                    headers={"Retry-After": str(retry_after), "X-Omnis-Retry-Scope": "BURST"},
                 )
         for bucket_key in keys:
             _auth_rate_buckets[bucket_key].append(now)
@@ -657,7 +657,7 @@ async def login(user_in: UserLogin, request: Request, db: AsyncSession = Depends
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                     detail="Účet je dočasně uzamčen kvůli opakovaným neúspěšným přihlášením.",
-                    headers={"Retry-After": str(retry_after)},
+                    headers={"Retry-After": str(retry_after), "X-Omnis-Retry-Scope": "BURST"},
                 )
 
     if not user or not user.hashed_password or not verify_password(user_in.password, user.hashed_password):
@@ -801,7 +801,7 @@ async def google_auth(req: GoogleAuthRequest, request: Request, db: AsyncSession
                     raise HTTPException(
                         status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                         detail="Účet je dočasně uzamčen.",
-                        headers={"Retry-After": str(retry_after)},
+                        headers={"Retry-After": str(retry_after), "X-Omnis-Retry-Scope": "BURST"},
                     )
 
         if not user.is_active:

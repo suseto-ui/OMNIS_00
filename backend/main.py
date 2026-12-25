@@ -869,6 +869,8 @@ async def run_unified_llm_cascade(
     response.headers["X-RateLimit-Remaining"] = persistent_headers.get("X-RateLimit-Remaining", str(ticket.remaining))
     if "Retry-After" in persistent_headers:
         response.headers["Retry-After"] = persistent_headers["Retry-After"]
+    if "X-Omnis-Retry-Scope" in persistent_headers:
+        response.headers["X-Omnis-Retry-Scope"] = persistent_headers["X-Omnis-Retry-Scope"]
 
     import time as _time
     timeout_s = min(45.0, float(get_inference_timeout_seconds()))

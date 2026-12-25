@@ -243,13 +243,16 @@ echo "PASS: zk_audit_ledger chain integrity valid (${TOTAL_ROWS} rows, 0 broken)
 
 if [[ -n "${VAULT_MASTER_KEY:-}" ]]; then
     echo "[DR] Verifying secret_vault decryption count using VAULT_MASTER_KEY (values are never printed)..."
-    docker exec -i "$TMP_CONTAINER" psql -At -U postgres -d omnis_dr_verify -c "SELECT encrypted_value FROM public.secret_vault;" | python3 - <<'PYEOF'
+    docker exec -i "$TMP_CONTAINER" psql -At -U postgres -d omnis_dr_verify -c "SELECT row_to_json(t) FROM (SELECT id, provider, encrypted_value FROM public.secret_vault) t;" | python3 - <<'PYEOF'
+import json
 import sys
-from backend.security.vault_crypto import decrypt_secret
+from backend.security.vault_crypto import build_vault_aad, decrypt_secret
 
 lines = [line.strip() for line in sys.stdin if line.strip()]
-for idx, enc in enumerate(lines, start=1):
-    val = decrypt_secret(enc)
+for idx, raw in enumerate(lines, start=1):
+    row = json.loads(raw)
+    aad = build_vault_aad(provider=row["provider"], entry_id=row["id"])
+    val = decrypt_secret(row["encrypted_value"], aad=aad)
     if not val:
         print(f"ERROR: Vault row #{idx} decrypted to empty value.", file=sys.stderr)
         sys.exit(1)

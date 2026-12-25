@@ -52,7 +52,7 @@ data class CorruptTensorInspection(
  * - EU AI Act (Regulation 2024/1689, Články 5, 6 a 50)
  * - NIS2 Směrnice (Directive 2022/2555, Článek 21)
  * - ISO/IEC 42001:2023 (Artificial Intelligence Management System)
- * - AKGE-8D Topologické invarianty (Euler χ ∈ [-4, 6], Shannon upper sanity cap S <= 2.08 natů, konečné tenzory)
+ * - AKGE-8D Topologické invarianty (Euler χ ∈ [-4, 6], Shannonova entropie S < 2.08 natů, konečné tenzory)
  */
 object RefusalLadderEngine {
 

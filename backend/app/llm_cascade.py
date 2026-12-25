@@ -1,5 +1,5 @@
 """
-O.M.N.I.S. APEX v4.5.0-GA - Unified Asynchronous Multi-Provider LLM Cascade & Circuit Breaker Gateway
+O.M.N.I.S. APEX v4.6.0-GA - Unified Asynchronous Multi-Provider LLM Cascade & Circuit Breaker Gateway
 Tiers (Server Vault Cloud Cascade):
   1. GroqCloud API (Free tier, ultra-fast Llama 3.3 70B)
   2. Google Gemini API (REST free tier, 3-key sequence)
@@ -15,6 +15,7 @@ import random
 import re
 import threading
 import time
+import uuid
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -73,11 +74,18 @@ class CircuitState(str, Enum):
 
 @dataclass
 class ProviderCircuitBreaker:
-    """Deterministický Circuit Breaker pro externí LLM poskytovatele a jednotlivé modely."""
+    """Deterministický lokální Circuit Breaker pro externí LLM poskytovatele a jednotlivé modely.
+
+    POZOR: `threading.RLock` synchronizuje pouze vlákna uvnitř JEDNOHO Gunicorn worker procesu.
+    Globální koordinace mezi `--workers 4` vyžaduje PostgreSQL 17 tabulku `public.provider_breaker_state`
+    s `pg_notify` / `LISTEN omnis_breaker_updated` (viz `backend/security/rate_limit_guard.py`).
+    """
 
     name: str
     failure_threshold: int = 2
     recovery_timeout_seconds: float = 15.0
+    # Musí být striktně vyšší než DEFAULT_CASCADE_DEADLINE_SECONDS (45.0 s), aby se legální probe neuvolnil předčasně.
+    half_open_probe_timeout_seconds: float = 60.0
     clock: Callable[[], float] = time.monotonic
 
     state: CircuitState = CircuitState.CLOSED
@@ -88,6 +96,8 @@ class ProviderCircuitBreaker:
     last_status_code: Optional[int] = None
     retry_after_seconds: Optional[float] = None
     half_open_probe_in_flight: bool = False
+    half_open_probe_started_at: Optional[float] = None
+    _half_open_probe_token: Optional[str] = field(default=None, init=False, repr=False, compare=False)
     events: List[Dict[str, Any]] = field(default_factory=list)
     _lock: threading.RLock = field(default_factory=threading.RLock, init=False, repr=False, compare=False)
 
@@ -115,34 +125,58 @@ class ProviderCircuitBreaker:
                 return round(max(0.0, (self.opened_at + self.recovery_timeout_seconds) - now), 2)
             return 0.0
 
-    def allow_request(self) -> bool:
+    def try_acquire_request(self) -> tuple[bool, Optional[str]]:
+        """Atomicky ověří přístup a v režimu HALF_OPEN vrátí unikátní `probe_token` proti ABA race."""
         with self._lock:
             if self.state == CircuitState.CLOSED:
-                return True
+                return True, None
             if self.state == CircuitState.OPEN:
                 now = self.clock()
                 deadline = self.cooldown_until
                 if deadline is None and self.opened_at is not None:
                     deadline = self.opened_at + self.recovery_timeout_seconds
                 if deadline is not None and now >= deadline:
+                    token = uuid.uuid4().hex
                     self.state = CircuitState.HALF_OPEN
                     self.cooldown_until = None
                     self.half_open_probe_in_flight = True
+                    self.half_open_probe_started_at = now
+                    self._half_open_probe_token = token
                     self._append_event("HALF_OPEN_PROBE", "Cooldown elapsed; single recovery probe acquired")
-                    return True
-                return False
-            # HALF_OPEN: atomický single-probe zámek brání souběžnému přetížení poskytovatele
+                    return True, token
+                return False, None
+            # HALF_OPEN: atomický single-probe zámek + auto-release při překročení deadline (stale-lock ochrana)
+            now = self.clock()
+            if self.half_open_probe_in_flight and self.half_open_probe_started_at is not None:
+                if (now - self.half_open_probe_started_at) >= self.half_open_probe_timeout_seconds:
+                    self.half_open_probe_in_flight = False
+                    self.half_open_probe_started_at = None
+                    self._half_open_probe_token = None
+                    self._append_event("HALF_OPEN_PROBE_EXPIRED", "Stale HALF_OPEN probe lock auto-released after deadline")
             if not self.half_open_probe_in_flight:
+                token = uuid.uuid4().hex
                 self.half_open_probe_in_flight = True
+                self.half_open_probe_started_at = now
+                self._half_open_probe_token = token
                 self._append_event("HALF_OPEN_PROBE", "Recovery probe lock acquired")
-                return True
-            return False
+                return True, token
+            return False, None
 
-    def release_probe_lock(self) -> None:
-        """Uvolní HALF_OPEN probe zámek při zrušení požadavku nebo přeskočení slotu."""
+    def allow_request(self) -> bool:
+        allowed, _token = self.try_acquire_request()
+        return allowed
+
+    def release_probe_lock(self, probe_token: Optional[str] = None) -> bool:
+        """Uvolní HALF_OPEN probe zámek VÝHRADNĚ při shodě vlastnického `probe_token` (ochrana proti ABA race)."""
         with self._lock:
-            if self.state == CircuitState.HALF_OPEN:
-                self.half_open_probe_in_flight = False
+            if self.state != CircuitState.HALF_OPEN or not self.half_open_probe_in_flight:
+                return False
+            if self._half_open_probe_token is not None and probe_token != self._half_open_probe_token:
+                return False
+            self.half_open_probe_in_flight = False
+            self.half_open_probe_started_at = None
+            self._half_open_probe_token = None
+            return True
 
     def record_success(self) -> None:
         with self._lock:
@@ -154,6 +188,8 @@ class ProviderCircuitBreaker:
             self.last_status_code = None
             self.retry_after_seconds = None
             self.half_open_probe_in_flight = False
+            self.half_open_probe_started_at = None
+            self._half_open_probe_token = None
             self.state = CircuitState.CLOSED
             if was_degraded:
                 self._append_event("RECOVERED_CLOSED", "Provider recovered to CLOSED")
@@ -167,6 +203,8 @@ class ProviderCircuitBreaker:
         with self._lock:
             self.failure_count += 1
             self.half_open_probe_in_flight = False
+            self.half_open_probe_started_at = None
+            self._half_open_probe_token = None
             self.last_error = error[:240] if error else self.last_error
             if status_code is not None:
                 self.last_status_code = int(status_code)
@@ -1097,7 +1135,8 @@ class LLMCascadeRouter:
                 if provider == "groq"
                 else ("OPENROUTER_PRIMARY" if provider == "openrouter" else (self.active_key_slot or "GEMINI_PRIMARY"))
             )
-            if not provider_breaker.allow_request():
+            provider_allowed, provider_probe_token = provider_breaker.try_acquire_request()
+            if not provider_allowed:
                 if provider not in skipped_open_breakers:
                     skipped_open_breakers.append(provider)
                 if provider_breaker.retry_after_seconds:
@@ -1122,7 +1161,8 @@ class LLMCascadeRouter:
 
             # Izolovaný skip & circuit breaker pro konkrétní (provider, model_id)
             if self._is_model_skipped(provider, model_id):
-                provider_breaker.release_probe_lock()
+                if provider_probe_token is not None:
+                    provider_breaker.release_probe_lock(provider_probe_token)
                 skip_info = self.skipped_models.get(f"{provider}:{model_id}", {})
                 tier_attempts.append(
                     {
@@ -1141,8 +1181,10 @@ class LLMCascadeRouter:
                 continue
 
             model_breaker = self._get_model_breaker(provider, model_id)
-            if not model_breaker.allow_request():
-                provider_breaker.release_probe_lock()
+            model_allowed, model_probe_token = model_breaker.try_acquire_request()
+            if not model_allowed:
+                if provider_probe_token is not None:
+                    provider_breaker.release_probe_lock(provider_probe_token)
                 slot_tag = f"{provider}:{model_id}"
                 if slot_tag not in skipped_open_breakers:
                     skipped_open_breakers.append(slot_tag)
@@ -1172,12 +1214,21 @@ class LLMCascadeRouter:
             if provider in ("groq", "openrouter"):
                 slot_alias = slot_default
                 attempt_start = self.clock()
-                res_text, meta = await self._invoke_slot_with_recovery(
-                    provider=provider,
-                    model_id=model_id,
-                    messages=messages,
-                    deadline_monotonic=effective_deadline,
-                )
+                probe_settled = False
+                try:
+                    res_text, meta = await self._invoke_slot_with_recovery(
+                        provider=provider,
+                        model_id=model_id,
+                        messages=messages,
+                        deadline_monotonic=effective_deadline,
+                    )
+                    probe_settled = True
+                finally:
+                    if not probe_settled:
+                        if model_probe_token is not None:
+                            model_breaker.release_probe_lock(model_probe_token)
+                        if provider_probe_token is not None:
+                            provider_breaker.release_probe_lock(provider_probe_token)
                 latency_ms = max(0, int(round((self.clock() - attempt_start) * 1000.0)))
                 if res_text:
                     provider_breaker.record_success()
@@ -1270,13 +1321,22 @@ class LLMCascadeRouter:
                     slot_name = _resolve_canonical_slot_name(cand["slot_name"])
                     raw_key = cand["raw_key"]
                     attempt_start = self.clock()
-                    res_text, meta = await self._invoke_slot_with_recovery(
-                        provider="gemini",
-                        model_id=model_id,
-                        messages=messages,
-                        deadline_monotonic=effective_deadline,
-                        gemini_candidate=cand,
-                    )
+                    probe_settled = False
+                    try:
+                        res_text, meta = await self._invoke_slot_with_recovery(
+                            provider="gemini",
+                            model_id=model_id,
+                            messages=messages,
+                            deadline_monotonic=effective_deadline,
+                            gemini_candidate=cand,
+                        )
+                        probe_settled = True
+                    finally:
+                        if not probe_settled:
+                            if model_probe_token is not None:
+                                model_breaker.release_probe_lock(model_probe_token)
+                            if provider_probe_token is not None:
+                                provider_breaker.release_probe_lock(provider_probe_token)
                     latency_ms = max(0, int(round((self.clock() - attempt_start) * 1000.0)))
                     if res_text:
                         self.active_key_slot = slot_name
@@ -1403,6 +1463,11 @@ class LLMCascadeRouter:
             user_message = "AI služba je momentálně dočasně nedostupná. Zkuste to prosím za chvíli znovu."
 
         cascade_state_val = breaker_status.get("cascade_state") or CircuitState.OPEN.value
+        # GUARD: Po budoucím zapojení sdíleného PG17 `provider_breaker_state` nesmí lokální
+        # llm_cascade.py přepsat scope `DAILY_QUOTA` pocházející z DB jističe na `BURST`.
+        effective_retry_scope = (
+            "BURST" if (had_rate_limit or (skipped_open_breakers and min_retry_after is not None)) else None
+        )
         provider_summary = {
             "cascade_state": cascade_state_val,
             "tiers_tried": tiers_tried,
@@ -1411,6 +1476,7 @@ class LLMCascadeRouter:
             "skipped_models": list(breaker_status.get("skipped_models", {}).keys()),
             "failures": provider_errors[-10:],
             "retry_after_seconds": retry_after_final,
+            "retry_scope": effective_retry_scope,
         }
         return {
             "status": "fallback",
@@ -1420,7 +1486,7 @@ class LLMCascadeRouter:
             "error_code": error_code,
             "user_message": user_message,
             "retry_after_seconds": retry_after_final,
-            "retry_scope": "BURST" if (had_rate_limit or (skipped_open_breakers and min_retry_after is not None)) else None,
+            "retry_scope": effective_retry_scope,
             "provider_summary": provider_summary,
             "tiers_tried": tiers_tried,
             "tier_attempts": tier_attempts,

@@ -69,6 +69,59 @@ class HttpResponseTelemetryParserTest {
 
         val overflow = HttpResponseTelemetryParser.parse(httpCode = 429, retryAfterHeader = "99999999999999999999999")
         assertEquals(15L, overflow.retryAfterSeconds)
+
+        val burstHigh = HttpResponseTelemetryParser.parse(
+            httpCode = 429,
+            retryAfterHeader = "3600",
+            retryScopeHeader = "BURST"
+        )
+        assertEquals("BURST", burstHigh.retryScope)
+        assertEquals(300L, burstHigh.retryAfterSeconds)
+
+        val burstHttpDateHigh = HttpResponseTelemetryParser.parse(
+            httpCode = 429,
+            retryAfterHeader = "Wed, 21 Oct 2026 07:28:00 GMT",
+            nowMs = targetMs - 600_000L,
+            retryScopeHeader = "BURST"
+        )
+        assertEquals(300L, burstHttpDateHigh.retryAfterSeconds)
+
+        val dailyValid = HttpResponseTelemetryParser.parse(
+            httpCode = 429,
+            retryAfterHeader = "3600",
+            retryScopeHeader = "DAILY_QUOTA"
+        )
+        assertEquals("DAILY_QUOTA", dailyValid.retryScope)
+        assertEquals(3600L, dailyValid.retryAfterSeconds)
+
+        val dailyMax = HttpResponseTelemetryParser.parse(
+            httpCode = 429,
+            retryAfterHeader = "86400",
+            retryScopeHeader = "DAILY_QUOTA"
+        )
+        assertEquals(86_400L, dailyMax.retryAfterSeconds)
+
+        val dailyOverMax = HttpResponseTelemetryParser.parse(
+            httpCode = 429,
+            retryAfterHeader = "100000",
+            retryScopeHeader = "DAILY_QUOTA"
+        )
+        assertEquals(86_400L, dailyOverMax.retryAfterSeconds)
+
+        val dailyHttpDateOverMax = HttpResponseTelemetryParser.parse(
+            httpCode = 429,
+            retryAfterHeader = "Wed, 21 Oct 2026 07:28:00 GMT",
+            nowMs = targetMs - 172_800_000L,
+            retryScopeHeader = "DAILY_QUOTA"
+        )
+        assertEquals(86_400L, dailyHttpDateOverMax.retryAfterSeconds)
+
+        val missingScopeLarge = HttpResponseTelemetryParser.parse(
+            httpCode = 429,
+            retryAfterHeader = "3600"
+        )
+        assertNull(missingScopeLarge.retryScope)
+        assertEquals(300L, missingScopeLarge.retryAfterSeconds)
     }
 
     @Test

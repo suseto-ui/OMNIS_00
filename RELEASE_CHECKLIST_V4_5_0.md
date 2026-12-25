@@ -1,4 +1,6 @@
-# RELEASE CHECKLIST — OMNIS by Suseto (`v4.5.0-GA`)
+> **DEPRECATED_HISTORICAL_DOC_V4_5** — Tento checklist popisuje historické vydání `v4.5.0-GA` / `v4.5.0-rc1` (vč. migrací `0001 -> 0004`) a **nesmí** být použit jako aktivní release checklist. Aktuální SSOT pro **`v4.6.0-GA`** je v `README.md`, `DOCUMENTATION.md` a `backend/config/omnis_manifest.json`.
+
+# RELEASE CHECKLIST — OMNIS by Suseto (`v4.5.0-GA` — HISTORICKÝ)
 
 Cílová aplikace: `com.aistudio.omnis.app.bnndfx` (`versionCode = 450`, `versionName = "4.5.0"`, Room `v19`, SQLCipher).
 

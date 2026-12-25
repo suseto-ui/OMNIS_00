@@ -1,4 +1,4 @@
-name: O.M.N.I.S. APEX v4.5.0-GA Production CI/CD
+name: O.M.N.I.S. APEX v4.6.0-GA Production CI/CD
 
 on:
   push:
@@ -43,11 +43,13 @@ jobs:
           bandit -r backend/ scripts/ -ll --exclude backend/tests/,backend/test_akge_full_suite.py,backend/test_routers.py,backend/test_sync_gateway.py,backend/test_auth_strategy.py,backend/test_omnis_phases.py,backend/test_quality_gate.py
           radon cc backend/ -s -nc --total-average -a --max B
 
-      - name: Unified DB, Docker & Vault Pre-Deletion / Legacy Parity Gate
+      - name: Unified DB, Docker, SSOT & Vault Pre-Deletion / Legacy Parity Gate
         run: |
           chmod +x scripts/pre_deletion_gate.sh scripts/verify_and_clean_legacy.sh
           ./scripts/pre_deletion_gate.sh
           ./scripts/verify_and_clean_legacy.sh --verify-only
+          python3 scripts/verify_ssot_manifest.py
+          python3 scripts/verify_hnsw_explain.py --self-test
 
       - name: Run Full Pytest Suite with Branch Coverage (>=80%)
         run: |
@@ -146,7 +148,7 @@ jobs:
             echo "OMNIS_KEYSTORE_FILE=${RUNNER_TEMP}/omnis-release.jks" >> "$GITHUB_ENV"
             echo "OMNIS_SIGNING_STATUS=SIGNED" >> "$GITHUB_ENV"
             echo "ARTIFACT_PREFIX=" >> "$GITHUB_ENV"
-            echo "ARTIFACT_BUNDLE_NAME=omnis-v4.5.0-ga-release" >> "$GITHUB_ENV"
+            echo "ARTIFACT_BUNDLE_NAME=omnis-v4.6.0-ga-release" >> "$GITHUB_ENV"
           else
             if [[ "${GITHUB_EVENT_NAME}" != "workflow_dispatch" && "${GITHUB_EVENT_NAME}" != "pull_request" && "${GITHUB_EVENT_NAME}" != "push" ]]; then
               echo "::error::[FIX-07] Nepovolený kontext pro nepodepsaný build."
@@ -155,7 +157,7 @@ jobs:
             echo "::warning::[FIX-07] Nepodepsaný build povolen pouze mimo release větve/tagy s prefixem UNSIGNED-DEBUG- a bez publikace Release."
             echo "OMNIS_SIGNING_STATUS=UNSIGNED_DEBUG_ONLY" >> "$GITHUB_ENV"
             echo "ARTIFACT_PREFIX=UNSIGNED-DEBUG-" >> "$GITHUB_ENV"
-            echo "ARTIFACT_BUNDLE_NAME=UNSIGNED-DEBUG-omnis-v4.5.0-ga" >> "$GITHUB_ENV"
+            echo "ARTIFACT_BUNDLE_NAME=UNSIGNED-DEBUG-omnis-v4.6.0-ga" >> "$GITHUB_ENV"
           fi
 
       - name: Build Minified Release APK & AAB

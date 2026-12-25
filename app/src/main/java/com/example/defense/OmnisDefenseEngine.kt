@@ -254,7 +254,7 @@ object OmnisConfidenceGate {
 
     /**
      * Generuje kryptograficky korektní SHA-256 / HMAC-SHA256 Hash-Chain otisk CommitmentHash v 1:1 paritě s backendem:
-     * CommitmentHash = (HMAC-)SHA-256("OMNIS-ZK-PROOF" || QueryHash || R_systemic || Tier || Nonce [|| OVERRIDE_ACTIVE] [|| PrevCommitmentHash])
+     * CommitmentHash = (HMAC-)SHA-256("OMNIS-ZK-PROOF||" || PrevCommitmentHash || "||" || QueryHash || "||" || R_systemic || "||" || Tier || "||" || Nonce [|| "||OVERRIDE_ACTIVE"])
      */
     fun generateZkCommitment(
         query: String,

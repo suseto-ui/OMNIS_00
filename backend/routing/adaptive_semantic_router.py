@@ -1,9 +1,14 @@
 """
 O.M.N.I.S. APEX v4.6.0-GA — 3-Tier Adaptive Semantic Router & Dual-Space Hybrid RAG Helper.
 
-Úrovně směrování před vstupem do `assemble_omnis_cognitive_cycle`:
+Stav integrace: IMPLEMENTED_UNWIRED (modul není zatím zapojen v živé cestě před
+`assemble_omnis_cognitive_cycle`; používá jej skript `scripts/verify_hnsw_explain.py`
+a jednotkové testy).
+
+Úrovně směrování připravené pro vstup před `assemble_omnis_cognitive_cycle`:
   - TIER_0_CACHE: kosinová shoda v OmnisSemanticCache >= 0.96 při shodné verzi
-    `prompt_policies` a přísné kontrole oprávnění uživatele (bez cross-tenant úniku).
+    `prompt_policies`, `domain_context`, `embedding_model_id`, `embedding_dim`
+    a přísné kontrole oprávnění uživatele (bez cross-tenant úniku).
   - TIER_1_FAST_ECO: režim BEGINNER/STANDARD nebo nízká komplexita (sigma < 0.20),
     směrováno na kanonický eco model (`gemini-3.5-flash-lite`) s až 70% kompresí rozpočtu.
   - TIER_2_FULL_AKGE: plný 5fázový ortogonální 8D cyklus s Dual-Gate G1–G6 a
@@ -79,11 +84,18 @@ class CacheEntry:
     response_text: str
     policy_version: str
     owner_user_id: str
+    domain_context: str = "GENERAL_ANALYSIS"
+    embedding_model_id: str = "local-tfidf-64d"
+    embedding_dim: int = 0
     allowed_roles: Tuple[str, ...] = ("STANDARD_USER", "AUDITOR", "ADMIN_OPERATOR")
     is_public_shared: bool = False
     model_used: str = CANONICAL_ECO_MODEL
     created_epoch: float = field(default_factory=time.time)
     metadata: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.embedding_dim <= 0 and self.embedding:
+            object.__setattr__(self, "embedding_dim", len(self.embedding))
 
 
 @dataclass(frozen=True)
@@ -166,8 +178,13 @@ class OmnisSemanticCache:
         self._ttl_seconds = max(1.0, float(ttl_seconds))
 
     def put(self, entry: CacheEntry) -> None:
-        if not entry.embedding or not entry.policy_version:
+        if not entry.embedding or not entry.policy_version or not entry.domain_context or not entry.embedding_model_id:
             return
+        normalized_dim = entry.embedding_dim if entry.embedding_dim > 0 else len(entry.embedding)
+        if normalized_dim != len(entry.embedding):
+            raise ValueError(
+                f"CacheEntry embedding_dim ({normalized_dim}) neodpovídá délce vektoru ({len(entry.embedding)})."
+            )
         with self._lock:
             self._prune_expired_unlocked(time.time())
             if len(self._entries) >= self._max_entries and entry.cache_key not in self._entries:
@@ -182,13 +199,22 @@ class OmnisSemanticCache:
         policy_version: str,
         user_id: str,
         user_role: str,
+        domain_context: str = "GENERAL_ANALYSIS",
+        embedding_model_id: str = "local-tfidf-64d",
+        embedding_dim: Optional[int] = None,
         min_similarity: float = SEMANTIC_CACHE_MIN_SIMILARITY,
     ) -> Tuple[Optional[CacheEntry], float]:
-        if not query_embedding or not policy_version or not user_id:
+        if not query_embedding or not policy_version or not user_id or not domain_context or not embedding_model_id:
             return None, 0.0
 
         now_epoch = time.time()
         role_upper = str(user_role or "STANDARD_USER").strip().upper()
+        expected_domain = str(domain_context).strip().upper()
+        expected_model = str(embedding_model_id).strip()
+        expected_dim = int(embedding_dim) if embedding_dim is not None else len(query_embedding)
+        if expected_dim != len(query_embedding):
+            return None, 0.0
+
         best_entry: Optional[CacheEntry] = None
         best_sim = 0.0
 
@@ -196,6 +222,13 @@ class OmnisSemanticCache:
             self._prune_expired_unlocked(now_epoch)
             for entry in self._entries.values():
                 if entry.policy_version != policy_version:
+                    continue
+                if entry.domain_context.strip().upper() != expected_domain:
+                    continue
+                if entry.embedding_model_id.strip() != expected_model:
+                    continue
+                entry_dim = entry.embedding_dim if entry.embedding_dim > 0 else len(entry.embedding)
+                if entry_dim != expected_dim:
                     continue
                 is_owner = entry.owner_user_id == str(user_id)
                 is_role_allowed = entry.is_public_shared and (
@@ -236,23 +269,29 @@ def route_query(
     system_stress_sigma: float = 0.15,
     policy_version: str = DEFAULT_POLICY_VERSION,
     query_embedding: Optional[Sequence[float]] = None,
+    embedding_model_id: str = "local-tfidf-64d",
+    embedding_dim: Optional[int] = None,
     semantic_cache: Optional[OmnisSemanticCache] = None,
     min_domain_score: Optional[float] = None,
 ) -> RoutingDecision:
     """
-    Deterministické 3úrovňové směrování dotazu před vstupem do `assemble_omnis_cognitive_cycle`.
+    Deterministické 3úrovňové směrování dotazu připravené před `assemble_omnis_cognitive_cycle`
+    (stav: IMPLEMENTED_UNWIRED).
     """
     exp_upper = str(experience_mode or "EXPERT").strip().upper()
     domain_ctx = infer_domain_context(query)
     compression_ratio, budget_profile = compute_token_compression_ratio(system_stress_sigma)
 
-    # TIER 0: Sémantická cache (>= 0.96, shodná verze prompt_policies, autorizováno)
+    # TIER 0: Sémantická cache (>= 0.96, shodná policy_version, domain_context, embedding_model_id, embedding_dim i RBAC)
     if semantic_cache is not None and query_embedding is not None:
         hit, sim = semantic_cache.lookup(
             query_embedding=query_embedding,
             policy_version=policy_version,
             user_id=user_id,
             user_role=user_role,
+            domain_context=domain_ctx,
+            embedding_model_id=embedding_model_id,
+            embedding_dim=embedding_dim,
             min_similarity=SEMANTIC_CACHE_MIN_SIMILARITY,
         )
         if hit is not None:

@@ -69,6 +69,8 @@ services:
       ELECTRIC_SECRET: ${ELECTRIC_SECRET:?ELECTRIC_SECRET must be set in .env}
       ELECTRIC_PORT: 3000
       ELECTRIC_MANUAL_TABLE_PUBLISHING: ${ELECTRIC_MANUAL_TABLE_PUBLISHING:-false}
+      ELECTRIC_DB_POOL_SIZE: "${ELECTRIC_DB_POOL_SIZE:-10}"
+      ELECTRIC_DATABASE_TCP_KEEPALIVE_IDLE: "30s"
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
@@ -108,6 +110,12 @@ services:
       PORT: ${PORT:-8000}
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_APP_USER:-omnis_app_rw}:${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD must be set in .env}@db:5432/${POSTGRES_DB:-omnis_db}
       AUDIT_DATABASE_URL: postgresql+asyncpg://${POSTGRES_AUDIT_USER:-omnis_audit_append}:${POSTGRES_AUDIT_PASSWORD:?POSTGRES_AUDIT_PASSWORD must be set in .env}@db:5432/${POSTGRES_DB:-omnis_db}
+      # Per-worker connection budget for Gunicorn --workers 4 vs PG17 max_connections=100:
+      # 4*(3+2)=20 primary + 4*(1+1)=8 audit + 10 ElectricSQL + 4-8 LISTEN/admin = ~42-46 << 100
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-3}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-2}
+      AUDIT_DB_POOL_SIZE: ${AUDIT_DB_POOL_SIZE:-1}
+      AUDIT_DB_MAX_OVERFLOW: ${AUDIT_DB_MAX_OVERFLOW:-1}
       DB_SSL_CA: ${DB_SSL_CA:-}
       DB_SSL_ALLOW_SELF_SIGNED: ${DB_SSL_ALLOW_SELF_SIGNED:-false}
       ELECTRIC_URL: ${ELECTRIC_URL:-http://electric:3000}

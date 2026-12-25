@@ -261,6 +261,54 @@ def _check_readme(manifest: Dict[str, Any], errors: List[str]) -> None:
             errors.append(f"README.md missing SSOT token: {token}")
 
 
+def _check_version_drift_across_artifacts(manifest: Dict[str, Any], errors: List[str]) -> None:
+    expected_version = str(manifest["release"]["version"])
+    expected_tag = f"v{expected_version}"
+
+    # 1. GitHub Actions workflows
+    for wf_path in (".github/workflows/deploy.yml", ".github/workflows/production-ci-cd.yml"):
+        src = _read(wf_path)
+        if expected_tag not in src and expected_version not in src:
+            errors.append(f"{wf_path} missing expected release version '{expected_tag}'")
+
+    # 2. AI Studio platform metadata.json
+    meta = json.loads(_read("metadata.json"))
+    desc = str(meta.get("description") or "")
+    if expected_tag not in desc:
+        errors.append(f"metadata.json description missing expected release version '{expected_tag}'")
+
+    # 3. Topology graph JSON
+    topo = json.loads(_read("_OMNIS_VAULT/00_TOPOLOGY_GRAPH.json"))
+    topo_ver = str(topo.get("topology_version") or "")
+    if topo_ver != expected_version:
+        errors.append(
+            f"_OMNIS_VAULT/00_TOPOLOGY_GRAPH.json topology_version={topo_ver!r}, expected {expected_version!r}"
+        )
+
+    # 4. README.md headline + body check (prevent stale active v4.5.0-GA headline and 0001 -> 0004 chain)
+    readme_full = _read("README.md")
+    readme_head = "\n".join(readme_full.splitlines()[:15])
+    if expected_tag not in readme_head:
+        errors.append(f"README.md top header missing expected active release tag '{expected_tag}'")
+    if "v4.5.0-GA" in readme_head:
+        errors.append("README.md top header still lists retired active version 'v4.5.0-GA'")
+    if "0001 -> 0004" in readme_full or "0001 → 0004" in readme_full:
+        errors.append("README.md body still contains outdated migration range '0001 -> 0004'")
+
+    # 5. DOCUMENTATION.md release tag check
+    doc_src = _read("DOCUMENTATION.md")
+    if expected_tag not in doc_src:
+        errors.append(f"DOCUMENTATION.md missing expected release version '{expected_tag}'")
+
+    # 6. AkgeTensorKernel.kt and backend/app/llm_cascade.py version banners
+    akge_head = "\n".join(_read("app/src/main/java/com/example/engine/AkgeTensorKernel.kt").splitlines()[:115])
+    if expected_tag not in akge_head:
+        errors.append(f"AkgeTensorKernel.kt header missing expected release version '{expected_tag}'")
+    cascade_head = "\n".join(_read("backend/app/llm_cascade.py").splitlines()[:10])
+    if expected_tag not in cascade_head:
+        errors.append(f"backend/app/llm_cascade.py header missing expected release version '{expected_tag}'")
+
+
 def main() -> int:
     errors: List[str] = []
     if not MANIFEST_PATH.is_file():
@@ -282,6 +330,7 @@ def main() -> int:
     _check_android_telemetry(manifest, errors)
     _check_android_navigation(manifest, errors)
     _check_readme(manifest, errors)
+    _check_version_drift_across_artifacts(manifest, errors)
 
     if errors:
         print(f"FAIL: SSOT manifest verification detected {len(errors)} drift issue(s):", file=sys.stderr)

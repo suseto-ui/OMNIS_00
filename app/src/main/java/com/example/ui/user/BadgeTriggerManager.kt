@@ -85,9 +85,9 @@ object BadgeTriggerManager {
                 id = "nis2_certifier",
                 name = "NIS2 & AI Act Certifikátor",
                 category = "REGULATORNÍ AUDIT",
-                description = "Vygenerování kryptografického ZK auditu pro evropskou shodu.",
+                description = "Ověření lokálního auditního odznaku pro přehled shody.",
                 icon = "🛡️",
-                cryptographicProof = "SHA256:EU-AI-ACT-NIS2-ZERO-KNOWLEDGE-AUDIT",
+                cryptographicProof = "SHA256:EU-AI-ACT-NIS2-LOCAL-BADGE",
                 earned = false
             ),
             UserBadge(
@@ -169,9 +169,18 @@ object BadgeTriggerManager {
         )
     }
 
+    /**
+     * Vytvoří lokální zkrácený deterministický otisk `SHA256:<28_HEX>` pro odznak.
+     * POZOR: používá konstantní prefix `GENESIS` (není napojen na předchozí záznam),
+     * proto NEJDE o pravý provázaný hash-chain ani o kryptografický ZK-SNARK.
+     * Skutečný append-only SHA-256/HMAC hash-chain spravuje výhradně backendový `zk_audit_ledger`.
+     */
     private fun generateCommitmentHash(badgeId: String, triggerVector: String, timestamp: Long): String {
         return try {
-            val raw = "OMNIS-ZK-PROOF:$badgeId:$triggerVector:$timestamp"
+            val md = MessageDigest.getInstance("SHA-256")
+            val queryHash = md.digest("$badgeId|$triggerVector".toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+            val raw = "OMNIS-ZK-PROOF||GENESIS||$queryHash||0.0000||BADGE_UNLOCK||$timestamp"
             val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
             "SHA256:" + digest.joinToString("") { "%02x".format(it) }.take(28).uppercase()
         } catch (e: Exception) {

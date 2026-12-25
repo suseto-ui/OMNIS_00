@@ -35,9 +35,11 @@ def upgrade() -> None:
             RETURNS text
             LANGUAGE sql
             IMMUTABLE
+            STRICT
             PARALLEL SAFE
+            SET search_path = pg_catalog, public
             AS $$
-                SELECT lower(public.unaccent('public.unaccent', COALESCE(input_text, '')));
+                SELECT lower(public.unaccent('public.unaccent'::regdictionary, COALESCE(input_text, '')));
             $$;
             """
         )
@@ -93,6 +95,9 @@ def upgrade() -> None:
                 """
             )
             # HNSW index nad halfvec(768) + GIN index nad content_tsv + B-tree nad age_node_code (Apache AGE vazba)
+            # POZOR (provozní lock): `CREATE INDEX` uvnitř Alembic transakce drží `SHARE` lock (blokuje souběžné zápisy).
+            # Na velkých produkčních tabulkách spusťte předem `CREATE INDEX CONCURRENTLY` mimo transakční blok
+            # a poté ověřte `pg_index.indisvalid = true` přes `scripts/verify_hnsw_explain.py --print-validity-sql`.
             op.execute(
                 f"""
                 CREATE INDEX IF NOT EXISTS ix_{table_name}_hnsw_v2
@@ -124,6 +129,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # VAROVÁNÍ: Destruktivní operace — odstraní sloupce `embedding_v2`, `content_tsv` a `age_node_code`
+    # včetně veškerých uložených 768D embeddingů. Před spuštěním v produkci ověřte zálohu PG17.
     bind = op.get_bind()
     dialect_name = bind.dialect.name
     inspector = sa.inspect(bind)

@@ -101,7 +101,7 @@ data class AkgeKernelSnapshot(
 /**
  * AKGE-8D Tenzorový Grafový Kernel (Agentic Knowledge Graph Engine)
  *
- * Implementuje optimalizovaný kognitivní kernel pro O.M.N.I.S. v4.5 / AKGE-8D.
+ * Implementuje optimalizovaný kognitivní kernel pro O.M.N.I.S. v4.6.0-GA / AKGE-8D.
  * Poskytuje řídkou CSR maticovou reprezentaci vazeb mezi 8 doménami (SYS, ECON, PSYCH, ECO, LAW, SEC, PHYS, SOC),
  * difúzi tenzorového toku a deterministické kryptografické otisky stavu.
  */
@@ -173,8 +173,12 @@ object AkgeTensorKernel {
         }
         val qei = if (pairCount > 0) sanitizeUnitFloat(sumCovariance / pairCount, default = 0.85f) else 0.85f
         val drift = max(0L, realExecutionLatencyMs - 12L)
-        val safeEntropy = sanitizeUnitFloat(entropy, default = 0.5f, minVal = 0.0f, maxVal = SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS)
-        val normalizedEntropy = sanitizeUnitFloat(safeEntropy / SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS, default = 0.25f)
+        val safeEntropy = if (entropy.isFinite() && entropy >= 0.0f) entropy else Float.POSITIVE_INFINITY
+        val normalizedEntropy = if (safeEntropy.isFinite()) {
+            sanitizeUnitFloat(safeEntropy / SHANNON_ENTROPY_UPPER_SANITY_CAP_NATS, default = 1.0f)
+        } else {
+            1.0f
+        }
         val selfHealing = sanitizeUnitFloat(1.0f - normalizedEntropy * 0.70f, default = 0.82f)
         val normDrift = sanitizeUnitFloat(drift.toFloat() / 100.0f, default = 0.0f)
         val anomaly = sanitizeUnitFloat(normalizedEntropy * (1.0f - qei * 0.5f) * (0.3f + 0.7f * normDrift), default = 0.0f)

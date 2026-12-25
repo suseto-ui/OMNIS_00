@@ -49,7 +49,8 @@ object HttpResponseTelemetryParser {
         val parsedRetryAfter = parseRetryAfterSeconds(
             httpCode = httpCode,
             retryAfterHeader = retryAfterHeader,
-            nowMs = nowMs
+            nowMs = nowMs,
+            retryScope = parsedScope
         )
         val parsedLimit = parseNonNegativeInt(limitHeader)
         val rawRemaining = parseNonNegativeInt(remainingHeader)
@@ -90,26 +91,35 @@ object HttpResponseTelemetryParser {
     internal fun parseRetryAfterSeconds(
         httpCode: Int,
         retryAfterHeader: String?,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        retryScope: String? = null
     ): Long? {
+        val isDailyQuota = retryScope?.equals("DAILY_QUOTA", ignoreCase = true) == true
+        val minBound = if (isDailyQuota) DAILY_QUOTA_MIN_RETRY_AFTER_SEC else BURST_MIN_RETRY_AFTER_SEC
+        val maxBound = if (isDailyQuota) DAILY_QUOTA_MAX_RETRY_AFTER_SEC else BURST_MAX_RETRY_AFTER_SEC
         val trimmed = retryAfterHeader?.trim()
-        val parsed = if (trimmed.isNullOrEmpty()) {
+        val rawDeltaSec: Long? = if (trimmed.isNullOrEmpty()) {
             null
         } else if (DECIMAL_DIGITS_REGEX.matches(trimmed)) {
-            trimmed.toLongOrNull()
-                ?.takeIf { it in 0L..86_400L }
-                ?.coerceIn(MIN_RETRY_AFTER_SEC, MAX_RETRY_AFTER_SEC)
+            trimmed.toLongOrNull()?.takeIf { it >= 0L }
         } else {
             // PROČ: RFC 9110 povoluje v hlavičce Retry-After jak delta sekundy, tak HTTP-date (IMF-fixdate).
             runCatching {
                 val targetEpochMs = ZonedDateTime.parse(trimmed, DateTimeFormatter.RFC_1123_DATE_TIME)
                     .toInstant()
                     .toEpochMilli()
-                val deltaSec = if (targetEpochMs <= nowMs) 0L else (targetEpochMs - nowMs + 999L) / 1000L
-                deltaSec.coerceIn(MIN_RETRY_AFTER_SEC, MAX_RETRY_AFTER_SEC)
+                if (targetEpochMs <= nowMs) 0L else (targetEpochMs - nowMs + 999L) / 1000L
             }.getOrNull()
         }
-        return parsed ?: if (httpCode == 429) DEFAULT_429_RETRY_AFTER_SEC else null
+        if (rawDeltaSec != null) {
+            if (retryScope == null && httpCode == 429 && rawDeltaSec > BURST_MAX_RETRY_AFTER_SEC) {
+                java.util.logging.Logger.getLogger("HttpResponseTelemetry").warning(
+                    "HTTP 429 Retry-After=${rawDeltaSec}s without X-Omnis-Retry-Scope header; fail-safe clamped to BURST max ${BURST_MAX_RETRY_AFTER_SEC}s."
+                )
+            }
+            return rawDeltaSec.coerceIn(minBound, maxBound)
+        }
+        return if (httpCode == 429) DEFAULT_429_RETRY_AFTER_SEC else null
     }
 
     internal fun parseNonNegativeInt(rawHeader: String?): Int? {

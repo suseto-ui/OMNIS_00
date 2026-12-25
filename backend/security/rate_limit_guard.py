@@ -506,6 +506,229 @@ def resolve_client_ip(request: Optional[Request]) -> str:
 
 BREAKER_NOTIFY_CHANNEL = "omnis_breaker_updated"
 
+_BREAKER_NOTIFY_EMIT_SQL = "SELECT pg_notify('omnis_breaker_updated', :payload)"
+_BREAKER_LOAD_ALL_SQL = """
+SELECT provider, state, failure_count, open_until_epoch,
+       half_open_probe_owner, half_open_probe_until_epoch,
+       last_http_status, last_error_code, retry_scope
+FROM public.provider_breaker_state
+"""
+_BREAKER_UPSERT_SQL = """
+INSERT INTO public.provider_breaker_state (
+    provider, state, failure_count, open_until_epoch,
+    last_http_status, last_error_code, retry_scope, updated_at
+)
+VALUES (
+    :provider, :state, :failure_count, :open_until_epoch,
+    :last_http_status, :last_error_code, :retry_scope, NOW()
+)
+ON CONFLICT (provider) DO UPDATE SET
+    state = EXCLUDED.state,
+    failure_count = EXCLUDED.failure_count,
+    open_until_epoch = EXCLUDED.open_until_epoch,
+    last_http_status = EXCLUDED.last_http_status,
+    last_error_code = EXCLUDED.last_error_code,
+    retry_scope = EXCLUDED.retry_scope,
+    updated_at = NOW()
+"""
+
+
+class SharedProviderBreakerCache:
+    """Thread-safe lokální zrcadlo `public.provider_breaker_state` synchronizované přes LISTEN/NOTIFY."""
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._states: Dict[str, Dict[str, Any]] = {}
+        self._reload_count: int = 0
+
+    def replace_all(self, rows: Dict[str, Dict[str, Any]]) -> None:
+        with self._lock:
+            self._states = {str(k).lower(): dict(v) for k, v in rows.items()}
+            self._reload_count += 1
+
+    def apply_notification_payload(self, payload: str) -> None:
+        parts = str(payload or "").split(":", 2)
+        if len(parts) < 2:
+            return
+        provider = parts[0].strip().lower()
+        state = parts[1].strip().upper()
+        if not provider or state not in ("CLOSED", "OPEN", "HALF_OPEN"):
+            return
+        open_until = 0.0
+        if len(parts) == 3:
+            try:
+                open_until = float(parts[2])
+            except ValueError:
+                open_until = 0.0
+        with self._lock:
+            existing = dict(self._states.get(provider, {"provider": provider}))
+            existing["provider"] = provider
+            existing["state"] = state
+            existing["open_until_epoch"] = open_until if open_until > 0.0 else None
+            self._states[provider] = existing
+
+    def snapshot(self) -> Dict[str, Dict[str, Any]]:
+        with self._lock:
+            return {k: dict(v) for k, v in self._states.items()}
+
+    @property
+    def reload_count(self) -> int:
+        with self._lock:
+            return self._reload_count
+
+
+shared_breaker_cache = SharedProviderBreakerCache()
+
+
+async def emit_breaker_updated_notify(
+    db: AsyncSession,
+    *,
+    provider: str,
+    state: str,
+    open_until_epoch: Optional[float] = None,
+) -> None:
+    """Explicitně vyšle PostgreSQL `pg_notify('omnis_breaker_updated', ...)` pro ostatní Gunicorn workery."""
+    from sqlalchemy import text as _sa_text
+
+    clean_provider = str(provider or "").strip().lower()
+    clean_state = str(state or "").strip().upper()
+    if clean_state not in ("CLOSED", "OPEN", "HALF_OPEN"):
+        raise ValueError(f"Neplatný stav jističe: {clean_state!r}")
+    payload = f"{clean_provider}:{clean_state}:{open_until_epoch if open_until_epoch is not None else 0}"
+    await db.execute(_sa_text(_BREAKER_NOTIFY_EMIT_SQL), {"payload": payload})
+
+
+async def persist_shared_breaker_state(
+    db: AsyncSession,
+    *,
+    provider: str,
+    state: str,
+    failure_count: int = 0,
+    open_until_epoch: Optional[float] = None,
+    last_http_status: Optional[int] = None,
+    last_error_code: Optional[str] = None,
+    retry_scope: Optional[str] = None,
+    emit_explicit_notify: bool = False,
+) -> None:
+    """Atomicky zapíše stav jističe do PG17.
+
+    Stav zapojení: `IMPLEMENTED_UNWIRED` (není voláno z `backend/app/llm_cascade.py`).
+    Výchozí `emit_explicit_notify=False` zabraňuje zdvojenému NOTIFY, protože trigger
+    `trg_provider_breaker_notify` (migrace `0006_rate_limit_and_breaker`) už vysílá
+    `pg_notify('omnis_breaker_updated', ...)` při každém INSERT/UPDATE.
+    """
+    from sqlalchemy import text as _sa_text
+
+    clean_provider = str(provider or "").strip().lower()
+    clean_state = str(state or "").strip().upper()
+    await db.execute(
+        _sa_text(_BREAKER_UPSERT_SQL),
+        {
+            "provider": clean_provider,
+            "state": clean_state,
+            "failure_count": max(0, int(failure_count)),
+            "open_until_epoch": float(open_until_epoch) if open_until_epoch is not None else None,
+            "last_http_status": int(last_http_status) if last_http_status is not None else None,
+            "last_error_code": (last_error_code[:64] if last_error_code else None),
+            "retry_scope": (retry_scope if retry_scope in ("BURST", "DAILY_QUOTA") else None),
+        },
+    )
+    if emit_explicit_notify:
+        await emit_breaker_updated_notify(
+            db,
+            provider=clean_provider,
+            state=clean_state,
+            open_until_epoch=open_until_epoch,
+        )
+    await db.commit()
+
+
+async def reload_provider_breaker_state_from_conn(conn: Any, cache: SharedProviderBreakerCache = shared_breaker_cache) -> Dict[str, Dict[str, Any]]:
+    """Načte kompletní obsah `public.provider_breaker_state` přes raw asyncpg spojení (povinné po reconnectu!)."""
+    rows = await conn.fetch(
+        "SELECT provider, state, failure_count, open_until_epoch, "
+        "half_open_probe_owner, half_open_probe_until_epoch, "
+        "last_http_status, last_error_code, retry_scope "
+        "FROM public.provider_breaker_state"
+    )
+    loaded: Dict[str, Dict[str, Any]] = {}
+    for row in rows:
+        prov = str(row["provider"]).lower()
+        loaded[prov] = {
+            "provider": prov,
+            "state": str(row["state"]).upper(),
+            "failure_count": int(row["failure_count"] or 0),
+            "open_until_epoch": float(row["open_until_epoch"]) if row["open_until_epoch"] is not None else None,
+            "half_open_probe_owner": row["half_open_probe_owner"],
+            "half_open_probe_until_epoch": (
+                float(row["half_open_probe_until_epoch"]) if row["half_open_probe_until_epoch"] is not None else None
+            ),
+            "last_http_status": row["last_http_status"],
+            "last_error_code": row["last_error_code"],
+            "retry_scope": row["retry_scope"],
+        }
+    cache.replace_all(loaded)
+    return loaded
+
+
+async def listen_provider_breaker_updates(
+    dsn: str,
+    *,
+    stop_event: asyncio.Event,
+    cache: SharedProviderBreakerCache = shared_breaker_cache,
+    reconnect_backoff_sec: float = 2.0,
+    connect_fn: Optional[Any] = None,
+) -> None:
+    """
+    Asynchronní `LISTEN omnis_breaker_updated` listener pro synchronizaci mezi Gunicorn workery.
+    Po KAŽDÉM připojení i znovupřipojení provede povinný plný reload `public.provider_breaker_state`.
+    """
+    import asyncio as _asyncio
+
+    from backend.pg_ssl import build_pg_ssl_context
+
+    raw_dsn = str(dsn or "").replace("postgresql+asyncpg://", "postgresql://", 1)
+    ssl_ctx = build_pg_ssl_context(raw_dsn)
+
+    async def _default_connect() -> Any:
+        import asyncpg  # type: ignore
+
+        return await asyncpg.connect(raw_dsn, ssl=ssl_ctx)
+
+    opener = connect_fn or _default_connect
+
+    def _on_notify(_conn: Any, _pid: int, channel: str, payload: str) -> None:
+        if channel == BREAKER_NOTIFY_CHANNEL:
+            cache.apply_notification_payload(payload)
+
+    while not stop_event.is_set():
+        conn = None
+        try:
+            conn = await opener()
+            await conn.add_listener(BREAKER_NOTIFY_CHANNEL, _on_notify)
+            # Povinný plný reload ihned po připojení / znovupřipojení, aby se neztratily notifikace během výpadku.
+            await reload_provider_breaker_state_from_conn(conn, cache=cache)
+            await stop_event.wait()
+        except _asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("LISTEN %s disconnected (%s); retrying in %.1fs", BREAKER_NOTIFY_CHANNEL, exc, reconnect_backoff_sec)
+            try:
+                await _asyncio.wait_for(stop_event.wait(), timeout=max(0.2, float(reconnect_backoff_sec)))
+            except _asyncio.TimeoutError:
+                continue
+        finally:
+            if conn is not None:
+                try:
+                    await conn.remove_listener(BREAKER_NOTIFY_CHANNEL, _on_notify)
+                except Exception as rem_err:
+                    logger.debug("remove_listener cleanup skipped: %s", rem_err)
+                try:
+                    await conn.close()
+                except Exception as close_err:
+                    logger.debug("LISTEN connection close skipped: %s", close_err)
+
+
 _BURST_UPSERT_SQL = """
 INSERT INTO public.rate_limit_burst_buckets
     (bucket_key, window_start_epoch, hit_count, expires_at, updated_at)
@@ -1126,7 +1349,7 @@ async def check_and_consume_persistent_quota(
     """
     Perzistentní denní kvóta nad tabulkami `user_quota_policies` a `user_quota_usage_daily`.
     Používá atomický `INSERT ... ON CONFLICT (user_id, usage_date_utc) DO UPDATE` a vrací
-    hlavičky `X-RateLimit-Limit`, `X-RateLimit-Remaining` a dynamický UTC půlnoční `Retry-After` (1..86400 s).
+    hlavičky `X-RateLimit-Limit`, `X-RateLimit-Remaining` a dynamický UTC půlnoční `Retry-After` (5..86400 s).
     V ENV=production nikdy tiše nespadne do in-memory mocku.
     """
     from sqlalchemy import text as _sa_text
